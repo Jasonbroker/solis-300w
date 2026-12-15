@@ -1,4 +1,5 @@
 from pathlib import Path
+from home_icons import write_icons
 import subprocess as sp,os
 v=Path(__file__).resolve().parent
 os.chdir(v)
@@ -16,6 +17,7 @@ def compile(f):
   sp.run([*flags,'-c',str(f),'-o',str(obj)],check=True)
  return str(obj)
 with cf.ThreadPoolExecutor(8) as pool: objs=list(pool.map(compile,files))
+write_icons(out/'home_icons.h')
 sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')],check=True)
 sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']

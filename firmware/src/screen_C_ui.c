@@ -8,6 +8,7 @@
 screen_C_ui_t g_scui;
 #include "solis.h"
 #include "usb_upgrade.h"
+#include "home_icons.h"
 // Decoration has its own accent. Green/red are reserved for data and status.
 static const uint32_t colors[SOLIS_THEMES][COUNT]={
  [SOLIS_DAY]={
@@ -60,7 +61,7 @@ static const uint16_t daylight[COUNT]={
  [WHITE]=0xffde,[DANGER]=0xa9a5,[INSET]=0xf75a,[ACCENT]=0xb244,
  [WATER]=0xae31,[GOLD]=0xfe2a,[RED]=0xfc6e
 };
-static unsigned surface,white_index;
+static unsigned surface=SOLIS_IVORY,white_index;
 static const uint16_t whites[SOLIS_WHITES]={0xff7b,0xff1a,0xfeb9,0xff18,0xfeb6,0xfe55};
 #if SOLIS_DEV_MODE
 unsigned solis_white_index(void){return white_index;}
@@ -227,8 +228,17 @@ static lv_obj_t *txt(lv_obj_t*p,int x,int y,int w,int size,int c,const char*s,in
  lv_obj_set_style_text_align(o,align==2?LV_TEXT_ALIGN_RIGHT:align?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT,0);
  lv_obj_add_style(o,&fg[c],0);lv_label_set_text(o,s);return o;
 }
+static lv_obj_t *glyph(lv_obj_t *parent,int x,int y,const lv_img_dsc_t *mask,int role){
+ lv_obj_t *o=lv_img_create(parent);
+ lv_img_set_src(o,mask);
+ lv_obj_set_style_img_recolor_opa(o,LV_OPA_COVER,0);
+ lv_obj_set_pos(o,x,y);
+ lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);
+ lv_obj_add_style(o,&fg[role],0);
+ return o;
+}
 extern volatile uint8_t g_bq_cb_active;
-static lv_obj_t *cell_strip, *cell_value[6];
+static lv_obj_t *cell_strip, *cell_value[6], *spread_mark;
 static lv_obj_t *fallback, *bq_status, *health_label, *cycles, *estimated;
 static int32_t pack_ma;
 
@@ -246,7 +256,19 @@ static void show_cells(lv_obj_t *const value[6],
         max=LV_MAX(max,mv[i]);
         valid++;
     }
-    if(!online)lv_label_set_text(status,"BQ offline");
+    bool spread=compact && valid>=2 && !g_bq_cb_active;
+    if(compact){
+        bool was_hidden=lv_obj_has_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
+        if(spread==was_hidden){
+            if(spread)lv_obj_clear_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_x(status,spread?72:0);
+            lv_obj_set_width(status,spread?103:178);
+            lv_obj_set_style_text_align(status,spread?LV_TEXT_ALIGN_LEFT:LV_TEXT_ALIGN_CENTER,0);
+        }
+    }
+    if(spread)lv_label_set_text_fmt(status,"%d mV",max-min);
+    else if(!online)lv_label_set_text(status,"BQ offline");
     else if(valid<2)lv_label_set_text(status,g_bq_cb_active?"BQ  BAL":"BQ online");
     else lv_label_set_text_fmt(status,"%s  %d mV",g_bq_cb_active?"BQ  BAL":"BQ  Spread",max-min);
     for(int i=0;i<6;i++){
@@ -267,7 +289,7 @@ static void show_cells(lv_obj_t *const value[6],
         lv_obj_clear_flag(fallback,LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(cycles,lv_label_get_text(g_scui.cap_val[2]));
         char buf[20];
-        snprintf(buf,sizeof(buf),"%+.2fA",pack_ma/1000.0);
+        snprintf(buf,sizeof(buf),"%s%.2fA",pack_ma>0?"IN ":pack_ma<0?"OUT ":"",pack_ma<0?pack_ma/-1000.0:pack_ma/1000.0);
         lv_label_set_text(estimated,buf);
     }
 }
@@ -288,6 +310,8 @@ void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status)
 static void cell_grid(lv_obj_t *battery)
 {
     lv_obj_t *inset=box(battery,8,98,178,95,10,INSET);
+    spread_mark=glyph(inset,49,3,&spread_icon,SUB);
+    lv_obj_add_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
     bq_status=txt(inset,0,5,178,12,INK,"BQ --",1);
     box(inset,10,25,158,1,0,LINE);
     cell_strip=box(inset,2,28,174,63,0,INSET);
@@ -295,7 +319,7 @@ static void cell_grid(lv_obj_t *battery)
     txt(fallback,9,8,80,12,SUB,"Cycles",0);
     cycles=txt(fallback,90,8,75,12,INK,"--",2);
     txt(fallback,9,35,80,12,SUB,"EST",0);
-    estimated=txt(fallback,90,35,75,12,INK,"--",2);
+    estimated=txt(fallback,65,35,100,12,INK,"--",2);
     for(int i=0;i<6;i++){
         char id[5];
         snprintf(id,sizeof(id),"C%d",i+1);
@@ -501,50 +525,60 @@ void solis_port(int i,int d,int plug){
  direction[i]=d;connected[i]=plug;paint_port(i);
 }
 static bool fan_running;
-static lv_obj_t *net,*mos_temp,*ic_temp,*fan_label;
+static lv_obj_t *net,*net_dir,*net_source,*eta_clock,*q_temp[3][2],*fan_label,*fan_mark;
+static int net_role=SUB;
+
+static void paint_status(void){
+ lv_color_t c=sol(fan_running?GREEN:SUB);
+ lv_obj_set_style_img_recolor(fan_mark,c,0);
+ lv_obj_set_style_text_color(fan_label,c,0);
+ lv_obj_set_style_text_color(net_dir,sol(net_role),0);
+}
 
 static void sensor_text(lv_obj_t *label,const char *source,int degrees){
- if(degrees>0 && degrees<200)lv_label_set_text_fmt(label,"%s %dC",source,degrees);
+ if(degrees>0 && degrees<200)lv_label_set_text_fmt(label,"%s %d°",source,degrees);
  else lv_label_set_text_fmt(label,"%s NA",source);
 }
 
 void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],bool fan){
  char buf[40];
- if(!valid)snprintf(buf,sizeof(buf),"BAT  --");
- else snprintf(buf,sizeof(buf),"%s %+.1fW",measured?"BAT":"EST",watts);
+ bool active=valid && (watts>0.1f || watts< -0.1f);
+ net_role=!active?SUB:watts>0?AMBER:GREEN;
+ lv_label_set_text(net_source,measured?LV_SYMBOL_BATTERY_2:"EST");
+ lv_label_set_text(net_dir,!active?"":watts>0?"IN":"OUT");
+ if(!valid)strcpy(buf,"--");
+ else snprintf(buf,sizeof(buf),"%.1fW",watts<0?-watts:watts);
  lv_label_set_text(net,buf);
- if(health<=100)lv_label_set_text_fmt(health_label,"SOH  %u%%",health);
- else lv_label_set_text(health_label,"SOH  --");
- if(valid && (watts>0.1f||watts< -0.1f)){
-  const char *state=watts>0?"FULL IN":"LEFT";
-  if(minutes && minutes<65535)snprintf(buf,sizeof(buf),"%s %uh%02um",state,minutes/60,minutes%60);
-  else snprintf(buf,sizeof(buf),"%s",watts>0?"CHARGING":"DISCHARGING");
- }else if(valid)snprintf(buf,sizeof(buf),"%s",charge==100?"FULL":"IDLE");
- else snprintf(buf,sizeof(buf),"--");
+ if(health<=100)lv_label_set_text_fmt(health_label,"%u%%",health);
+ else lv_label_set_text(health_label,"--");
+ bool timed=active && minutes && minutes<65535;
+ if(timed){
+  snprintf(buf,sizeof(buf),"%uh %02um",minutes/60,minutes%60);
+  lv_obj_clear_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
+ }else{
+  lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
+  strcpy(buf,!valid?"--":active?(watts>0?"CHARGING":"DISCHARGING"):charge==100?"FULL":"IDLE");
+ }
  lv_label_set_text(g_scui.cap_val[4],buf);
- // NTC pairs follow Q1A/B, Q2A/B, Q3A/B in the sensor detail screen.
- int hottest=0,mos=0;
+ if(timed)lv_obj_set_x(eta_clock,229-lv_txt_get_width(buf,strlen(buf),&lv_font_OPPO_12,0,LV_TEXT_FLAG_NONE));
+ // Same wiring as the sensor detail page: Q1A=NTC6 ... Q3B=NTC1.
  for(int i=0;i<3;i++){
   int pair=0;
   for(int k=0;k<2;k++){
    int t=ntc[5-2*i-k];
-   if(t>pair && t<2000)pair=t;
+   if(t>0 && t<2000){
+    if(t>pair)pair=t;
+    lv_label_set_text_fmt(q_temp[i][k],"%d.%d",t/10,t%10);
+   }else lv_label_set_text(q_temp[i][k],"NA");
   }
-  pair/=10;
-  if(pair>mos)mos=pair;
-  if(ic[i]>hottest && ic[i]<200)hottest=ic[i];
   sensor_text(port_temp[i],"IC",ic[i]);
-  sensor_text(port_mos[i],"MOS",pair);
+  sensor_text(port_mos[i],"MOS",pair/10);
  }
- char a[12]="--",b[12]="--";
- if(mos>0 && mos<200)snprintf(a,sizeof(a),"%d C",mos);
- if(hottest)snprintf(b,sizeof(b),"%d C",hottest);
- lv_label_set_text(mos_temp,a);
- lv_label_set_text(ic_temp,b);
  fan_running=fan;
  lv_label_set_text(fan_label,fan?"ON":"OFF");
- lv_obj_set_style_text_color(fan_label,sol(fan?GREEN:SUB),0);
+ paint_status();
 }
+
 static lv_obj_t *totals[2],*traces[2];
 static lv_point_t points[2][60];
 static unsigned history[2][60],filled;
@@ -578,8 +612,9 @@ static void apply(void){
  lv_disp_set_theme(disp,lv_theme_default_init(disp,sol(ACTION),sol(WARN),is_dark(),LV_FONT_DEFAULT));
  for(int j=0;j<COUNT;j++){
   lv_style_set_bg_color(&bg[j],sol(j));lv_style_set_text_color(&fg[j],sol(j));
+  lv_style_set_img_recolor(&fg[j],sol(j));
  }
- lv_obj_set_style_text_color(fan_label,sol(fan_running?GREEN:SUB),0);
+ paint_status();
  lv_obj_set_style_bg_color(home,sol(PAPER),0);
  for(int i=0;i<2;i++)lv_obj_set_style_line_color(traces[i],sol(i?GREEN:AMBER),0);
  lv_obj_set_style_text_color(totals[0],solis_input_color(selected,surface),0);
@@ -665,11 +700,15 @@ void screen_C_ui_build(lv_ui*ui){
 #ifndef SOLIS_NO_CONFIG
  uint8_t code=g_sys_config.reserved_future[16];
  selected=decode_theme(code);
+#if SOLIS_DEV_MODE
  white_index=custom_white(code)?code&15:0;
- // Respect stored Daylight variants. New selections use the approved Ivory.
  if(custom_white(code))surface=(code>>4)-10;
  else if(fixed_surface_code(code))surface=code-0xe0;
- else surface=(SOLIS_DEV_MODE || code==theme_codes[SOLIS_CLAY])?SOLIS_VIVID:SOLIS_IVORY;
+ else surface=SOLIS_VIVID;
+#else
+ // Release always uses Ivory for Daylight, without rewriting saved calibration.
+ surface=SOLIS_IVORY;
+#endif
  balance=unpack_balance(g_sys_config.reserved_bri[0]);
 #else
  balance=solis_default_balance;
@@ -695,7 +734,8 @@ void screen_C_ui_build(lv_ui*ui){
  g_scui.cap_val[5]=txt(b,96,15,90,16,INK,"--",1);
  lv_obj_set_style_text_font(g_scui.cap_val[5],&lv_font_montserrat_16,0);
  g_scui.cap_val[1]=txt(b,96,41,90,12,INK,"--",1);
- health_label=txt(b,96,64,90,12,SUB,"SOH --",1);
+ glyph(b,111,65,&heart_icon,GREEN);
+ health_label=txt(b,133,64,52,16,INK,"--",0);
  for(int i=2;i<=3;i++){
   g_scui.cap_val[i]=txt(b,0,0,1,12,SUB,"--",0);
   lv_obj_add_flag(g_scui.cap_val[i],LV_OBJ_FLAG_HIDDEN);
@@ -707,26 +747,39 @@ void screen_C_ui_build(lv_ui*ui){
  box(power,132,12,1,82,0,LINE);
  for(int i=0;i<2;i++){
   int x=14+i*132;
-  txt(power,x,10,108,12,i?GREEN:AMBER,i?"OUTPUT":"INPUT",0);
+  txt(power,x,10,108,12,i?GREEN:AMBER,i?"OUT":"IN",0);
   totals[i]=txt(power,x,26,117,30,INK,"0W",0);
   traces[i]=lv_line_create(power);
   lv_obj_set_pos(traces[i],x,64);
   lv_obj_set_style_line_width(traces[i],2,0);
  }
  box(power,14,104,236,1,0,LINE);
- net=txt(power,14,111,126,16,INK,"BAT --",0);
- g_scui.cap_val[4]=txt(power,140,114,110,12,SUB,"--",2);
+ net_source=txt(power,10,114,30,12,INK,"",1);
+ lv_obj_set_style_text_font(net_source,&lv_font_montserrat_12,0);
+ net_dir=txt(power,42,114,32,12,SUB,"",0);
+ net=txt(power,71,111,78,16,INK,"--",0);
+ eta_clock=glyph(power,157,113,&clock_icon,SUB);
+ lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
+ g_scui.cap_val[4]=txt(power,149,114,101,12,SUB,"--",2);
  lv_obj_t *heat=box(root,208,151,208,56,12,PANEL);
  lv_obj_add_flag(heat,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(heat,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)3);
- lv_obj_t **sensors[]={&mos_temp,&ic_temp,&fan_label};
- const char *names[]={"MOS MAX","IC MAX","FAN"};
+ lv_obj_t *unit=txt(heat,2,2,26,12,SUB,"°C",1);
+ lv_obj_set_style_text_font(unit,&lv_font_montserrat_12,0);
+ txt(heat,3,19,24,12,SUB,"A",1);
+ txt(heat,3,36,24,12,SUB,"B",1);
+ const char *names[]={"Q1","Q2","Q3"};
  for(int i=0;i<3;i++){
-  int x=i*69;
-  if(i)box(heat,x,12,1,32,0,LINE);
-  txt(heat,x,6,69,12,SUB,names[i],1);
-  *sensors[i]=txt(heat,x,25,69,16,INK,"--",1);
+  int x=25+i*48;
+  txt(heat,x,2,48,12,SUB,names[i],1);
+  for(int k=0;k<2;k++){
+   q_temp[i][k]=txt(heat,x,17+17*k,48,12,INK,"--",1);
+   lv_obj_set_style_text_font(q_temp[i][k],&lv_font_montserrat_14,0);
+  }
  }
+ box(heat,171,8,1,40,0,LINE);
+ fan_mark=glyph(heat,180,9,&fan_icon,SUB);
+ fan_label=txt(heat,172,32,36,12,SUB,"--",1);
  lv_obj_t *gear=box(root,422,151,50,56,12,SOFT);
  lv_obj_add_flag(gear,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(gear,settings_btn_cb,LV_EVENT_CLICKED,NULL);
@@ -748,6 +801,8 @@ void screen_C_ui_build(lv_ui*ui){
   if(i<3){
    port_temp[i]=txt(row,0,79,53,12,SUB,"IC NA",1);
    port_mos[i]=txt(row,53,79,w-53,12,SUB,"MOS NA",1);
+   lv_obj_set_style_text_font(port_temp[i],&lv_font_montserrat_12,0);
+   lv_obj_set_style_text_font(port_mos[i],&lv_font_montserrat_12,0);
   }else port_temp[i]=txt(row,0,79,w,12,SUB,"TEMP NA",1);
   idle_name[i]=txt(row,0,32,w,16,SUB,port_names[i],1);
   lv_obj_set_style_text_font(idle_name[i],&lv_font_montserrat_24,0);
@@ -793,10 +848,13 @@ lv_obj_t *solis_row(lv_obj_t *parent,int x,int y,int w,int h,const char *name,co
 #ifdef SOLIS_SIM
 void check_missing_temp(void){
  solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},false);
+ const char *sample[]={"48.2","51.0","NA","41.5","NA","NA"};
+ for(int i=0;i<6;i++)assert(!strcmp(lv_label_get_text(q_temp[i/2][i%2]),sample[i]));
+ assert(!strcmp(lv_label_get_text(fan_label),"OFF"));
  assert(!strcmp(lv_label_get_text(port_temp[1]),"IC NA"));
  assert(!strcmp(lv_label_get_text(port_temp[2]),"IC NA"));
- assert(!strcmp(lv_label_get_text(port_mos[0]),"MOS 51C"));
- assert(!strcmp(lv_label_get_text(port_mos[1]),"MOS 41C"));
+ assert(!strcmp(lv_label_get_text(port_mos[0]),"MOS 51°"));
+ assert(!strcmp(lv_label_get_text(port_mos[1]),"MOS 41°"));
  assert(!strcmp(lv_label_get_text(port_mos[2]),"MOS NA"));
  assert(!strcmp(lv_label_get_text(port_temp[3]),"TEMP NA"));
 }
@@ -810,8 +868,8 @@ void verify_ports(unsigned mask){
   for(int j=0;j<4;j++)assert(lv_obj_has_flag(data[j],LV_OBJ_FLAG_HIDDEN)!=active);
   if(i==3)assert(!strcmp(lv_label_get_text(port_temp[i]),"TEMP NA"));
   else {
-   const char *ics[]={"IC 41C","IC 51C","IC 39C"};
-   const char *mos[]={"MOS 43C","MOS 46C","MOS 38C"};
+   const char *ics[]={"IC 41°","IC 51°","IC 39°"};
+   const char *mos[]={"MOS 43°","MOS 46°","MOS 38°"};
    assert(!strcmp(lv_label_get_text(port_temp[i]),ics[i]));
    assert(!strcmp(lv_label_get_text(port_mos[i]),mos[i]));
   }

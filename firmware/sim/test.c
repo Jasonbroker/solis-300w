@@ -67,9 +67,9 @@ void run_pages(void){
  sample(NULL,(int16_t[]){-1,0,-1,3940,0,-1},true,false);
  verify_cells(0,0,"BQ online");
  sample("partial",(int16_t[]){3941,3940,-1,3941,0,3939},true,false);
- verify_cells(9,32,"BQ  Spread  2 mV");
+ verify_cells(9,32,"2 mV");
  sample("equal",(int16_t[]){3940,3940,3940,3940,3940,3940},true,false);
- verify_cells(0,0,"BQ  Spread  0 mV");
+ verify_cells(0,0,"0 mV");
  sample("balance",(int16_t[]){3950,3950,3930,3930,3940,3940},true,true);
  verify_cells(3,12,"BQ  BAL  20 mV");
  if(i<SOLIS_THEMES){
@@ -92,7 +92,7 @@ void run_pages(void){
   solis_set_white(0);
  }
 #endif
- verify_cells(2,8,"BQ  Spread  4 mV");
+ verify_cells(2,8,"4 mV");
  if(i<SOLIS_THEMES)check_water();
  tap_cell_strip();check_ports();check_chart();check_settings();
  lv_tick_inc(400);lv_timer_handler();lv_refr_now(NULL);

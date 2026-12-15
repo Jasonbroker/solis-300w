@@ -24,7 +24,7 @@ int main(int argc,char **argv){
   if(argc==6 && (active.blue!=atoi(argv[4]) || active.green!=atoi(argv[5])))abort();
   lv_refr_now(NULL);
   if(solis_theme()!=atoi(argv[2]) || sim_config_saves || pix[0].full!=sol(PAPER).full)abort();
-  if(g_sys_config.reserved_future[16]==0xe3 &&
+  if((g_sys_config.reserved_future[16]==0xe3 || (!SOLIS_DEV_MODE && solis_theme()==SOLIS_CLAY)) &&
      (solis_surface()!=SOLIS_IVORY || sol(PAPER).full!=0xf6d7 || sol(PANEL).full!=0xff5a ||
       sol(INSET).full!=sol(SOFT).full || sol(SOFT).full!=0xff18))abort();
   printf("Boot %s -> %s, no save\n",argv[1],modes[solis_theme()]);

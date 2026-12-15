@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+from home_icons import write_icons
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,7 @@ if len({s.name.lower() for s in sources}) != len(sources):
 
 linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld')
 power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
+write_icons(out/'home_icons.h')
 subprocess.run(['python3','theme_font.py',out/'picker_font.h'],check=True)
 subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
