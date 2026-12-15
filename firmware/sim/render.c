@@ -1,0 +1,201 @@
+#include <string.h>
+#include "BQ40Z80.h"
+#include <stdlib.h>
+#include "screen_C_ui.h"
+#include <stdio.h>
+#include "solis.h"
+#include "sys_config.h"
+void lv_fs_fatfs_init(void){}
+
+static lv_color_t pix[480*320],buf[480*40];
+static void flush(lv_disp_drv_t*d,const lv_area_t*a,lv_color_t*c){
+ for(int y=a->y1;y<=a->y2;y++)for(int x=a->x1;x<=a->x2;x++)pix[y*480+x]=*c++;
+ lv_disp_flush_ready(d);
+}
+static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
+int main(int argc,char **argv){
+ if(argc==6)g_sys_config.reserved_bri[0]=strtoul(argv[3],NULL,0);
+ if(argc>=3)g_sys_config.reserved_future[16]=strtoul(argv[1],NULL,0);
+ lv_init();lv_disp_draw_buf_t db;lv_disp_draw_buf_init(&db,buf,NULL,480*40);
+ lv_disp_drv_t drv;lv_disp_drv_init(&drv);drv.hor_res=480;drv.ver_res=320;drv.draw_buf=&db;drv.flush_cb=flush;lv_disp_drv_register(&drv);
+ guider_ui.screen_C=lv_scr_act();screen_C_ui_build(&guider_ui);bg_selector_set_main_screen_only(guider_ui.screen_C);
+ if(argc>=3){
+  solis_balance_t active=solis_get_balance();
+  if(argc==6 && (active.blue!=atoi(argv[4]) || active.green!=atoi(argv[5])))abort();
+  lv_refr_now(NULL);
+  if(solis_theme()!=atoi(argv[2]) || sim_config_saves || pix[0].full!=sol(PAPER).full)abort();
+  if(g_sys_config.reserved_future[16]==0xe3 &&
+     (solis_surface()!=SOLIS_IVORY || sol(PAPER).full!=0xf6d7 || sol(PANEL).full!=0xff5a ||
+      sol(INSET).full!=sol(SOFT).full || sol(SOFT).full!=0xff18))abort();
+  printf("Boot %s -> %s, no save\n",argv[1],modes[solis_theme()]);
+  return 0;
+ }
+ const char*bat[]={"78%","9360mAh","126","98%","1h08m","23.64V"};
+ for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
+ solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+ run_pages();
+}
+void snap(const char*name){
+ char path[160];
+ sprintf(path,"solis-300w/firmware/preview/%s-%s.ppm",modes[solis_theme()],name);
+ lv_tick_inc(40);lv_timer_handler();lv_refr_now(NULL);
+ lv_mem_monitor_t mem;lv_mem_monitor(&mem);
+ printf("%s free=%u\n",path,(unsigned)mem.free_size);fflush(stdout);
+ FILE*f=fopen(path,"wb");fprintf(f,"P6\n480 320\n255\n");
+ for(int k=0;k<480*320;k++){unsigned v=lv_color_to32(pix[k]);fputc(v>>16,f);fputc(v>>8,f);fputc(v,f);}fclose(f);
+}
+
+// Capture the actual LVGL timer, including the percentage above the water.
+// The preview encoder only stores pixels that change between frames.
+static void capture_water(const char *name){
+ char path[160];
+ sprintf(path,"solis-300w/firmware/preview/%s-%s.rgb",modes[solis_theme()],name);
+ FILE *f=fopen(path,"wb");
+ if(!f)abort();
+ for(int frame=0;frame<60;frame++){
+  lv_tick_inc(60);
+  lv_timer_handler();
+  lv_refr_now(NULL);
+  for(int y=15;y<97;y++)for(int x=18;x<100;x++){
+   unsigned v=lv_color_to32(pix[y*480+x]);
+   fputc(v>>16,f);fputc(v>>8,f);fputc(v,f);
+  }
+ }
+ fclose(f);
+}
+
+void check_water(void){
+ for(unsigned n=0;n<=100;n++){
+  solis_soc(n);
+  lv_tick_inc(60);
+  lv_timer_handler();
+  lv_refr_now(NULL);
+  char label[8];snprintf(label,sizeof(label),"%u%%",n);
+  if(strcmp(label,lv_label_get_text(g_scui.cap_val[0])))abort();
+ }
+ solis_soc(255);
+ if(strcmp("--%",lv_label_get_text(g_scui.cap_val[0])))abort();
+ const struct {unsigned pct,mv;const char *name;} samples[]={
+  {100,4200,"full"},{50,3800,"half"},{30,3630,"yellow"},
+  {20,3520,"red"},{0,3100,"empty"},{78,3940,"home"}
+ };
+ for(unsigned j=0;j<sizeof(samples)/sizeof(samples[0]);j++){
+  unsigned n=samples[j].pct,mv=samples[j].mv;
+  solis_soc(n);
+  lv_label_set_text_fmt(g_scui.cap_val[1],"%umAh",n*120);
+  lv_label_set_text_fmt(g_scui.cap_val[5],"%u.%02uV",mv*6/1000,mv*6/10%100);
+  for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv+((int[]){0,2,1,-2,0,-1})[i];
+  solis_live(n==100?0:13.4f,true,true,(100-n)*68/22,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+  solis_home_cells(567);
+  snap(samples[j].name);
+  if(n && n<100)capture_water(samples[j].name);
+ }
+}
+
+// Exercise each port in both states with the same layout used on the device.
+static void port_sample(unsigned mask){
+ static const char *values[4][5]={
+  {"OUT","65.0W","PD PPS","20.0V","3.25A"},
+  {"IN","100W","PD FIX","20.0V","5.00A"},
+  {"OUT","18.0W","QC3","9.00V","2.00A"},
+  {"OUT","11.8W","XT30","23.6V","0.50A"}
+ };
+ static const char *idle[]={"IDLE","--.-W","","--.-V","--.-A"};
+ for(int i=0;i<4;i++){
+  bool active=mask&(1u<<i);
+  lv_obj_t*o[]={g_scui.ch_dir[i],g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
+  for(int j=0;j<5;j++)lv_label_set_text(o[j],active?values[i][j]:idle[j]);
+  solis_port(i,active?(i==1):2,active);
+ }
+}
+// Exercise LVGL all the way to the host flush callback. Areas exclude text,
+// round edges, shadows, charts and the moving wave.
+static void check_opaque_surfaces(void){
+ static const struct {int x,y,w,h,role;} samples[]={
+  {104,87,74,11,PANEL}, {226,62,85,11,PANEL}, {366,61,78,11,PANEL},
+  {17,268,92,17,PANEL}, {80,143,42,30,INSET}, {432,158,30,8,SOFT}
+ };
+ uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
+ for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){
+  lv_obj_set_style_bg_color(guider_ui.screen_C,(lv_color_t){.full=grounds[pass]},0);
+  lv_obj_invalidate(guider_ui.screen_C);
+  lv_refr_now(NULL);
+  if(pix[90*480+204].full!=grounds[pass])abort();
+  unsigned tested=0;
+  for(unsigned n=0;n<sizeof samples/sizeof *samples;n++){
+   for(int y=samples[n].y;y<samples[n].y+samples[n].h;y++)
+    for(int x=samples[n].x;x<samples[n].x+samples[n].w;x++){
+     uint16_t actual=pix[y*480+x].full,want=sol(samples[n].role).full;
+     if(actual!=want){
+      fprintf(stderr,"Unexpected pixel %d,%d: %04x expected %04x\n",x,y,actual,want);
+      abort();
+     }
+     tested++;
+    }
+  }
+  printf("Opacity %s background=%04x panel=%04x inset=%04x gear=%04x pixels=%u\n",
+     modes[solis_theme()],grounds[pass],sol(PANEL).full,sol(INSET).full,sol(SOFT).full,tested);
+ }
+}
+
+void color_reference(void){
+ port_sample(0);
+ for(int j=0;j<60;j++){lv_tick_inc(500);solis_totals(0,0);}
+ // A 4S pack with no BQ and no load, matching the field reference.
+ solis_soc(81);
+ lv_label_set_text(g_scui.cap_val[1],"8100mAh");
+ lv_label_set_text(g_scui.cap_val[2],"0");
+ lv_label_set_text(g_scui.cap_val[5],"15.71V");
+ solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},true);
+ solis_home_cells(0);
+ if(solis_theme()==SOLIS_CLAY){
+  solis_set_surface(SOLIS_IVORY);
+  snap("ivory-idle");
+  // Confirm actual rendered large digits, without altering caption or gear colors.
+  unsigned orange=0;
+  for(int y=32;y<62;y++)for(int x=222;x<339;x++)
+   if(pix[y*480+x].full==0xcb22)orange++;
+  if(!orange || sol(AMBER).full!=0xb243 || sol(ACCENT).full!=0xba43)abort();
+  check_opaque_surfaces();
+  solis_set_surface(SOLIS_VIVID);
+ }
+ for(int pass=0;pass<2;pass++){
+  solis_set_balance(pass?solis_default_balance:(solis_balance_t){0,0});
+  snap(pass?"corrected":"neutral");
+  check_opaque_surfaces();
+  char path[160];
+  sprintf(path,"solis-300w/firmware/preview/%s-%s.rgb565",modes[solis_theme()],pass?"corrected":"neutral");
+  FILE *fp=fopen(path,"w");
+  if(!fp)abort();
+  for(int k=0;k<COUNT;k++)fprintf(fp,"%06x\n",lv_color_to32(sol(k))&0xffffffu);
+  fclose(fp);
+ }
+ solis_soc(78);
+ lv_label_set_text(g_scui.cap_val[1],"9360mAh");
+ lv_label_set_text(g_scui.cap_val[2],"126");
+ lv_label_set_text(g_scui.cap_val[5],"23.64V");
+}
+
+void check_port_states(void){
+ check_missing_temp();
+ static const struct {int mask;const char *name;float in,out,bat;} scenarios[]={
+  {0,"idle",0,0,0},{15,"active",100,94.8f,1.8f},{10,"mixed",100,11.8f,80.0f}
+ };
+ for(int i=0;i<3;i++){
+  port_sample(scenarios[i].mask);
+  for(int j=0;j<60;j++){
+   lv_tick_inc(500);
+   float load=j<18?0.45f:j<40?0.7f:1.0f;
+   solis_totals(scenarios[i].in*load,scenarios[i].out*load);
+  }
+  solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+  snap(scenarios[i].name);
+  verify_ports(scenarios[i].mask);
+ }
+ port_sample(7);
+ for(int i=0;i<60;i++){
+  lv_tick_inc(500);
+  solis_totals(i<15?25:i<29?62:100,i<20?18:i<36?45:83);
+ }
+ verify_ports(7);
+}

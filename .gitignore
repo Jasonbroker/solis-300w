@@ -1,0 +1,16 @@
+.DS_Store
+.env*
+build/
+vendor/
+*.bin
+*.BIN
+*.a
+*.lib
+*.elf
+*.axf
+*.map
+*.o
+
+firmware/preview/
+firmware/preview.html
+__pycache__/

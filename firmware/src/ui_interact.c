@@ -1,0 +1,639 @@
+#include "solis.h"
+#include "ui_interact.h"
+#include "sys_config.h"
+#include "gui_guider.h"  
+#include "SW6306.h"  /* SW6306_DeviceTypeDef / SW6306_Dev1(第1颗设备,CH1小电流模式同步用) */
+#include "dc_ctrl.h"  /* DC可调输出控制(电压/电流设置、输出开关等) */
+
+
+#include "voltage_chart.h"  /* 电压曲线图页面接口 */
+#include <stdio.h>
+
+/* ==================== CH1协议开关切换回调 ==================== */
+/* UFCS开关回调: 保存Flash配置 + 置I2C任务更新标志 */
+static void sw_ch1_ufcs_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_ufcs = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req |= 0x01;  /* 通知I2C任务更新协议UFCS */
+    sys_config_save();           /* 配置写入Flash */
+}
+
+/* SCP_L开关切换回调 */
+static void sw_ch1_scp_l_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_scp_l = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req |= 0x02;  /* 通知I2C任务更新协议SCP_L */
+    sys_config_save();
+}
+
+/* SCP_H开关切换回调 */
+static void sw_ch1_scp_h_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_scp_h = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req |= 0x04;  /* 通知I2C任务更新协议SCP_H */
+    sys_config_save();
+}
+
+/* PPS开关切换回调
+  * proto_pps仅记录用户期望的开关状态(独立于PD开关记忆)
+  * 实际PPS状态 = proto_pps && proto_pd (I2C同步时需两者同时开启) */
+static void sw_ch1_pps_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_pps = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req |= 0x08;  /* 通知I2C任务更新协议PPS */
+    sys_config_save();
+}
+
+/* PD开关切换回调
+  * 关闭PD时: 同步关闭PPS开关显示(PD关闭后PPS状态在I2C同步时也会被强制关闭)
+  * 打开PD时: 恢复PPS开关显示为之前记忆的期望状态(proto_pps) */
+static void sw_ch1_pd_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    uint8_t pd_new = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_sys_config.proto_pd = pd_new;
+    /* PD状态变化时联动PPS开关显示 */
+    if(guider_ui.screen_A_sw_CH1_PPS != NULL) {
+        if(pd_new)lv_obj_clear_state(guider_ui.screen_A_sw_CH1_PPS,LV_STATE_DISABLED);
+        else lv_obj_add_state(guider_ui.screen_A_sw_CH1_PPS,LV_STATE_DISABLED);
+        if(pd_new == 0) {
+            /* 关闭PD: PPS开关显示一并清除 */
+            lv_obj_clear_state(guider_ui.screen_A_sw_CH1_PPS, LV_STATE_CHECKED);
+        } else {
+            /* 打开PD: 按记忆值恢复PPS开关显示 */
+            if(g_sys_config.proto_pps)
+                lv_obj_add_state(guider_ui.screen_A_sw_CH1_PPS, LV_STATE_CHECKED);
+            else
+                lv_obj_clear_state(guider_ui.screen_A_sw_CH1_PPS, LV_STATE_CHECKED);
+        }
+    }
+    /* PD和PPS状态同时通知I2C更新(bit4=PD, bit3=PPS) */
+    g_proto_update_req |= 0x18;
+    sys_config_save();
+}
+
+/* CH2协议开关回调,流程同CH1,请求写g_proto_update_req2 */
+/* UFCS开关回调: 保存Flash配置 + 置I2C任务更新标志 */
+static void sw_ch2_ufcs_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_ufcs_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req2 |= 0x01;  /* 通知I2C任务更新协议UFCS */
+    sys_config_save();
+}
+
+/* SCP_L开关切换回调 */
+static void sw_ch2_scp_l_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_scp_l_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req2 |= 0x02;
+    sys_config_save();
+}
+
+/* SCP_H开关切换回调 */
+static void sw_ch2_scp_h_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_scp_h_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req2 |= 0x04;
+    sys_config_save();
+}
+
+/* PPS开关切换回调
+  * proto_pps_ch2仅记录用户期望的开关状态(独立于PD开关记忆)
+  * 实际PPS状态 = proto_pps_ch2 && proto_pd_ch2 (I2C同步时需两者同时开启) */
+static void sw_ch2_pps_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    g_sys_config.proto_pps_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_proto_update_req2 |= 0x08;
+    sys_config_save();
+}
+
+/* PD开关切换回调
+  * 关闭PD时: 同步关闭PPS开关显示
+  * 打开PD时: 按记忆值恢复PPS开关显示(proto_pps) */
+static void sw_ch2_pd_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    uint8_t pd_new = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_sys_config.proto_pd_ch2 = pd_new;
+    /* PD状态变化时联动PPS开关显示 */
+    if(guider_ui.screen_A_sw_CH2_PPS != NULL) {
+        if(pd_new)lv_obj_clear_state(guider_ui.screen_A_sw_CH2_PPS,LV_STATE_DISABLED);
+        else lv_obj_add_state(guider_ui.screen_A_sw_CH2_PPS,LV_STATE_DISABLED);
+        if(pd_new == 0) {
+            lv_obj_clear_state(guider_ui.screen_A_sw_CH2_PPS, LV_STATE_CHECKED);
+        } else {
+            if(g_sys_config.proto_pps_ch2)
+                lv_obj_add_state(guider_ui.screen_A_sw_CH2_PPS, LV_STATE_CHECKED);
+            else
+                lv_obj_clear_state(guider_ui.screen_A_sw_CH2_PPS, LV_STATE_CHECKED);
+        }
+    }
+    /* PD和PPS状态同时通知I2C更新(bit4=PD, bit3=PPS) */
+    g_proto_update_req2 |= 0x18;
+    sys_config_save();
+}
+
+static void sw_dc_out_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    uint8_t dc_on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+
+    /* 步骤1: cont__CH3_FRC随DC_OUT开关显示/隐藏 */
+    if(guider_ui.screen_A_cont__CH3_FRC != NULL) {
+        if(dc_on) lv_obj_clear_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
+        else      lv_obj_add_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    /* 步骤2: DC_OUT开启时隐藏输入指示控件(VIN_TISHI/DCIN/sw_DC_IN),关闭时恢复显示 */
+    if(dc_on) {
+        if(guider_ui.screen_A_label_VIN_TISHI != NULL) lv_obj_add_flag(guider_ui.screen_A_label_VIN_TISHI, LV_OBJ_FLAG_HIDDEN);
+        if(guider_ui.screen_A_label_DCIN     != NULL) lv_obj_add_flag(guider_ui.screen_A_label_DCIN,     LV_OBJ_FLAG_HIDDEN);
+        if(guider_ui.screen_A_sw_DC_IN       != NULL) lv_obj_add_flag(guider_ui.screen_A_sw_DC_IN,       LV_OBJ_FLAG_HIDDEN);
+    } else {
+        if(guider_ui.screen_A_label_VIN_TISHI != NULL) lv_obj_clear_flag(guider_ui.screen_A_label_VIN_TISHI, LV_OBJ_FLAG_HIDDEN);
+        if(guider_ui.screen_A_label_DCIN     != NULL) lv_obj_clear_flag(guider_ui.screen_A_label_DCIN,     LV_OBJ_FLAG_HIDDEN);
+        if(guider_ui.screen_A_sw_DC_IN       != NULL) lv_obj_clear_flag(guider_ui.screen_A_sw_DC_IN,       LV_OBJ_FLAG_HIDDEN);
+    }
+
+    /* 步骤3: DC_OUT开启时禁用并关闭输入开关sw_DC_IN与sw_MPPT(输出输入互斥),关闭时恢复可用 */
+    if(dc_on) {
+        /* 输出时禁用DC_IN输入开关 */
+        if(guider_ui.screen_A_sw_DC_IN != NULL) {
+            lv_obj_clear_state(guider_ui.screen_A_sw_DC_IN, LV_STATE_CHECKED);
+            lv_obj_add_state(guider_ui.screen_A_sw_DC_IN, LV_STATE_DISABLED);
+        }
+        /* 输出时禁用MPPT开关 */
+        if(guider_ui.screen_A_sw_MPPT != NULL) {
+            lv_obj_clear_state(guider_ui.screen_A_sw_MPPT, LV_STATE_CHECKED);
+            lv_obj_add_state(guider_ui.screen_A_sw_MPPT, LV_STATE_DISABLED);
+        }
+        /* 同时关闭输入功能(DC_IN与MPPT均置0) */
+        input_ctrl_set_dc_in(0);
+        input_ctrl_set_mppt(0);
+    } else {
+        /* DC_OUT关闭后恢复DC_IN与MPPT开关可用 */
+        if(guider_ui.screen_A_sw_DC_IN != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_DC_IN, LV_STATE_DISABLED);
+        if(guider_ui.screen_A_sw_MPPT != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_MPPT, LV_STATE_DISABLED);
+    }
+
+    /* 步骤4: 输出状态经I2C任务写入SW6306_Dev3生效,由dc_ctrl模块管理SW6306通信 */
+    dc_ctrl_set_output(dc_on);
+}
+
+/* DC_IN开关回调: 打开DC_IN时顺手关掉MPPT和DC_OUT */
+static void sw_dc_in_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    uint8_t in_on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+
+    if(in_on) {
+        /* 输入开启: 清除MPPT开关并停止MPPT */
+        if(guider_ui.screen_A_sw_MPPT != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_MPPT, LV_STATE_CHECKED);
+        input_ctrl_set_mppt(0);
+        /* 输入开启: 清除DC_OUT开关并关闭输出 */
+        if(guider_ui.screen_A_sw_DC_OUT != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_DC_OUT, LV_STATE_CHECKED);
+        if(guider_ui.screen_A_cont__CH3_FRC != NULL) lv_obj_add_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
+        dc_ctrl_set_output(0);
+    }
+
+    /* 输入状态经I2C任务写入SW6306_Dev3后生效 */
+    input_ctrl_set_dc_in(in_on);
+}
+
+/* MPPT开关回调: 打开MPPT时顺手关掉DC_IN和DC_OUT */
+static void sw_mppt_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    uint8_t mppt_on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+
+    if(mppt_on) {
+        /* 开MPPT: 清除DC_IN开关并停止输入 */
+        if(guider_ui.screen_A_sw_DC_IN != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_DC_IN, LV_STATE_CHECKED);
+        input_ctrl_set_dc_in(0);
+        /* 开MPPT: 清除DC_OUT开关并关闭输出 */
+        if(guider_ui.screen_A_sw_DC_OUT != NULL) lv_obj_clear_state(guider_ui.screen_A_sw_DC_OUT, LV_STATE_CHECKED);
+        if(guider_ui.screen_A_cont__CH3_FRC != NULL) lv_obj_add_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
+        dc_ctrl_set_output(0);
+    }
+
+    /* MPPT状态经I2C任务写入SW6306_Dev3生效 */
+    input_ctrl_set_mppt(mppt_on);
+}
+
+/* DC电压电流步进调节 */
+/* 电压加: 单击+长按连发,每次+0.1V,上限27.3V */
+static void btn_dc_ujia_cb(lv_event_t * e)
+{
+    (void)e;
+    dc_ctrl_volt_inc(DC_VOLT_STEP_MV);
+}
+
+/* 电压减: 单击+长按连发,每次-0.1V,下限5.0V */
+static void btn_dc_ujian_cb(lv_event_t * e)
+{
+    (void)e;
+    dc_ctrl_volt_dec(DC_VOLT_STEP_MV);
+}
+
+/* 电流加: 单击+长按连发,每次+0.1A,上限7A */
+static void btn_dc_ijia_cb(lv_event_t * e)
+{
+    (void)e;
+    dc_ctrl_curr_inc(DC_CURR_STEP_MA);
+}
+
+/* 电流减: 单击+长按连发,每次-0.1A,下限0.2A */
+static void btn_dc_ijian_cb(lv_event_t * e)
+{
+    (void)e;
+    dc_ctrl_curr_dec(DC_CURR_STEP_MA);
+}
+
+/* 快捷电压键: 一键设置对应固定电压 */
+static void btn_5v0_cb(lv_event_t * e)  { (void)e; dc_ctrl_set_volt(5000); }
+static void btn_9v0_cb(lv_event_t * e)  { (void)e; dc_ctrl_set_volt(9000); }
+static void btn_12v0_cb(lv_event_t * e) { (void)e; dc_ctrl_set_volt(12000); }
+static void btn_19v0_cb(lv_event_t * e) { (void)e; dc_ctrl_set_volt(19000); }
+static void btn_20v0_cb(lv_event_t * e) { (void)e; dc_ctrl_set_volt(20000); }
+static void btn_24v0_cb(lv_event_t * e) { (void)e; dc_ctrl_set_volt(24000); }
+
+/* CH1小电流模式开关与同步: sw_CH1_LCM只置请求标志,由软件I2C任务写入SW6306,UI不直接碰总线
+ * 实际状态以SW6306回读为准,定时器周期校正显示,不做Flash保存 */
+extern volatile uint8_t g_small_current_req;
+static void sw_ch1_lcm_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    /* 仅更新请求标志,不直接通信(写入动作由I2C任务完成) */
+    uint8_t req = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_small_current_req = req;
+}
+
+/* 同步回调: 读SW6306_Dev1实际小电流模式并校正sw_CH1_LCM显示
+  * 原则: 有未处理的用户请求时跳过,避免覆盖刚设置的值 */
+static void sw_ch1_lcm_sync_timer_cb(lv_timer_t * t)
+{
+    (void)t;
+    if(guider_ui.screen_A_sw_CH1_LCM == NULL) return;
+    /* 有未完成的I2C写入请求时不同步,等I2C任务处理完再校正显示 */
+    if(g_small_current_req != 0xFF) return;
+    /* 读取SW6306_Dev1缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
+    extern SW6306_DeviceTypeDef SW6306_Dev1;
+    uint8_t actual = SW6306_Dev1.data.mode_stat.small_current_mode;
+    uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH1_LCM, LV_STATE_CHECKED) ? 1 : 0;
+    /* 实际状态与显示不一致时校正开关勾选态 */
+    if(actual != shown) {
+        if(actual) lv_obj_add_state(guider_ui.screen_A_sw_CH1_LCM, LV_STATE_CHECKED);
+        else       lv_obj_clear_state(guider_ui.screen_A_sw_CH1_LCM, LV_STATE_CHECKED);
+    }
+}
+
+/* CH2小电流模式开关与同步(第2颗SW6306) */
+extern volatile uint8_t g_small_current_req2;
+static void sw_ch2_lcm_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    /* 仅更新请求标志,不直接通信(写入动作由I2C任务完成) */
+    uint8_t req = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_small_current_req2 = req;
+}
+
+/* 同步回调: 读SW6306_Dev2实际小电流模式并校正sw_CH2_LCM显示 */
+static void sw_ch2_lcm_sync_timer_cb(lv_timer_t * t)
+{
+    (void)t;
+    if(guider_ui.screen_A_sw_CH2_LCM == NULL) return;
+    /* 有未完成的I2C写入请求时不同步,等I2C任务处理完再校正显示 */
+    if(g_small_current_req2 != 0xFF) return;
+    /* 读取SW6306_Dev2缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
+    extern SW6306_DeviceTypeDef SW6306_Dev2;
+    uint8_t actual = SW6306_Dev2.data.mode_stat.small_current_mode;
+    uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH2_LCM, LV_STATE_CHECKED) ? 1 : 0;
+    /* 实际状态与显示不一致时校正开关勾选态 */
+    if(actual != shown) {
+        if(actual) lv_obj_add_state(guider_ui.screen_A_sw_CH2_LCM, LV_STATE_CHECKED);
+        else       lv_obj_clear_state(guider_ui.screen_A_sw_CH2_LCM, LV_STATE_CHECKED);
+    }
+}
+
+/* CH3小电流模式开关与同步(第3颗SW6306) */
+extern volatile uint8_t g_small_current_req3;
+static void sw_ch3_lcm_value_cb(lv_event_t * e)
+{
+    lv_obj_t * sw = lv_event_get_target(e);
+    if(sw == NULL) return;
+    /* 仅更新请求标志,不直接通信(写入动作由I2C任务完成) */
+    uint8_t req = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+    g_small_current_req3 = req;
+}
+
+/* 同步回调: 读SW6306_Dev3实际小电流模式并校正sw_CH3_LCM显示 */
+static void sw_ch3_lcm_sync_timer_cb(lv_timer_t * t)
+{
+    (void)t;
+    if(guider_ui.screen_A_sw_CH3_LCM == NULL) return;
+    /* 有未完成的I2C写入请求时不同步,等I2C任务处理完再校正显示 */
+    if(g_small_current_req3 != 0xFF) return;
+    /* 读取SW6306_Dev3缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
+    extern SW6306_DeviceTypeDef SW6306_Dev3;
+    uint8_t actual = SW6306_Dev3.data.mode_stat.small_current_mode;
+    uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH3_LCM, LV_STATE_CHECKED) ? 1 : 0;
+    /* 实际状态与显示不一致时校正开关勾选态 */
+    if(actual != shown) {
+        if(actual) lv_obj_add_state(guider_ui.screen_A_sw_CH3_LCM, LV_STATE_CHECKED);
+        else       lv_obj_clear_state(guider_ui.screen_A_sw_CH3_LCM, LV_STATE_CHECKED);
+    }
+}
+#include "solis.h"
+#include "language.h"
+#include "bg_selector.h"
+#include "screen_C_ui.h"
+
+static lv_obj_t *detail, *readout;
+static lv_timer_t *monitor;
+static int current;
+
+static lv_obj_t *panel(lv_obj_t*p,int x,int y,int w,int h){
+    lv_obj_t*o=lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(o,w,h);lv_obj_set_pos(o,x,y);
+    lv_obj_set_style_bg_opa(o,255,0);
+    lv_obj_set_style_radius(o,13,0);
+    lv_obj_set_style_bg_color(o,sol(PANEL),0);return o;
+}
+static lv_obj_t *label(lv_obj_t*p,const char*s,int x,int y,int role){
+    lv_obj_t*l=lv_label_create(p);lv_label_set_text(l,s);
+    lv_obj_set_style_text_font(l,&lv_font_OPPO_16,0);
+    lv_obj_set_style_text_color(l,sol(role),0);lv_obj_set_pos(l,x,y);return l;
+}
+static lv_obj_t *key(lv_obj_t*p,const char*s,int x,int y,int w,lv_event_cb_t fn){
+    lv_obj_t*o=panel(p,x,y,w,40);
+    lv_obj_set_style_bg_color(o,sol(SOFT),0);
+    lv_obj_set_style_bg_color(o,sol(LINE),LV_STATE_PRESSED);
+    lv_obj_t*l=label(o,s,0,0,ACCENT);lv_obj_center(l);
+    lv_obj_add_event_cb(o,fn,LV_EVENT_CLICKED,NULL);return o;
+}
+static void check(lv_obj_t*o,bool on){
+    if(on)lv_obj_add_state(o,LV_STATE_CHECKED);else lv_obj_clear_state(o,LV_STATE_CHECKED);
+}
+static lv_obj_t *choice(const char*s,int x,int y,int w,int h,int on,lv_event_cb_t fn){
+    lv_obj_t*p=panel(detail,x,y,w,h);
+    label(p,s,13,(h-20)/2,INK);
+    lv_obj_t*o=lv_switch_create(p);lv_obj_set_size(o,48,28);
+    lv_obj_align(o,LV_ALIGN_RIGHT_MID,-12,0);
+    lv_obj_set_style_bg_color(o,sol(LINE),0);
+    lv_obj_set_style_bg_color(o,sol(ACTION),LV_PART_INDICATOR|LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(o,sol(WHITE),LV_PART_KNOB);
+    check(o,on);lv_obj_add_event_cb(o,fn,LV_EVENT_VALUE_CHANGED,NULL);return o;
+}
+
+/* Read-only battery detail. One 30 s window per channel, sampled every 500 ms. */
+#include "BQ40Z80.h"
+#include "INA226.h"
+#include <string.h>
+extern INA226 ina226_dev;
+extern volatile uint8_t g_bq_cb_active;
+extern SW6306_DeviceTypeDef SW6306_Dev1,SW6306_Dev2,SW6306_Dev3;
+static lv_obj_t *cells[6], *curves[4], *values[4];
+static lv_point_t points[4][60];
+static int16_t samples[4][60];
+static uint8_t count, phase;
+static void battery_page(void)
+{
+    count=phase=0;
+    for(int i=0;i<6;i++){
+        lv_obj_t *o=panel(detail,10+i%3*155,53+i/3*48,149,42);
+        char id[5];snprintf(id,sizeof(id),"C%d",i+1);
+        label(o,id,12,11,SUB);
+        cells[i]=label(o,"--",0,0,INK);
+        lv_obj_align(cells[i],LV_ALIGN_RIGHT_MID,-12,0);
+    }
+    lv_obj_t *health=label(detail,"",12,156,SUB);
+    lv_label_set_text_fmt(health,"SOH %s    Cycles %s",lv_label_get_text(g_scui.cap_val[3]),lv_label_get_text(g_scui.cap_val[2]));
+    lv_obj_t *legend=label(detail,"30s    USB W   XT30 A",0,0,SUB);
+    lv_obj_align(legend,LV_ALIGN_TOP_RIGHT,-14,156);
+    const char *names[]={"CH1","CH2","CH3","XT30"};
+    for(int i=0;i<4;i++){
+        lv_obj_t *o=panel(detail,10+i%2*234,184+i/2*66,226,60);
+        label(o,names[i],12,6,SUB);
+        values[i]=label(o,"--",12,31,INK);
+        curves[i]=lv_line_create(o);
+        lv_obj_set_pos(curves[i],92,8);
+        lv_obj_set_style_line_width(curves[i],2,0);
+        lv_obj_set_style_line_color(curves[i],sol(i==3?AMBER:GREEN),0);
+    }
+}
+
+static void sync_battery(void)
+{
+    bool online=bq40z80_is_online();
+    if(online && !phase)bq40z80_request_cells();
+    phase^=1;
+    solis_detail_cells(cells,readout);
+
+    SW6306_DeviceTypeDef *dev[]={&SW6306_Dev1,&SW6306_Dev2,&SW6306_Dev3};
+    if(count<60)count++;
+    for(int i=0;i<4;i++){
+        float v=i==3 ? ina226_dev.Result.Current_uA/1000000.0f :
+            dev[i]->data.adc_data[0]*dev[i]->data.adc_data[1];
+        char buf[20];snprintf(buf,sizeof(buf),i==3?"%.2fA":"%.1fW",v);
+        lv_label_set_text(values[i],buf);
+        int16_t *row=samples[i];
+        memmove(row,row+1,59*sizeof(*row));
+        row[59]=(int16_t)LV_CLAMP(-32000.0f,v*100,32000.0f);
+        int min=0,max=10;
+        for(int j=60-count;j<60;j++){
+            if(row[j]>max)max=row[j];
+            if(row[j]<min)min=row[j];
+        }
+        for(int j=60-count;j<60;j++){
+            points[i][j].x=2*j;
+            points[i][j].y=42-(row[j]-min)*41/(max-min);
+        }
+        lv_line_set_points(curves[i],points[i]+60-count,count);
+    }
+}
+
+#define UI(n) guider_ui.screen_A_##n
+static void sync_panel(lv_timer_t*t){
+    (void)t;
+    if(current==4){sync_battery();return;}
+    lv_label_set_text_fmt(readout,"%s   %s   %s",lv_label_get_text(g_scui.ch_p[current]),
+         lv_label_get_text(g_scui.ch_v[current]),lv_label_get_text(g_scui.ch_i[current]));
+    if(current==0)sw_ch1_lcm_sync_timer_cb(NULL);
+    if(current==1)sw_ch2_lcm_sync_timer_cb(NULL);
+    if(current==2){
+        sw_ch3_lcm_sync_timer_cb(NULL);
+        bool out=g_dc_output_on;
+        check(UI(sw_DC_OUT),out);
+        if(out){
+            lv_obj_clear_flag(UI(cont__CH3_FRC),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(UI(label_DCIN),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(UI(label_VIN_TISHI),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_state(UI(sw_MPPT),LV_STATE_DISABLED);
+            lv_obj_add_state(UI(sw_DC_IN),LV_STATE_DISABLED);
+        }else{
+            lv_obj_add_flag(UI(cont__CH3_FRC),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(UI(label_DCIN),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(UI(sw_DC_IN),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(UI(label_VIN_TISHI),LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_state(UI(sw_MPPT),LV_STATE_DISABLED);
+            lv_obj_clear_state(UI(sw_DC_IN),LV_STATE_DISABLED);
+        }
+        check(UI(sw_DC_IN),g_dc_in_on);
+        check(UI(sw_MPPT),g_mppt_in_on);
+        lv_label_set_text_fmt(UI(label_DC_SET_U),"%u.%uV",g_dc_volt_mv/1000,g_dc_volt_mv/100%10);
+        lv_label_set_text_fmt(UI(label_DC_EST_I),"%u.%uA",g_dc_curr_ma/1000,g_dc_curr_ma/100%10);
+    }
+}
+static void leave(lv_event_t*e){
+    (void)e;lv_timer_del(monitor);monitor=NULL;
+    bg_selector_back_to_main();
+    // Clear the compatibility bindings before freeing their owner.
+    UI(cont_TEMP)=NULL;
+    UI(cont__CH3_FRC)=NULL;
+    UI(label_DCIN)=NULL;
+    UI(label_DC_EST_I)=NULL;
+    UI(label_DC_SET_U)=NULL;
+    UI(label_MBAT_V)=NULL;
+    UI(label_MCU_T)=NULL;
+    UI(label_Q1A_T)=NULL;
+    UI(label_Q1B_T)=NULL;
+    UI(label_Q2A_T)=NULL;
+    UI(label_Q2B_T)=NULL;
+    UI(label_Q3A_T)=NULL;
+    UI(label_Q3B_T)=NULL;
+    UI(label_SW6306_1_T)=NULL;
+    UI(label_SW6306_2_T)=NULL;
+    UI(label_SW6306_3_T)=NULL;
+    UI(label_VIN_TISHI)=NULL;
+    UI(sw_CH1_LCM)=NULL;
+    UI(sw_CH1_PD)=NULL;
+    UI(sw_CH1_PPS)=NULL;
+    UI(sw_CH1_SCP_H)=NULL;
+    UI(sw_CH1_SCP_L)=NULL;
+    UI(sw_CH1_UFCS)=NULL;
+    UI(sw_CH2_LCM)=NULL;
+    UI(sw_CH2_PD)=NULL;
+    UI(sw_CH2_PPS)=NULL;
+    UI(sw_CH2_SCP_H)=NULL;
+    UI(sw_CH2_SCP_L)=NULL;
+    UI(sw_CH2_UFCS)=NULL;
+    UI(sw_CH3_LCM)=NULL;
+    UI(sw_DC_IN)=NULL;
+    UI(sw_DC_OUT)=NULL;
+    UI(sw_MPPT)=NULL;
+    lv_obj_del(detail);detail=NULL;
+}
+static void proto(int ch){
+    #define PROTOCOL(N,S) \
+    UI(sw_CH##N##_PD)=choice("PD",10,59,226,75,g_sys_config.proto_pd##S,sw_ch##N##_pd_cb); \
+    UI(sw_CH##N##_PPS)=choice("PPS",244,59,226,75,g_sys_config.proto_pps##S&&g_sys_config.proto_pd##S,sw_ch##N##_pps_cb); \
+    UI(sw_CH##N##_SCP_L)=choice("SCP L",10,144,226,75,g_sys_config.proto_scp_l##S,sw_ch##N##_scp_l_cb); \
+    UI(sw_CH##N##_SCP_H)=choice("SCP H",244,144,226,75,g_sys_config.proto_scp_h##S,sw_ch##N##_scp_h_cb); \
+    UI(sw_CH##N##_UFCS)=choice("UFCS",10,229,226,75,g_sys_config.proto_ufcs##S,sw_ch##N##_ufcs_cb); \
+    UI(sw_CH##N##_LCM)=choice("Low current",244,229,226,75,0,sw_ch##N##_lcm_value_cb)
+    if(ch==0){PROTOCOL(1,);}else{PROTOCOL(2,_ch2);}
+    if(ch==0 && !g_sys_config.proto_pd)lv_obj_add_state(UI(sw_CH1_PPS),LV_STATE_DISABLED);
+    if(ch==1 && !g_sys_config.proto_pd_ch2)lv_obj_add_state(UI(sw_CH2_PPS),LV_STATE_DISABLED);
+    #undef PROTOCOL
+}
+static void dc_page(void){
+    UI(sw_CH3_LCM)=choice("Low current",10,52,226,50,0,sw_ch3_lcm_value_cb);
+    UI(sw_DC_OUT)=choice("DC OUT",244,52,226,50,g_dc_output_on,sw_dc_out_value_cb);
+    UI(sw_MPPT)=choice("MPPT",10,110,226,50,g_mppt_in_on,sw_mppt_value_cb);
+    UI(sw_DC_IN)=choice("DC IN",244,110,226,50,g_dc_in_on,sw_dc_in_value_cb);
+    // The complete input card is hidden during output.
+    UI(label_DCIN)=lv_obj_get_parent(UI(sw_DC_IN));
+    UI(label_VIN_TISHI)=label(detail,lang_dc_input_warning(),20,196,AMBER);
+    lv_obj_set_style_text_font(UI(label_VIN_TISHI),&lv_font_SourceHanSerifSC_Regular_20,0);
+    lv_obj_set_width(UI(label_VIN_TISHI),440);
+    lv_obj_set_style_text_align(UI(label_VIN_TISHI),LV_TEXT_ALIGN_CENTER,0);
+    lv_obj_t*f=UI(cont__CH3_FRC)=panel(detail,10,170,460,140);
+    UI(label_DC_SET_U)=label(f,"--",0,0,INK);
+    UI(label_DC_EST_I)=label(f,"--",0,0,INK);
+    lv_obj_align(UI(label_DC_SET_U),LV_ALIGN_TOP_MID,-112,25);
+    lv_obj_align(UI(label_DC_EST_I),LV_ALIGN_TOP_MID,112,25);
+    lv_event_cb_t steps[]={btn_dc_ujian_cb,btn_dc_ujia_cb,btn_dc_ijian_cb,btn_dc_ijia_cb};
+    for(int i=0;i<4;i++){
+        lv_obj_t*k=key(f,i%2?"+":"-",12+(i/2)*224+(i%2)*160,14,52,steps[i]);
+        lv_obj_add_event_cb(k,steps[i],LV_EVENT_LONG_PRESSED_REPEAT,NULL);
+    }
+    const char *presets[]={"5V","9V","12V","19V","20V","24V"};
+    lv_event_cb_t fn[]={btn_5v0_cb,btn_9v0_cb,btn_12v0_cb,btn_19v0_cb,btn_20v0_cb,btn_24v0_cb};
+    for(int i=0;i<6;i++)key(f,presets[i],11+i*74,80,68,fn[i]);
+
+}
+static void sensors(void){
+    const char*names[]={"PACK","MCU","CH1 IC","CH2 IC","CH3 IC","Q1 A","Q1 B","Q2 A","Q2 B","Q3 A","Q3 B"};
+    lv_obj_t**fields[]={&UI(label_MBAT_V),&UI(label_MCU_T),&UI(label_SW6306_1_T),&UI(label_SW6306_2_T),&UI(label_SW6306_3_T),
+        &UI(label_Q1A_T),&UI(label_Q1B_T),&UI(label_Q2A_T),&UI(label_Q2B_T),&UI(label_Q3A_T),&UI(label_Q3B_T)};
+    UI(cont_TEMP)=detail;
+    for(int i=0;i<11;i++){
+        lv_obj_t*p=panel(detail,10+(i%3)*155,52+(i/3)*65,149,59);
+        label(p,names[i],10,19,SUB); *fields[i]=label(p,"--",0,0,INK);
+#ifdef SOLIS_SIM
+        lv_label_set_text_fmt(*fields[i],i?"%d.4C":"23.6V",28+i);
+#endif
+        lv_obj_align(*fields[i],LV_ALIGN_RIGHT_MID,-9,0);
+    }
+}
+void solis_details(lv_event_t*e){
+    if(detail)return;
+    current=(int)(intptr_t)lv_event_get_user_data(e);
+    detail=lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(detail,sol(PAPER),0);lv_obj_clear_flag(detail,LV_OBJ_FLAG_SCROLLABLE);
+    solis_back(detail,leave,0,1,58,46);
+    const char*titles[]={"CH1  /  USB","CH2  /  USB","USB 3 / DC 5.5","CH4  /  XT30","BATTERY"};
+    label(detail,titles[current],73,15,INK);
+    readout=label(detail,"",0,0,ACCENT);lv_obj_align(readout,LV_ALIGN_TOP_RIGHT,-12,15);
+    if(current<2)proto(current);else if(current==2)dc_page();else if(current==3)sensors();else battery_page();
+    sync_panel(NULL);monitor=lv_timer_create(sync_panel,500,NULL);lv_scr_load(detail);
+}
+void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
+#ifdef SOLIS_SIM
+void check_ports(void){
+ for(int i=0;i<4;i++){
+ lv_event_send(lv_obj_get_parent(g_scui.ch_p[i]),LV_EVENT_CLICKED,NULL);
+ snap((const char*[]){"port1","port2","dc","temperature"}[i]);
+ if(i==2){
+    g_dc_output_on=1;sync_panel(NULL);snap("output");
+    g_dc_output_on=0;sync_panel(NULL);
+    if(lv_obj_has_state(UI(sw_DC_IN),LV_STATE_DISABLED))abort();
+ }
+ lv_event_send(lv_obj_get_child(detail,0),LV_EVENT_CLICKED,NULL);
+ if(detail||lv_scr_act()!=guider_ui.screen_C)abort();
+ }
+ lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+ for(int j=0;j<60;j++){
+    SW6306_Dev1.data.adc_data[0]=20;SW6306_Dev1.data.adc_data[1]=j<11?1.0f:3.25f-(59-j)%5*0.02f;
+    SW6306_Dev2.data.adc_data[0]=20;SW6306_Dev2.data.adc_data[1]=j<25?2.5f:j<41?4.5f:5.0f;
+    SW6306_Dev3.data.adc_data[0]=9;SW6306_Dev3.data.adc_data[1]=j<15?0.0f:2.0f-(59-j)%9*0.025f;
+    sync_panel(NULL);
+ }
+ snap("battery");leave(NULL);
+}
+#endif

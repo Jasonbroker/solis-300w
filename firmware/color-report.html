@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solis · RGB565 色差</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,inherit)}
+h2{font-size:15px;margin:0 0 4px}p{font-size:12px;opacity:.78;margin:0 0 12px}
+.row{display:grid;grid-template-columns:78px 1fr 52px 52px;gap:8px;align-items:center;margin:7px 0;font-variant-numeric:tabular-nums}
+.row span{text-align:right}.muted{opacity:.7;font-size:12px}
+.track{background:#89847e22;border-radius:4px;height:14px}
+.track i{display:block;height:100%;border-radius:4px}
+section{border-top:1px solid var(--border,#8885);margin-top:18px;padding-top:14px}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+header h2{margin:0 auto 0 0}select{border:1px solid var(--border,#8886);border-radius:8px;font:inherit;padding:4px 6px;background:var(--secondary,transparent);color:inherit}
+option{color:initial}
+#colors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:9px;text-align:center;font-size:13px}
+.block{height:54px;border-radius:7px;box-shadow:inset 0 0 0 1px #8884;margin:6px 0}
+code{display:block;font:12px/1.6 var(--font-mono,monospace)}
+@media(max-width:400px){.row{gap:4px;grid-template-columns:72px 1fr 44px 44px}body{font-size:13px}select{font-size:12px}#colors{font-size:12px;gap:3px}}
+</style>
+<h2>RGB888 转 RGB565 的色差</h2>
+<p>7 套主题（日光直接使用 RGB565） · 119 个配色项 · 关闭屏幕补偿 · 100 × ΔE<sub>OK</sub>，越小越接近设计色</p>
+<div class="row muted"><div>转换方式</div><div>平均色差</div><span>平均</span><span>最大</span></div>
+<div id="bars"></div>
+<section>
+<header><h2>逐色对照</h2><select aria-label="主题" id="theme"></select><select aria-label="配色项" id="role"></select></header>
+<div id="colors" aria-live="polite"></div>
+<p>色块按 LVGL 的还原值显示。0x 开头的是实际 16 位编码。色差按 sRGB 计算，未计入屏幕、背光或相机偏色。</p>
+</section>
+<script>
+const data=REPORT_DATA;
+const methods=['直接截位','通道取整','感知选色'], inks=['#aa8a72','#c8a062','#58977d'];
+const q=s=>document.querySelector(s);
+data.stats.forEach(([avg,max],i)=>{
+ q('#bars').innerHTML+='<div class="row"><div>'+methods[i]+'</div><div class="track"><i style="background:'+inks[i]+';width:'+100*avg/Math.max(...data.stats.map(s=>s[0]))+'%"></i></div><span>'+avg.toFixed(3)+'</span><span>'+max.toFixed(3)+'</span></div>';
+});
+const roles={PAPER:'页面背景',PANEL:'卡片背景',INK:'主文字',SUB:'辅助文字',LINE:'分隔线',GREEN:'输出绿',AMBER:'输入橙',SOFT:'浅底色',ACTION:'按钮',WARN:'警告',WHITE:'反白字',DANGER:'低电压',INSET:'内嵌区',ACCENT:'强调色',WATER:'高电量',GOLD:'中电量',RED:'低电量'};
+data.names.forEach((n,i)=>q('#theme').add(new Option(n,i)));
+Object.entries(roles).forEach(([k,n])=>q('#role').add(new Option(n,k)));
+function update(){
+ const [target,samples]=data.rows[q('#theme').value][q('#role').value];
+ q('#colors').innerHTML=[[target],...samples].map(([rgb,word,d],i)=>
+ '<div>'+(i?methods[i-1]:'设计色')+'<div class="block" style="background:#'+rgb+'"></div><code>#'+rgb.toUpperCase()+'</code><code class="muted">'+(i?'0x'+word:'RGB888')+'</code>'+(i?d.toFixed(3):'基准')+'</div>').join('');
+}
+q('#theme').value=1;q('#role').value='GOLD';
+q('#theme').onchange=q('#role').onchange=update;update();
+</script></html>

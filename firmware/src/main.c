@@ -1,0 +1,1308 @@
+#include "solis.h"
+/* APP固件入口: FreeRTOS各任务实现+USB底层。经IAP引导, 发布版链接在Flash 0x08020000
+ * (老IAP布局的板子用oldIAP工程编译, 链接0x08006000, 见下面APP_BASE_OLDIAP) */
+
+
+#include "at32f435_437_board.h"
+#include "at32f435_437_clock.h"
+#include "stdio.h"
+#include "usb_conf.h"
+#include "usb_core.h"
+#include "usbd_int.h"
+#include "usb_upgrade.h"
+
+#include "ertc.h"
+#include "adc.h"
+#include "gpio.h"
+#include "spi_flash.h"
+
+#include "lcd_ili9488.h"
+#include "i2c.h"
+#include "ft6236.h"
+#include "SW6306.h"
+#include "INA226.h"
+
+#include "FreeRTOS.h"
+#include "task.h"
+#include "lvgl.h"
+#include "lv_port_disp_template.h"
+#include "lv_port_indev_template.h"
+#include "lv_demo_stress.h"
+
+#include <string.h>
+#include "gui_guider.h"
+#include "bg_selector.h"
+#include "screen_C_ui.h"
+#include "language.h"
+#include "sleep_ctrl.h"
+#include "ui_interact.h"
+#include "at32f435_437_flash.h"  /* Flash 操作接口：解锁/擦除/加锁 */
+#include "sys_config.h"
+#include "bq40z80.h"            /* BQ40Z80底层驱动(SMBus,I2C2硬件接口,与Dev1共享硬件I2C2) */
+#include "bq_config.h"          /* BQ40Z80参数配置(DataFlash读写/校准/保护) */
+#include "voltage_chart.h"      /* 电压曲线图表 */
+#include "battery_monitor.h"    /* 电池监控模块 */
+#include "soc.h"                /* SOC/SOH/循环次数/剩余时间等 */
+#include "dc_ctrl.h"            /* DC 输出控制 */
+#include "input_ctrl.h"         /* DC 输入/MPPT 控制 */
+
+lv_ui guider_ui;
+
+/* 任务句柄 */
+TaskHandle_t task_breath_led_handle;
+TaskHandle_t task_lvgl_gui_handle;
+TaskHandle_t task_i2c_hw1_handle;
+TaskHandle_t task_i2c_hw2_handle;
+TaskHandle_t task_i2c_hw3_handle;
+TaskHandle_t task_i2c_sw_handle;
+TaskHandle_t task_system_aux_handle;
+TaskHandle_t task_usb_msc_handle;
+
+/* 任务函数声明 */
+void task_breath_led_func(void *pvParameters);
+void task_lvgl_gui_func(void *pvParameters);
+void task_i2c_hw1_func(void *pvParameters);
+void task_i2c_hw2_func(void *pvParameters);
+void task_i2c_hw3_func(void *pvParameters);
+void task_i2c_sw_func(void *pvParameters);
+void task_system_aux_func(void *pvParameters);
+void task_usb_msc_func(void *pvParameters);
+
+
+void settings_btn_cb(lv_event_t * e);
+
+
+otg_core_type otg_core_struct;
+
+/* SW6306 寄存器缓存（用于 LVGL 显示） */
+void usb_clock48m_select(usb_clk48_s clk_s);
+void usb_gpio_config(void);
+void usb_low_power_wakeup_config(void);
+
+/* FreeRTOS配置 */
+/* 任务堆栈大小(单位:字,每字4字节;每个任务独立宏,方便单独调整) */
+#define STACK_TASK_BREATH_LED   512U   // 呼吸灯+ADC采样(2KB)
+#define STACK_TASK_LVGL_GUI     2048U  // LVGL界面渲染(8KB)
+#define STACK_TASK_I2C_HW1      512U   // 硬件I2C1(保留)(2KB)
+#define STACK_TASK_USB_MSC      512U   // USB大容量存储(2KB)
+#define STACK_TASK_I2C_HW2      512U   // 硬件I2C2/SW6306设备1(2KB)
+#define STACK_TASK_I2C_HW3      512U   // 硬件I2C3/SW6306设备2(2KB)
+#define STACK_TASK_I2C_SW       512U   // 软件I2C/SW6306设备3+INA226(2KB)
+#define STACK_TASK_SYSTEM_AUX   512U   // 系统辅助(2KB)
+/* 任务优先级(每个任务独立宏,方便单独调整;合法范围0~4,4最高) */
+#define PRIO_TASK_BREATH_LED    3U   // 呼吸灯+ADC采样
+#define PRIO_TASK_LVGL_GUI      4U   // LVGL界面渲染(最高,保证UI流畅)
+#define PRIO_TASK_I2C_HW1       3U   // 硬件I2C1(保留)
+#define PRIO_TASK_USB_MSC       2U   // USB大容量存储(USB枚举耗时较长,优先级低于GUI,避免卡顿影响LVGL刷新)
+#define PRIO_TASK_I2C_HW2       3U   // 硬件I2C2(SW6306设备1)
+#define PRIO_TASK_I2C_HW3       3U   // 硬件I2C3(SW6306设备2)
+#define PRIO_TASK_I2C_SW        3U   // 软件I2C(SW6306设备3+INA226; 软件I2C时序要求严格, 不能被BQ40Z80打断过长)
+#define PRIO_TASK_SYSTEM_AUX    1U   // 系统辅助(电池/SOC/风扇)
+
+volatile u8 TEST = 0;
+INA226 ina226_dev;
+
+/* APP链接基址: 默认0x08020000(新IAP布局, IAP占前128KB); 定义APP_BASE_OLDIAP则链接0x08006000
+ * (老IAP布局, IAP仅占前24KB)。oldIAP工程(APP_300W_SW3606X3_oldIAP.uvprojx)的Define里定义
+ * APP_BASE_OLDIAP, 给仍刷老IAP固件的板子出兼容APP */
+#ifdef APP_BASE_OLDIAP
+#define APP_VTOR_OFFSET              0x6000   /* 老 IAP 布局: APP 位于 0x08006000 */
+#else
+#define APP_VTOR_OFFSET              0x20000  /* 新 IAP 布局: APP 位于 0x08020000 */
+#endif
+
+
+
+/* 看门狗(8秒超时)
+ * LIRC 40kHz / 256分频 ≈ 156Hz, 重载值1250 -> 超时约8.0秒
+ * 喂狗策略: GUI任务检测I2C2硬件心跳(最近3秒内)来喂狗
+ * => GUI任务持续运行且I2C2硬件正常时, 每8秒内必须喂狗 */
+static volatile uint32_t g_hw2_hb_tick = 0;   /* I2C2硬件心跳时间(tick计数) */
+
+static void wdt_init_8s(void)
+{
+    wdt_register_write_enable(TRUE);
+    wdt_divider_set(WDT_CLK_DIV_256); /* 40kHz/256 约156Hz */
+    wdt_reload_value_set(1250); /* 重载值: 1250/156 约8秒 */
+    wdt_counter_reload();
+    wdt_enable();
+}
+
+int main(void)
+{
+    /* 发布版本：设置中断向量表偏移（IAP 方式） */
+    nvic_vector_table_set(NVIC_VECTTAB_FLASH, APP_VTOR_OFFSET);
+
+
+
+    wk_system_clock_config();
+
+    /* 清CRM复位标志(读后清除, 防下次上电误判) */
+    crm_flag_clear(CRM_ALL_RESET_FLAG);
+
+    /* 加载系统配置(语言/休眠/UI/亮度/LED模式等)提前到LED初始化之前:
+     * 319行的LED初始占空比需要读取g_sys_config.led_mode, 关闭模式上电即保持灭灯 */
+    sys_config_load();
+
+    // LVGL心跳
+    TMR2_TIMX_init(1);
+    // 10kHz PWM
+    TMR1_PWM_Init(10000);
+
+    TMR1_SetCh1Duty(0);  /* 背光初始关闭: 等待UI首帧渲染完成再点亮(避免花屏), 首帧后由GUI任务开启 */
+    /* LED初始占空比: 关闭模式(led_mode==2)直接灭, 其余模式50%亮作上电指示
+     * (呼吸灯任务启动后按g_sys_config.led_mode接管, sys_config_load已在前面完成) */
+    TMR1_SetCh2Duty(g_sys_config.led_mode == 2 ? 0 : 50);
+    ertc_init();
+
+    nvic_priority_group_config(NVIC_PRIORITY_GROUP_4);
+
+    /* SPI Flash, USB MSC要用 */
+    spi_flash_init();
+
+    usb_gpio_config();
+
+#ifdef USB_LOW_POWER_WAKUP
+    usb_low_power_wakeup_config();
+#endif
+
+    crm_periph_clock_enable(OTG_CLOCK, TRUE);
+
+    usb_clock48m_select(USB_CLK_HICK);
+
+    nvic_irq_enable(OTG_IRQ, 0, 0);
+
+    solis_usb_init();
+
+    /* (sys_config_load已提前至时钟初始化后, 为LED初始占空比提供led_mode) */
+
+    language_init();
+    sleep_ctrl_init();
+    dc_ctrl_init();
+    input_ctrl_init();
+    voltage_chart_init();
+
+    /* 看门狗初始化(在所有任务创建前启动) */
+    /* 超时8秒, GUI/I2C2心跳正常时持续喂狗 */
+    wdt_init_8s();
+
+    taskENTER_CRITICAL();
+
+    xTaskCreate(task_breath_led_func,
+                "task_breath_led",
+                STACK_TASK_BREATH_LED,
+                NULL,
+                PRIO_TASK_BREATH_LED,
+                &task_breath_led_handle);
+
+    xTaskCreate(task_lvgl_gui_func,
+                "task_lvgl_gui",
+                STACK_TASK_LVGL_GUI,
+                NULL,
+                PRIO_TASK_LVGL_GUI,
+                &task_lvgl_gui_handle);
+
+    xTaskCreate(task_i2c_hw1_func,
+                "task_i2c_hw1",
+                STACK_TASK_I2C_HW1,
+                NULL,
+                PRIO_TASK_I2C_HW1,
+                &task_i2c_hw1_handle);
+
+    // 4. USB MSC 任务（高优先级）
+    xTaskCreate(task_usb_msc_func,
+                "task_usb_msc",
+                STACK_TASK_USB_MSC,
+                NULL,
+                PRIO_TASK_USB_MSC,
+                &task_usb_msc_handle);
+
+    xTaskCreate(task_i2c_hw2_func,
+                "task_i2c_hw2",
+                STACK_TASK_I2C_HW2,
+                NULL,
+                PRIO_TASK_I2C_HW2,
+                &task_i2c_hw2_handle);
+
+    xTaskCreate(task_i2c_hw3_func,
+                "task_i2c_hw3",
+                STACK_TASK_I2C_HW3,
+                NULL,
+                PRIO_TASK_I2C_HW3,
+                &task_i2c_hw3_handle);
+
+    xTaskCreate(task_i2c_sw_func,
+                "task_i2c_sw",
+                STACK_TASK_I2C_SW,
+                NULL,
+                PRIO_TASK_I2C_SW,
+                &task_i2c_sw_handle);
+
+    xTaskCreate(task_system_aux_func,
+                "task_system_aux",
+                STACK_TASK_SYSTEM_AUX,
+                NULL,
+                PRIO_TASK_SYSTEM_AUX,
+                &task_system_aux_handle);
+
+    taskEXIT_CRITICAL();
+
+    vTaskStartScheduler();
+
+    /* 正常情况下不会执行到这里 */
+    while(1);
+}
+
+/* 呼吸灯任务 */
+void task_breath_led_func(void *pvParameters)
+{
+    (void)pvParameters;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    adc_init();
+
+    while(1)
+    {
+        if(g_adc_conv_done_flag){
+            adc_update_sample_data();
+        }
+    
+        /* LED指示灯模式(g_sys_config.led_mode, 背光设置页配置存Flash):
+         * 0=心跳闪(默认,每5秒闪200ms) 1=呼吸灯(3秒渐亮渐暗) 2=关闭 */
+        if(g_sys_config.led_mode == 2)      Breath_Led_Ctrl(0, 0);
+        else if(g_sys_config.led_mode == 1) Breath_Led_Ctrl(1, 7);
+        else                                Breath_Led_Ctrl(1, 6);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+/* LVGL GUI任务 */
+/* KEY1长按3秒触发关机: 关输出断电, 之后MCU死循环, GUI不再刷新 */
+static void system_power_off(void)
+{
+    DC_Dst_Trigger_Disable();   /* 关闭DC输出触发(GPIO直接拉低, 不依赖I2C) */
+    Fan_Disable();
+    TMR1_SetCh1Duty(0);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    /* 写断电标记到备份寄存器DT6(纽扣电池供电,断电不丢):
+     * 防止断电瞬间备份域欠压把DT1初始化标记打丢, 下次上电被误判为首次上电而重置时间 */
+    pwc_battery_powered_domain_access(TRUE);
+    ertc_bpr_data_write(ERTC_DT6, 0xDEAD);
+    Buck_Disable();
+    /* 所有GPIO切模拟输入高阻, 仅保留电源保持引脚输出低:
+     * 断电垂死期消除引脚驱动级漏电路径(引脚配置在闭源库内实现) */
+    Board_PowerOff_GPIO();
+    while(1) { vTaskDelay(pdMS_TO_TICKS(1000)); }  /* MCU持续运行, 等待硬件断电 */
+}
+
+/* Use the SDK pack voltage in mV, independent of XT30 plug detection. */
+static void pack_voltage_text(char *buf, size_t size)
+{
+    uint16_t mv = soc_get_ina226_voltage_mv();
+    if (mv == 0 || mv == UINT16_MAX) {
+        snprintf(buf, size, "--");
+        return;
+    }
+    unsigned cv = ((unsigned)mv + 5U) / 10U;
+    snprintf(buf, size, "%u.%02uV", cv / 100U, cv % 100U);
+}
+
+static volatile uint8_t fan_state;
+static void screen_c_battery_refresh(void)
+{
+    char cbuf[24];
+
+    if(g_scui.cap_val[0] == NULL) return;
+    solis_soc(soc_get_percent());
+    /* 容量mAh: BQ40Z80剩余容量, 随充放电实时变化; BQ离线/无效时显示"--" */
+    {
+        uint16_t rem = soc_get_remain_capacity_mah();
+        if(rem != 0 && rem != 0xFFFF)
+            snprintf(cbuf, sizeof(cbuf), "%umAh", (unsigned)rem);
+        else
+            snprintf(cbuf, sizeof(cbuf), "--");
+        lv_label_set_text(g_scui.cap_val[1], cbuf);
+    }
+    snprintf(cbuf, sizeof(cbuf), "%u", (unsigned)soc_get_cycle_count());
+    lv_label_set_text(g_scui.cap_val[2], cbuf);
+    snprintf(cbuf, sizeof(cbuf), "%d%%", soc_get_soh());
+    lv_label_set_text(g_scui.cap_val[3], cbuf);
+    uint16_t mv=soc_get_ina226_voltage_mv();
+    bool measured=bq40z80_is_online();
+    int32_t ma=measured?g_bq_cur_ma:battery_get_total_current_ma();
+    int ntc[]={g_adc_sample_data.ntc1_temp,g_adc_sample_data.ntc2_temp,
+               g_adc_sample_data.ntc3_temp,g_adc_sample_data.ntc4_temp,
+               g_adc_sample_data.ntc5_temp,g_adc_sample_data.ntc6_temp};
+    int ic[]={(int)SW6306_Dev1.data.adc_data[4],(int)SW6306_Dev2.data.adc_data[4],
+              (int)SW6306_Dev3.data.adc_data[4]};
+    solis_live(mv*(float)ma/1000000.0f,measured,mv!=0 && mv!=UINT16_MAX,
+               ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
+               soc_get_soh(),ntc,ic,fan_state);
+    solis_home_cells(ma);
+    pack_voltage_text(cbuf, sizeof(cbuf));
+    lv_label_set_text(g_scui.cap_val[5], cbuf);
+}
+
+void task_lvgl_gui_func(void *pvParameters)
+{
+    (void)pvParameters;
+    vTaskDelay(pdMS_TO_TICKS(10));
+
+    lv_init();
+    lv_port_disp_init();
+    lv_port_indev_init();
+
+    // Reuse LVGL's initial screen. No generated dashboard or floating toolbar.
+    guider_ui.screen_C=lv_scr_act();
+    screen_C_ui_build(&guider_ui);
+    bg_selector_init();
+    bg_selector_set_main_screen_only(guider_ui.screen_C);
+    lv_obj_invalidate(guider_ui.screen_C);
+
+
+    uint8_t bk_lighted = 0;  /* 背光点亮标志: 首帧渲染完成后才点亮背光 */
+    static uint16_t s_pwoff_cnt = 0;  /* KEY1长按计数(5ms/次,600次=3秒) */
+    static lv_obj_t * s_pwoff_lbl = NULL;  /* 关机倒计时提示标签(顶层, 倒计时可见可取消) */
+    static uint8_t s_pwoff_disp_sec = 0xFF;  /* 提示标签当前显示的剩余秒数(变化才刷新文本) */
+
+    while(1)
+    {
+        /* 首帧渲染完成(背光未点亮): 点亮背光 */
+        if(!bk_lighted && g_lcd_first_flush_done)
+        {
+            bk_lighted = 1;
+            TMR1_SetCh1Duty(bg_selector_get_brightness());
+        }
+        /* KEY1长按关机检测: 按住3秒触发, 双击/触摸活动都会重置计数 */
+        extern volatile uint8_t touch_int_flag;
+        if(g_key_event != KEY_EVENT_NONE)
+        {
+            /* 双击开始关机倒计时，其他按键事件取消。 */
+            s_pwoff_cnt = (g_key_event == KEY1_EVENT_DOUBLE_CLICK) ? 1 : 0;
+            g_key_event = KEY_EVENT_NONE;
+            sleep_ctrl_on_activity();
+        }
+        /* 有触摸活动时取消关机,防止误触。
+         * 注意: 触摸驱动改为每次LVGL采样主动轮询I2C后(修多点触控),touch_int_flag在
+         * indev采样时即被清零,而本处检测每轮都晚于清零执行,几乎永远读到0——
+         * "双击KEY1后3秒倒计时关机"期间触摸屏幕无法取消,3秒后必然断电关机
+         * 补充判断FT6236_Instance.Touch_Count: 手指按住/点击屏幕期间>0,且与本检测
+         * 同在GUI任务内(每30ms刷新,无跨任务竞争),可靠恢复触摸取消保护 */
+        if(touch_int_flag || FT6236_Instance.Touch_Count > 0) s_pwoff_cnt = 0;
+        if(s_pwoff_cnt > 0 && ++s_pwoff_cnt >= 600)
+        {
+            system_power_off();  /* 5ms*600=3秒,执行关机(不可恢复) */
+        }
+
+        /* 关机倒计时提示: 顶部显示"3秒断电 点屏取消"并每秒递减, 取消时删除
+         * (让倒计时对用户可见, 避免"莫名其妙黑屏关机") */
+        if(s_pwoff_cnt > 0)
+        {
+            uint8_t left_sec = (uint8_t)(3 - (s_pwoff_cnt - 1) / 200);
+            if(s_pwoff_lbl == NULL)
+            {
+                s_pwoff_lbl = lv_label_create(lv_layer_top());
+                lv_obj_set_style_text_font(s_pwoff_lbl, &lv_font_SourceHanSerifSC_Regular_20, 0);
+                lv_obj_set_style_text_color(s_pwoff_lbl, sol(DANGER), 0);
+                lv_obj_align(s_pwoff_lbl, LV_ALIGN_TOP_MID, 0, 50);
+            }
+            if(left_sec != s_pwoff_disp_sec)
+            {
+                char buf[32];
+                s_pwoff_disp_sec = left_sec;
+                snprintf(buf, sizeof(buf), "%u\xE7\xA7\x92\xE6\x96\xAD\xE7\x94\xB5 \xE7\x82\xB9\xE5\xB1\x8F\xE5\x8F\x96\xE6\xB6\x88", (unsigned)left_sec);
+                lv_label_set_text(s_pwoff_lbl, buf);
+            }
+        }
+        else if(s_pwoff_lbl != NULL)
+        {
+            lv_obj_del(s_pwoff_lbl);
+            s_pwoff_lbl = NULL;
+            s_pwoff_disp_sec = 0xFF;
+        }
+
+        static uint32_t last_battery;
+        if(!last_battery || lv_tick_elaps(last_battery)>=1000){
+            last_battery=lv_tick_get();
+            screen_c_battery_refresh();
+        }
+
+        /* 每 50ms 刷新一次 SW6306 / INA226 显示数据(与CH2/3采集节拍50ms对齐, 显示延迟最低) */
+        static uint8_t sw6306_disp_cnt = 0;
+        if(++sw6306_disp_cnt >= 10)
+        {
+            sw6306_disp_cnt = 0;
+
+            /* SW6306 设备1 数据 */
+            float vbus = SW6306_Dev1.data.adc_data[0];
+            float ibus = SW6306_Dev1.data.adc_data[1];
+            float pbus = vbus * ibus;
+            uint8_t fc_ind = SW6306_Dev1.data.fc_info.fast_charge_ind;
+
+            /* SW6306 设备2 数据 */
+            float vbus2 = SW6306_Dev2.data.adc_data[0];
+            float ibus2 = SW6306_Dev2.data.adc_data[1];
+            float pbus2 = vbus2 * ibus2;
+            uint8_t fc_ind2 = SW6306_Dev2.data.fc_info.fast_charge_ind;
+
+            /* SW6306 设备3 数据 */
+            float vbus3 = SW6306_Dev3.data.adc_data[0];
+            float ibus3 = SW6306_Dev3.data.adc_data[1];
+            float pbus3 = vbus3 * ibus3;
+            uint8_t fc_ind3 = SW6306_Dev3.data.fc_info.fast_charge_ind;
+
+            /* INA226 设备4 数据 */
+            float vbus4 =  ina226_dev.Result.BusVoltage_uV / 1000000.0f;
+            float ibus4 =  ina226_dev.Result.Current_uA / 1000000.0f;
+            if(ibus4 < 0) ibus4 = -ibus4;
+            if(ibus4 < 0.01f) ibus4 = 0;   /* <10mA置0:INA226噪声约1mA,小电流时取绝对值避免UI显示负电流 */
+            float pbus4 =  ina226_dev.Result.Power_uW / 1000000.0f;
+            if(pbus4 < 0) pbus4 = -pbus4;
+            if(ibus4 == 0) pbus4 = 0;      /* 电流为零时功率也置零(避免乘出极小值) */
+
+            char buf[32];
+
+            static const char *fc_names[] = {
+                "None", "QC2", "QC3", "QC3+", "FCP", "SCP", "PD FIX", "PD PPS",
+                "PE 1.1", "PE 2.0", "reserved", "reserved", "reserved",
+                "SFCP", "AFC", "UFCS"
+            };
+
+            {
+                static const char * const dir_text[3] = {
+                    "OUT",      /* 输出 */
+                    "IN",       /* 输入 */
+                    "IDLE"      /* 空闲 */
+                };
+
+                float cv[4], cc[4], cw[4];
+                uint8_t fci[4];
+                uint8_t dir[4], plug[4];
+                uint8_t ri;
+                /* XT30原始电流符号(ibus4上面已取绝对值): >0.3A输出 / <-0.3A输入 */
+                float i_ina_raw = (float)ina226_dev.Result.Current_uA / 1000000.0f;
+
+                cv[0] = vbus;  cc[0] = ibus;  cw[0] = pbus;  fci[0] = fc_ind;
+                cv[1] = vbus2; cc[1] = ibus2; cw[1] = pbus2; fci[1] = fc_ind2;
+                cv[2] = vbus3; cc[2] = ibus3; cw[2] = pbus3; fci[2] = fc_ind3;
+                cv[3] = vbus4; cc[3] = ibus4; cw[3] = pbus4; fci[3] = 0;
+
+                /* 方向: 0=输出 1=输入 2=空闲(CH1~3按sys_state, CH4按XT30电流符号) */
+                dir[0] = SW6306_Dev1.data.sys_state.charge ? 1 :
+                         (SW6306_Dev1.data.sys_state.discharge ? 0 : 2);
+                dir[1] = SW6306_Dev2.data.sys_state.charge ? 1 :
+                         (SW6306_Dev2.data.sys_state.discharge ? 0 : 2);
+                dir[2] = SW6306_Dev3.data.sys_state.charge ? 1 :
+                         (SW6306_Dev3.data.sys_state.discharge ? 0 : 2);
+                dir[3] = (i_ina_raw > 0.3f) ? 0 : ((i_ina_raw < -0.3f) ? 1 : 2);
+                /* 插入判定: 只认电流与充放状态(|I|>50mA或该芯片正在充/放)。
+                 * 不能用电压判插入——SW6306输出口空口常态带5V(VBUS>0.5V恒真导致
+                 * 没插线也显示PLUG, 2026-11-02真机验证), 也不用REG0x1D在线位
+                 * (真机实测语义与注释相反: 未插=1/插入=0) */
+                plug[0] = (cc[0] > 0.05f) || (cc[0] < -0.05f) || (dir[0] != 2);
+                plug[1] = (cc[1] > 0.05f) || (cc[1] < -0.05f) || (dir[1] != 2);
+                plug[2] = (cc[2] > 0.05f) || (cc[2] < -0.05f) || (dir[2] != 2);
+                /* XT30/INA226无插入检测引脚: 同样只认电流(空口带电压不算) */
+                plug[3] = (i_ina_raw > 0.05f) || (i_ina_raw < -0.05f);
+
+                float input=0,output=0;
+                for(ri=0;ri<4;ri++){
+                    if(!plug[ri])continue;
+                    float watts=cw[ri]<0?-cw[ri]:cw[ri];
+                    if(dir[ri]==0)output+=watts;
+                    if(dir[ri]==1)input+=watts;
+                }
+                bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
+                bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
+                          !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
+                solis_usb_poll(usb_ok && lv_tick_get()>2000, idle);
+                solis_totals(input,output);
+                for(ri = 0; ri < 4; ri++) {
+                    char cbuf[16];
+                    /* 功率大字/V/I小字: 未插通道显示"--.-"占位 */
+                    if(plug[ri]) {
+                        if(cv[ri] < 10.0f) snprintf(cbuf, sizeof(cbuf), "%.2fV", cv[ri]);
+                        else               snprintf(cbuf, sizeof(cbuf), "%.1fV", cv[ri]);
+                        lv_label_set_text(g_scui.ch_v[ri], cbuf);
+                        if(cc[ri] < 10.0f) snprintf(cbuf, sizeof(cbuf), "%.2fA", cc[ri]);
+                        else               snprintf(cbuf, sizeof(cbuf), "%.1fA", cc[ri]);
+                        lv_label_set_text(g_scui.ch_i[ri], cbuf);
+                        if(cw[ri] < 100.0f) snprintf(cbuf, sizeof(cbuf), "%.1fW", cw[ri]);
+                        else                snprintf(cbuf, sizeof(cbuf), "%.0fW", cw[ri]);
+                        lv_label_set_text(g_scui.ch_p[ri], cbuf);
+                    } else {
+                        lv_label_set_text(g_scui.ch_v[ri], "--.-V");
+                        lv_label_set_text(g_scui.ch_i[ri], "--.-A");
+                        lv_label_set_text(g_scui.ch_p[ri], "--.-W");
+                    }
+                    /* Current can be detected before the controller reports a direction. */
+                    if(dir[ri] > 2) dir[ri] = 2;
+                    solis_port(ri,dir[ri],plug[ri] & 1);
+                    lv_label_set_text(g_scui.ch_dir[ri], plug[ri] && dir[ri]==2 ? "LIVE" : dir_text[dir[ri]]);
+                    /* 协议文本: 未插强制None(SW6306拔线后协议指示寄存器可能保持旧值, 芯片不清则UI一直显示旧协议) */
+                    if(ri < 3) {
+                        if(!plug[ri] || fci[ri] > 15) fci[ri] = 0;
+                        const char *protocol=fc_names[fci[ri]];
+                        if(ri==2){
+                            if(g_mppt_in_on)protocol="MPPT";
+                            else if(g_dc_in_on||g_dc_output_on)protocol="DC";
+                        }
+                        lv_label_set_text(g_scui.ch_pill[ri],protocol);
+                    } else {
+                        lv_label_set_text(g_scui.ch_pill[ri], "XT30");
+                    }
+
+                }
+            }
+        }
+
+        /* 温度区域刷新 */
+        if(lv_scr_act() == guider_ui.screen_A_cont_TEMP && guider_ui.screen_A_cont_TEMP != NULL &&
+           !lv_obj_has_flag(guider_ui.screen_A_cont_TEMP, LV_OBJ_FLAG_HIDDEN)) {
+            char tbuf[16];
+            /* 电池电压 */
+            if(guider_ui.screen_A_label_MBAT_V != NULL) {
+                pack_voltage_text(tbuf, sizeof(tbuf));
+                lv_label_set_text(guider_ui.screen_A_label_MBAT_V, tbuf);
+            }
+            /* MCU 内核温度 */
+            if(guider_ui.screen_A_label_MCU_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.core_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_MCU_T, tbuf);
+            }
+            /* SW6306 芯片温度 */
+            if(guider_ui.screen_A_label_SW6306_1_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev1.data.adc_data[4]);
+                lv_label_set_text(guider_ui.screen_A_label_SW6306_1_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_SW6306_2_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev2.data.adc_data[4]);
+                lv_label_set_text(guider_ui.screen_A_label_SW6306_2_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_SW6306_3_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev3.data.adc_data[4]);
+                lv_label_set_text(guider_ui.screen_A_label_SW6306_3_T, tbuf);
+            }
+            /* 外部 NTC 温度 */
+            if(guider_ui.screen_A_label_Q1A_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc6_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q1A_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_Q1B_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc5_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q1B_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_Q2A_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc4_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q2A_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_Q2B_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc3_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q2B_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_Q3A_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc2_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q3A_T, tbuf);
+            }
+            if(guider_ui.screen_A_label_Q3B_T != NULL) {
+                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc1_temp / 10.0f);
+                lv_label_set_text(guider_ui.screen_A_label_Q3B_T, tbuf);
+            }
+        }
+
+        /* 休眠控制轮询: 仅主界面A/B/C允许自动息屏,
+         * 进入设置/图表等页面时禁用计时并保持亮屏(V18需求) */
+        static uint32_t last_sleep_tick = 0;
+        uint32_t now_sleep_tick = xTaskGetTickCount();
+        if((now_sleep_tick - last_sleep_tick) >= pdMS_TO_TICKS(1000))
+        {
+            last_sleep_tick = now_sleep_tick;
+            lv_obj_t *act_scr = lv_scr_act();
+            uint8_t on_home = (act_scr == guider_ui.screen_C);
+            sleep_ctrl_set_enabled(on_home);
+            sleep_ctrl_poll();
+        }
+
+        /* DC 输出关闭时 UI 复位 */
+        if(g_dc_ui_refresh_req)
+        {
+            g_dc_ui_refresh_req = 0;
+            if(guider_ui.screen_A_sw_DC_OUT != NULL) {
+                lv_obj_clear_state(guider_ui.screen_A_sw_DC_OUT, LV_STATE_CHECKED);
+            }
+            if(guider_ui.screen_A_cont__CH3_FRC != NULL) {
+                lv_obj_add_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
+            }
+            if(guider_ui.screen_A_label_VIN_TISHI != NULL)
+                lv_obj_clear_flag(guider_ui.screen_A_label_VIN_TISHI, LV_OBJ_FLAG_HIDDEN);
+            if(guider_ui.screen_A_label_DCIN != NULL)
+                lv_obj_clear_flag(guider_ui.screen_A_label_DCIN, LV_OBJ_FLAG_HIDDEN);
+            if(guider_ui.screen_A_sw_DC_IN != NULL)
+                lv_obj_clear_flag(guider_ui.screen_A_sw_DC_IN, LV_OBJ_FLAG_HIDDEN);
+            if(guider_ui.screen_A_sw_MPPT != NULL) {
+                lv_obj_clear_state(guider_ui.screen_A_sw_MPPT, LV_STATE_DISABLED);
+            }
+        }
+
+        /* DC 输入 / MPPT 模式切换 UI 复位 */
+        if(g_input_ui_refresh_req)
+        {
+            g_input_ui_refresh_req = 0;
+            if(guider_ui.screen_A_sw_DC_IN != NULL) {
+                lv_obj_clear_state(guider_ui.screen_A_sw_DC_IN, LV_STATE_CHECKED);
+            }
+            if(guider_ui.screen_A_sw_MPPT != NULL) {
+                lv_obj_clear_state(guider_ui.screen_A_sw_MPPT, LV_STATE_CHECKED);
+            }
+        }
+
+        /* 休眠状态处理 */
+        if(sleep_ctrl_get_state() == SLEEP_STATE_AWAKE)
+        {
+            extern volatile uint8_t touch_int_flag;
+            if(touch_int_flag)
+            {
+                sleep_ctrl_on_activity();
+            }
+
+            if(g_key_event != KEY_EVENT_NONE)
+            {
+                g_key_event = KEY_EVENT_NONE;
+                sleep_ctrl_on_activity();
+            }
+
+            voltage_chart_refresh();
+            lv_timer_handler();
+        }
+        else
+        {
+            extern volatile uint8_t touch_int_flag;
+            if(touch_int_flag)
+            {
+                touch_int_flag = 0;
+                lv_indev_touch_swallow_arm();  /* 触摸唤醒的那次按下只亮屏, 不触发UI */
+                sleep_ctrl_on_activity();
+            }
+            if(g_key_event != KEY_EVENT_NONE)
+            {
+                g_key_event = KEY_EVENT_NONE;
+                sleep_ctrl_on_activity();
+            }
+        }
+        /* 看门狗: GUI任务存活即喂狗(无条件)。
+         * V17改动: 不再以I2C2心跳为喂狗条件——I2C2异常有自己的总线恢复机制,
+         * 旧策略把它升级成整机重启(r12实测AL重启类), 得不偿失;
+         * 无条件喂狗后, 看门狗只抓真正的系统冻结(GUI任务/调度器停摆) */
+        wdt_counter_reload();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+
+/* 硬件I2C1任务(保留) */
+void task_i2c_hw1_func(void *pvParameters)
+{
+    (void)pvParameters;
+    vTaskDelay(pdMS_TO_TICKS(10));
+
+    while(1)
+    {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+/* 硬件I2C2任务: SW6306设备1 */
+/* shared with task_i2c_hw2 sw6306 stall handling + stage timing */
+static uint8_t  s_sw_last_ps = 0xFFU;  /* 上次端口状态字节(0x1D): 翻转=插拔事件(检测变化不依赖位的语义方向, 避开"未插=1/插入=0"语义混乱) */
+
+/* 读取指定MAC子命令的32位状态值, 返回格式: [count][MAC命令2B][数据4B] */
+static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
+{
+    uint8_t b[8];
+    uint8_t w[2];
+    w[0] = mac;
+    w[1] = 0x00U;
+    if(I2C2_WriteBytes(BQ40Z80_ADDR_8BIT, BQ_CMD_MANUACCESS, w, 2) != 0) return 1;
+    if(I2C2_ReadBytes(BQ40Z80_ADDR_8BIT, BQ_CMD_MANUBLOCK, b, 7) != 0) return 1;
+    if((b[1] != mac) || (b[2] != 0x00U)) return 1;
+    if(b[0] == 6U)        /* 4B payload: SafetyStatus/PFStatus/OperationStatus */
+    {
+        *out = (uint32_t)b[3] | ((uint32_t)b[4] << 8) |
+               ((uint32_t)b[5] << 16) | ((uint32_t)b[6] << 24);
+    }
+    else if(b[0] == 5U)   /* 3B payload: ChargingStatus (24bit) */
+    {
+        *out = (uint32_t)b[3] | ((uint32_t)b[4] << 8) | ((uint32_t)b[5] << 16);
+    }
+    else if(b[0] == 4U)   /* 2B payload: SafetyAlert/PFAlert/GaugingStatus/MfgStatus/FETStatus */
+    {
+        *out = (uint32_t)b[3] | ((uint32_t)b[4] << 8);
+    }
+    else { return 1; }
+    return 0;
+}
+
+volatile uint8_t g_bq_cb_active = 0;   /* 1=BQ cell balancing(OperationStatus[CB]), read by UI */
+
+
+static void balance_icon_poll(void)
+{
+    /* UI均衡图标: 轻量OperationStatus轮询(~500ms); 离线时零总线访问并清平衡标志 */
+    static uint8_t div = 0;
+    div++;
+    if(div >= 10U)
+    {
+        div = 0;
+        bqcfg_status_t st = bq_config_get_status();
+        if(g_bq40z80_online == 0U)
+        {
+            g_bq_cb_active = 0;
+        }
+        else if(st != BQCFG_ST_UNLOCKING && st != BQCFG_ST_WRITING &&
+           !bq_config_df_busy())
+        {
+            uint32_t os = 0;
+            if(bq_read_mac32(0x54U, &os) == 0U)
+            {
+                g_bq_cb_active = (uint8_t)((os & 0x10000000UL) != 0UL);
+            }
+        }
+    }
+}
+
+void task_i2c_hw2_func(void *pvParameters)
+{
+    (void)pvParameters;
+
+    vTaskDelay(pdMS_TO_TICKS(10));
+    I2C2_Master_Init();
+    vTaskDelay(pdMS_TO_TICKS(50));
+
+    /* 加载设备1协议配置 */
+    SW6306_Dev1.cfg.ufcs  = g_sys_config.proto_ufcs;
+    SW6306_Dev1.cfg.scp_l = g_sys_config.proto_scp_l;
+    SW6306_Dev1.cfg.scp_h = g_sys_config.proto_scp_h;
+    SW6306_Dev1.cfg.pps   = g_sys_config.proto_pps;
+    SW6306_Dev1.cfg.pd    = g_sys_config.proto_pd;
+
+    /* 先初始化SW6306设备1, 再探测BQ40Z80: 避免BQ离线时多次重试把CH1上线时间拖后
+     * (设备2/3无此前置, 顺序对齐后三通道同时上线) */
+    vTaskSuspendAll();
+    sw6306_init(&SW6306_Dev1);
+    xTaskResumeAll();
+
+    /* BQ连接开关(sys_config持久化, "其他设置"页可切): 开=上电检测BQ40Z80;
+     * 关=I2C2上仅SW6306, 对BQ零访问(探测NACK连环总线恢复会扰动SW6306致Dev1不显示, 已在错误路径区分NACK) */
+    if(g_sys_config.bq_connected) {
+        bq40z80_detect();
+    } else {
+        bq40z80_set_offline();
+    }
+
+    uint8_t bq_poll_cnt = 0;
+
+    uint8_t bq_retry_cnt = 0;     /* BQ离线重试计数(每25次x200ms=5秒轻探一次SOC, 其余时间对BQ零读取) */
+    while(1)
+    {
+        if(g_sw6306_config_dirty & 0x01) {
+            sw6306_apply_user_config(&SW6306_Dev1, 1);
+            g_sw6306_config_dirty &= ~0x01;
+        }
+
+        /* 协议开关更新 */
+        if(g_proto_update_req) {
+            if(g_proto_update_req & 0x01) {
+                sw6306_set_protocol_switch(&SW6306_Dev1, 9, g_sys_config.proto_ufcs);
+                sw6306_set_protocol_switch(&SW6306_Dev1, 16, g_sys_config.proto_ufcs);
+            }
+            if(g_proto_update_req & 0x02) {
+                sw6306_set_protocol_switch(&SW6306_Dev1, 6, g_sys_config.proto_scp_l);
+                sw6306_set_protocol_switch(&SW6306_Dev1, 17, g_sys_config.proto_scp_l);
+            }
+            if(g_proto_update_req & 0x04) {
+                sw6306_set_protocol_switch(&SW6306_Dev1, 5, g_sys_config.proto_scp_h);
+            }
+            if(g_proto_update_req & 0x08) {
+                uint8_t pps_actual = g_sys_config.proto_pps && g_sys_config.proto_pd;
+                sw6306_set_protocol_switch(&SW6306_Dev1, 12, pps_actual);
+            }
+            if(g_proto_update_req & 0x10) {
+                sw6306_set_protocol_switch(&SW6306_Dev1, 10, g_sys_config.proto_pd);
+                uint8_t pps_actual = g_sys_config.proto_pps && g_sys_config.proto_pd;
+                sw6306_set_protocol_switch(&SW6306_Dev1, 12, pps_actual);
+            }
+            g_proto_update_req = 0;
+        }
+
+        /* 小电流模式切换 */
+        if(g_small_current_req != 0xFF) {
+            if(g_small_current_req == 1) {
+                sw6306_enter_small_current(&SW6306_Dev1);
+            } else {
+                sw6306_exit_small_current(&SW6306_Dev1);
+            }
+            g_small_current_req = 0xFF;
+        }
+
+        {
+            /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
+             * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
+            sw6306_read_port_status(&SW6306_Dev1);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
+            {   /* 插拔事件(端口状态字节翻转, 芯片硬件检测微秒级翻转): 立即清V/I与协议缓存,
+                 * UI(50ms)即刻响应, 不等芯片ADC读数自然衰减(输出电容+内部平均滤波衰减可达6~30秒)。
+                 * 不清sys_state: 充电宝充电(IN)不依赖A/C口, 拔线不应影响方向徽章 */
+                uint8_t ps = *(uint8_t *)&SW6306_Dev1.data.port_state;
+                if(ps != s_sw_last_ps)
+                {
+                    s_sw_last_ps = ps;
+                    SW6306_Dev1.data.adc_data[0] = 0.0f;
+                    SW6306_Dev1.data.adc_data[1] = 0.0f;
+                    SW6306_Dev1.data.fc_info.fast_charge_ind = 0;
+                }
+            }
+            sw6306_read_system_status(&SW6306_Dev1);  /* 再读0x18+0x19,更新sys_state供adc使用 */
+            sw6306_read_adc(&SW6306_Dev1);
+            sw6306_read_status_all(&SW6306_Dev1);     /* 读0x0E~0x15状态寄存器 */
+
+        /* BQ连接开关运行时切换请求(UI开关回调置值): 1=立即探测上线 2=立即离线 */
+        if(g_bq_detect_req != 0U)
+        {
+            if(g_bq_detect_req == 1U) { bq40z80_detect(); }
+            else                      { bq40z80_set_offline(); }
+            g_bq_detect_req = 0U;
+        }
+
+        /* BQ40Z80轮询节拍: 每4次(200ms)读一次SBS, 更新全局g_soc供UI显示;
+         * 开关关闭(bq_connected=0)时整段跳过, 对BQ零访问(I2C2完全让给SW6306) */
+        if(g_sys_config.bq_connected)
+        {
+            if(++bq_poll_cnt >= 4)
+            {
+                bq_poll_cnt = 0;
+
+                if(!bq40z80_is_online())
+                {
+                    /* 离线低频重连: 其余时间对BQ零读取(总线让给SW6306), 仅每25次(5秒)轻探一次SOC
+                     * 自动感知BQ复位恢复/电池包后插入(检测成功即恢复SBS, 单次探测NACK很快) */
+                    if(++bq_retry_cnt >= 25) { bq_retry_cnt = 0; bq40z80_detect(); }
+                }
+                else if(!bq_config_df_busy())
+                {
+                    bq40z80_poll();     /* 其MAC块读与bq_config的DF读写序列互斥,
+                                           配置状态机进行中时必须跳过 */
+                }
+            }
+
+            /* BQ40Z80参数配置状态机: 处理UI发起的DataFlash读写/校准/解锁等操作 */
+            bq_config_poll();
+        }
+        balance_icon_poll();   /* UI均衡图标数据轮询 */
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+/* 硬件I2C3任务: SW6306设备2 */
+void task_i2c_hw3_func(void *pvParameters)
+{
+    (void)pvParameters;
+
+    vTaskDelay(pdMS_TO_TICKS(10));
+    I2C3_Master_Init();
+    vTaskDelay(pdMS_TO_TICKS(50));
+
+    /* 加载设备2协议配置 */
+    SW6306_Dev2.cfg.ufcs  = g_sys_config.proto_ufcs_ch2;
+    SW6306_Dev2.cfg.scp_l = g_sys_config.proto_scp_l_ch2;
+    SW6306_Dev2.cfg.scp_h = g_sys_config.proto_scp_h_ch2;
+    SW6306_Dev2.cfg.pps   = g_sys_config.proto_pps_ch2;
+    SW6306_Dev2.cfg.pd    = g_sys_config.proto_pd_ch2;
+
+    vTaskSuspendAll();
+    sw6306_init(&SW6306_Dev2);
+    xTaskResumeAll();
+
+    uint8_t status_cnt = 0;
+    while(1)
+    {
+        if(g_sw6306_config_dirty & 0x02) {
+            sw6306_apply_user_config(&SW6306_Dev2, 1);
+            g_sw6306_config_dirty &= ~0x02;
+        }
+
+        if(g_proto_update_req2) {
+            if(g_proto_update_req2 & 0x01) {
+                sw6306_set_protocol_switch(&SW6306_Dev2, 9, g_sys_config.proto_ufcs_ch2);
+                sw6306_set_protocol_switch(&SW6306_Dev2, 16, g_sys_config.proto_ufcs_ch2);
+            }
+            if(g_proto_update_req2 & 0x02) {
+                sw6306_set_protocol_switch(&SW6306_Dev2, 6, g_sys_config.proto_scp_l_ch2);
+                sw6306_set_protocol_switch(&SW6306_Dev2, 17, g_sys_config.proto_scp_l_ch2);
+            }
+            if(g_proto_update_req2 & 0x04) {
+                sw6306_set_protocol_switch(&SW6306_Dev2, 5, g_sys_config.proto_scp_h_ch2);
+            }
+            if(g_proto_update_req2 & 0x08) {
+                uint8_t pps_actual = g_sys_config.proto_pps_ch2 && g_sys_config.proto_pd_ch2;
+                sw6306_set_protocol_switch(&SW6306_Dev2, 12, pps_actual);
+            }
+            if(g_proto_update_req2 & 0x10) {
+                sw6306_set_protocol_switch(&SW6306_Dev2, 10, g_sys_config.proto_pd_ch2);
+                uint8_t pps_actual = g_sys_config.proto_pps_ch2 && g_sys_config.proto_pd_ch2;
+                sw6306_set_protocol_switch(&SW6306_Dev2, 12, pps_actual);
+            }
+            g_proto_update_req2 = 0;
+        }
+
+        if(g_small_current_req2 != 0xFF) {
+            if(g_small_current_req2 == 1) {
+                sw6306_enter_small_current(&SW6306_Dev2);
+            } else {
+                sw6306_exit_small_current(&SW6306_Dev2);
+            }
+            g_small_current_req2 = 0xFF;
+        }
+
+        sw6306_read_port_status(&SW6306_Dev2);
+        {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1逻辑, 三通道行为一致便于对照测试) */
+            static uint8_t s_hw3_last_ps = 0xFFU;
+            uint8_t ps2 = *(uint8_t *)&SW6306_Dev2.data.port_state;
+            if(ps2 != s_hw3_last_ps)
+            {
+                s_hw3_last_ps = ps2;
+                SW6306_Dev2.data.adc_data[0] = 0.0f;
+                SW6306_Dev2.data.adc_data[1] = 0.0f;
+                SW6306_Dev2.data.fc_info.fast_charge_ind = 0;
+            }
+        }
+        sw6306_read_system_status(&SW6306_Dev2);
+        sw6306_read_adc(&SW6306_Dev2);
+        sw6306_read_status_all(&SW6306_Dev2);
+
+        if(++status_cnt >= 10)
+        {
+            status_cnt = 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+/* 软件I2C任务: SW6306设备3+INA226 */
+void task_i2c_sw_func(void *pvParameters)
+{
+    (void)pvParameters;
+
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    /* Dev3协议开关:CH3口无协议设置UI,固定全部使能 */
+    SW6306_Dev3.cfg.ufcs  = 1;
+    SW6306_Dev3.cfg.scp_l = 1;
+    SW6306_Dev3.cfg.scp_h = 1;
+    SW6306_Dev3.cfg.pps   = 1;
+    SW6306_Dev3.cfg.pd    = 1;
+
+
+    {
+        uint8_t ina_try;
+        for(ina_try = 0; ina_try < 3; ina_try++) {
+            if(INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20) == INA226_OK) break;
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
+
+
+	
+	vTaskDelay(pdMS_TO_TICKS(100));
+    /* 显式初始化Dev3快充协议开关(全开),防止sw6306_init因I2C错误提前返回时遗漏 */
+    vTaskSuspendAll();
+	sw6306_init(&SW6306_Dev3);
+//    sw6306_set_default_protocol(&SW6306_Dev3);
+    xTaskResumeAll();
+
+    uint8_t status_cnt = 0;
+    while(1)
+    {
+        if(g_sw6306_config_dirty & 0x04) {
+            sw6306_apply_user_config(&SW6306_Dev3, 1);
+            g_sw6306_config_dirty &= ~0x04;
+        }
+
+        if(g_small_current_req3 != 0xFF) {
+            if(g_small_current_req3 == 1) {
+                sw6306_enter_small_current(&SW6306_Dev3);
+            } else {
+                sw6306_exit_small_current(&SW6306_Dev3);
+            }
+            g_small_current_req3 = 0xFF;
+        }
+
+        dc_ctrl_poll();
+        input_ctrl_poll();
+
+        /* 软件I2C读时加临界区,使用FreeRTOS临界区(不关USB OTG中断) */
+        /* 软件I2C读INA226时序敏感, 期间关TMR2中断(不关USB OTG, 不影响LVGL) */
+        /* INA226测量节拍: 每50ms采集一次; 为电池监控/SOC算法提供数据 */
+        if(ina226_dev.Config.mInitialized) {
+            INA226_MeasureAll(&ina226_dev);
+        } else {
+            static uint8_t ina_retry = 0;
+            if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
+        }
+        sw6306_read_port_status(&SW6306_Dev3);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
+        {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1/2逻辑, 三通道行为一致便于对照测试) */
+            static uint8_t s_dev3_last_ps = 0xFFU;
+            uint8_t ps3 = *(uint8_t *)&SW6306_Dev3.data.port_state;
+            if(ps3 != s_dev3_last_ps)
+            {
+                s_dev3_last_ps = ps3;
+                SW6306_Dev3.data.adc_data[0] = 0.0f;
+                SW6306_Dev3.data.adc_data[1] = 0.0f;
+                SW6306_Dev3.data.fc_info.fast_charge_ind = 0;
+            }
+        }
+        sw6306_read_system_status(&SW6306_Dev3);  /* 再读0x18+0x19,更新sys_state供adc使用 */
+        sw6306_read_adc(&SW6306_Dev3);
+        sw6306_read_status_all(&SW6306_Dev3);       /* 读0x0E~0x15状态寄存器 */
+
+        if(++status_cnt >= 10)
+        {
+            status_cnt = 0;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+/* 系统辅助任务 */
+void task_system_aux_func(void *pvParameters)
+{
+    (void)pvParameters;
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    battery_monitor_init();
+
+    /* 等待 INA226 首次有效数据 */
+    for(int i = 0; i < 30; i++) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        battery_monitor_update();
+        if(battery_get_total_voltage_mv() >= 5000) break;
+    }
+    soc_init();
+
+
+
+    /* 风扇自检逻辑: 上电时先开3秒,再关,确认风扇可正常驱动
+     * 若直接上电不开 => 风扇/驱动异常,后续温度到也无法启动
+     * 若上电即常转 => 可通过Fan_Enable/Fan_Disable正常控制 */
+    Fan_Enable();
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    Fan_Disable();
+
+    while(1)
+    {
+        if(g_sys_config.fan_enable)
+        {
+            int16_t max_temp = g_adc_sample_data.ntc1_temp;
+            if(g_adc_sample_data.ntc2_temp > max_temp) max_temp = g_adc_sample_data.ntc2_temp;
+            if(g_adc_sample_data.ntc3_temp > max_temp) max_temp = g_adc_sample_data.ntc3_temp;
+            if(g_adc_sample_data.ntc4_temp > max_temp) max_temp = g_adc_sample_data.ntc4_temp;
+            if(g_adc_sample_data.ntc5_temp > max_temp) max_temp = g_adc_sample_data.ntc5_temp;
+            if(g_adc_sample_data.ntc6_temp > max_temp) max_temp = g_adc_sample_data.ntc6_temp;
+
+            int16_t temp_c = max_temp / 10;
+            int16_t on_threshold = (int16_t)g_sys_config.fan_on_temp;
+            int16_t off_threshold = on_threshold - 5;
+
+            /* 滞回控制 */
+            if(!fan_state && temp_c >= on_threshold)
+            {
+                Fan_Enable();
+                fan_state = 1;
+            }
+            else if(fan_state && temp_c <= off_threshold)
+            {
+                Fan_Disable();
+                fan_state = 0;
+            }
+        }
+        else
+        {
+            if(fan_state)
+            {
+                Fan_Disable();
+                fan_state = 0;
+            }
+        }
+
+        battery_monitor_update();
+        soc_update();
+        voltage_chart_task();
+
+        /* 系统配置处理(Flash参数变更同步与UI状态机,不阻塞LVGL刷新) */
+        sys_config_process();
+
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+void settings_btn_cb(lv_event_t * e)
+{
+    (void)e;
+    bg_selector_open_menu();
+}
+
+void task_usb_msc_func(void *pvParameters)
+{
+    (void)pvParameters;
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    while(1)
+    {
+        /* USB中断在底层处理, 这里只留任务节拍 */
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+/* ============================================================
+ * 中断服务函数
+ * ============================================================ */
+
+/* TMR2中断: LVGL 1ms时基+按键扫描 */
+void TMR2_GLOBAL_IRQHandler(void)
+{
+    if(tmr_interrupt_flag_get(TMR2, TMR_OVF_FLAG) == SET)
+    {
+        lv_tick_inc(1);
+
+        uint8_t evt1 = Key1_Scan_Process();
+        uint8_t evt2 = Key2_Scan_Process();
+
+        if(evt2 != KEY_EVENT_NONE)
+        {
+            g_key_event = evt2;
+        }
+        else if(evt1 != KEY_EVENT_NONE)
+        {
+            g_key_event = evt1;
+        }
+
+        tmr_flag_clear(TMR2, TMR_OVF_FLAG);
+    }
+}
+
+/* ============================================================
+ * USB 底层驱动函数
+ * ============================================================ */
+
+void usb_clock48m_select(usb_clk48_s clk_s)
+{
+    crm_clocks_freq_type clocks_struct;
+
+    if(clk_s == USB_CLK_HICK)
+    {
+        crm_usb_clock_source_select(CRM_USB_CLOCK_SOURCE_HICK);
+        crm_periph_clock_enable(CRM_ACC_PERIPH_CLOCK, TRUE);
+        acc_write_c1(7980);
+        acc_write_c2(8000);
+        acc_write_c3(8020);
+
+#if (USB_ID == 0)
+        acc_sof_select(ACC_SOF_OTG1);
+#else
+        acc_sof_select(ACC_SOF_OTG2);
+#endif
+        acc_calibration_mode_enable(ACC_CAL_HICKTRIM, TRUE);
+    }
+    else
+    {
+        crm_clocks_freq_get(&clocks_struct);
+        switch(clocks_struct.sclk_freq)
+        {
+            case 48000000:   crm_usb_clock_div_set(CRM_USB_DIV_1);   break;
+            case 72000000:   crm_usb_clock_div_set(CRM_USB_DIV_1_5); break;
+            case 96000000:   crm_usb_clock_div_set(CRM_USB_DIV_2);   break;
+            case 120000000:  crm_usb_clock_div_set(CRM_USB_DIV_2_5); break;
+            case 144000000:  crm_usb_clock_div_set(CRM_USB_DIV_3);   break;
+            case 168000000:  crm_usb_clock_div_set(CRM_USB_DIV_3_5); break;
+            case 192000000:  crm_usb_clock_div_set(CRM_USB_DIV_4);   break;
+            case 216000000:  crm_usb_clock_div_set(CRM_USB_DIV_4_5); break;
+            case 240000000:  crm_usb_clock_div_set(CRM_USB_DIV_5);   break;
+            case 264000000:  crm_usb_clock_div_set(CRM_USB_DIV_5_5); break;
+            case 288000000:  crm_usb_clock_div_set(CRM_USB_DIV_6);   break;
+            default: break;
+        }
+    }
+}
+
+void usb_gpio_config(void)
+{
+    gpio_init_type gpio_init_struct;
+    crm_periph_clock_enable(OTG_PIN_GPIO_CLOCK, TRUE);
+    gpio_default_para_init(&gpio_init_struct);
+
+    gpio_init_struct.gpio_drive_strength = GPIO_DRIVE_STRENGTH_STRONGER;
+    gpio_init_struct.gpio_out_type  = GPIO_OUTPUT_PUSH_PULL;
+    gpio_init_struct.gpio_mode = GPIO_MODE_MUX;
+    gpio_init_struct.gpio_pull = GPIO_PULL_NONE;
+
+    gpio_init_struct.gpio_pins = OTG_PIN_DP | OTG_PIN_DM;
+    gpio_init(OTG_PIN_GPIO, &gpio_init_struct);
+    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_DP_SOURCE, OTG_PIN_MUX);
+    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_DM_SOURCE, OTG_PIN_MUX);
+
+#ifdef USB_SOF_OUTPUT_ENABLE
+    crm_periph_clock_enable(OTG_PIN_SOF_GPIO_CLOCK, TRUE);
+    gpio_init_struct.gpio_pins = OTG_PIN_SOF;
+    gpio_init(OTG_PIN_SOF_GPIO, &gpio_init_struct);
+    gpio_pin_mux_config(OTG_PIN_SOF_GPIO, OTG_PIN_SOF_SOURCE, OTG_PIN_MUX);
+#endif
+
+#ifndef USB_VBUS_IGNORE
+    gpio_init_struct.gpio_pins = OTG_PIN_VBUS;
+    gpio_init_struct.gpio_pull = GPIO_PULL_UP;
+    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_VBUS_SOURCE, OTG_PIN_MUX);
+    gpio_init(OTG_PIN_GPIO, &gpio_init_struct);
+#endif
+}
+
+#ifdef USB_LOW_POWER_WAKUP
+void usb_low_power_wakeup_config(void)
+{
+    exint_init_type exint_init_struct;
+    crm_periph_clock_enable(CRM_SCFG_PERIPH_CLOCK, TRUE);
+    exint_default_para_init(&exint_init_struct);
+
+    exint_init_struct.line_enable = TRUE;
+    exint_init_struct.line_mode = EXINT_LINE_INTERRUPT;
+    exint_init_struct.line_select = OTG_WKUP_EXINT_LINE;
+    exint_init_struct.line_polarity = EXINT_TRIGGER_RISING_EDGE;
+    exint_init(&exint_init_struct);
+    nvic_irq_enable(OTG_WKUP_IRQ, 0, 0);
+}
+
+void OTG_WKUP_HANDLER(void)
+{
+    exint_flag_clear(OTG_WKUP_EXINT_LINE);
+}
+#endif
+
+void OTG_IRQ_HANDLER(void)
+{
+    usbd_irq_handler(&otg_core_struct);
+}
+
+void usb_delay_ms(uint32_t ms)
+{
+    delay_ms(ms);
+}
+
+void usb_delay_us(uint32_t us)
+{
+    delay_us(us);
+}
+
+/* 刷新 DC 输入警告标签语言 */
+void refresh_label_vin_tishi_lang(void)
+{
+    if(guider_ui.screen_A_label_VIN_TISHI != NULL)
+        lv_label_set_text(guider_ui.screen_A_label_VIN_TISHI, lang_dc_input_warning());
+}
