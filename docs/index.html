@@ -1,0 +1,68 @@
+---
+layout: null
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solis 300W 使用手册 · 狼兵电子 PD 300W 模块</title>
+  <meta name="description" content="Solis 300W 非官方充电监控应用图文手册。交互查看八种主题、端口功率、电池温度、充放电记录和设置。">
+  <link rel="icon" href="sun.svg">
+  <link rel="stylesheet" href="manual.css">
+  <script defer src="manual.js"></script>
+</head>
+<body id="top">
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><img src="sun.svg" width="30" height="30" alt="">Solis <span>300W</span></a>
+    <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
+    <a class="download" href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.0">下载固件 ↓</a>
+  </div>
+</header>
+<main>
+  <div class="intro">
+    <div class="wrap hero">
+      <div>
+        <div class="tag">SOLIS 300W <span>/</span> V0.2.0</div>
+        <h1>充电监控使用手册</h1>
+        <p>Solis 基于<strong>狼兵电子 PD 300W 模块</strong>开发。<br>点屏幕上的电池、功率、温度、端口或齿轮，直接查看对应说明。</p>
+        <div id="themes" role="group" aria-label="首页主题预览"></div>
+        <noscript><a href="#首页速读">阅读图文指南 ↓</a></noscript>
+      </div>
+      <figure>
+        <div class="device">
+          <div id="screen">
+            <img src="home.png" alt="日光主题的充电监控首页" width="480" height="320">
+            <a href="#电池与电芯" aria-label="电池与电芯" style="inset:0 57% 34% 0"></a>
+            <a href="#充放电记录" aria-label="充放电记录" style="inset:0 0 54% 43%"></a>
+            <a href="#温度怎么看" aria-label="散热与风扇" style="inset:46% 13% 34% 43%"></a>
+            <a href="#显示与主题" aria-label="设置" style="inset:46% 0 34% 87%"></a>
+            <a href="#端口与散热" aria-label="USB1" style="inset:66% 75% 0 0"></a>
+            <a href="#端口与散热" aria-label="USB2" style="inset:66% 50% 0 25%"></a>
+            <a href="#直流控制" aria-label="USB3 与 DC" style="inset:66% 25% 0 50%"></a>
+            <a href="#温度怎么看" aria-label="XT30 与温度" style="inset:66% 0 0 75%"></a>
+          </div>
+        </div>
+        <figcaption><span id="theme-name" aria-live="polite">日光</span> · 480 × 320 · RGB565 模拟画面</figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="wrap manual">
+    <nav aria-label="章节目录"><a href="#top">返回首页预览 ↑</a></nav>
+    <article>
+      <p class="note">本手册展示非官方应用的 LVGL 模拟画面，示例参数仅用于说明界面。点插图可放大查看。</p>
+      {% capture guide %}{% include_relative product.md %}{% endcapture %}
+      {% assign chapters = guide | split: '## 首页速读' | last %}
+      {% capture content %}## 首页速读{{ chapters }}{% endcapture %}
+      {{ content | replace: '<details>', '<details markdown="1">' | markdownify | replace: 'href="usb.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/usb.md"' | replace: 'href="color.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/color.md"' | replace: 'href="engineering.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/engineering.md"' | replace: '<img ', '<img loading="lazy" width="480" height="320" ' }}
+    </article>
+  </div>
+</main>
+<footer class="wrap"><a href="#top">回到顶部 ↑</a> Solis 300W · v0.2.0</footer>
+<dialog aria-label="放大截图">
+  <form method="dialog"><span></span><button aria-label="关闭截图">×</button></form>
+  <img alt="">
+</dialog>
+</body>
+</html>

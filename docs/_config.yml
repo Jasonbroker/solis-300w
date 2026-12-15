@@ -1,0 +1,7 @@
+title: Solis 300W 使用手册
+lang: zh-CN
+markdown: kramdown
+kramdown:
+  input: GFM
+  auto_ids: true
+  transliterated_header_ids: false
