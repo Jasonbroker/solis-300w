@@ -112,7 +112,7 @@ static void port_sample(unsigned mask){
 // round edges, shadows, charts and the moving wave.
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
-  {104,87,74,11,PANEL}, {226,62,85,11,PANEL}, {366,61,78,11,PANEL},
+  {104,87,74,11,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
   {17,268,92,17,PANEL}, {80,143,42,30,INSET}, {432,158,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
@@ -157,7 +157,7 @@ void color_reference(void){
   snap("ivory-idle");
   // Confirm actual rendered large digits, without altering caption or gear colors.
   unsigned orange=0;
-  for(int y=32;y<62;y++)for(int x=222;x<339;x++)
+  for(int y=12;y<53;y++)for(int x=222;x<339;x++)
    if(pix[y*480+x].full==0xcb22)orange++;
   if(!orange || sol(AMBER).full!=0xb243 || sol(ACCENT).full!=0xba43)abort();
   check_opaque_surfaces();

@@ -9,51 +9,15 @@ screen_C_ui_t g_scui;
 #include "solis.h"
 #include "usb_upgrade.h"
 #include "home_icons.h"
-// Decoration has its own accent. Green/red are reserved for data and status.
-static const uint32_t colors[SOLIS_THEMES][COUNT]={
- [SOLIS_DAY]={
-    [PAPER]=0xe6eae1,[PANEL]=0xfffffc,[INK]=0x1b2821,[SUB]=0x4e5d54,[LINE]=0xcdd5ca,
-    [GREEN]=0x087049,[AMBER]=0xa44709,[SOFT]=0xd9efdb,[ACTION]=0x106642,[WARN]=0x994613,
-    [WHITE]=0xffffff,[DANGER]=0x96301c,[INSET]=0xeaf1e9,[ACCENT]=0x087049,
-    [WATER]=0x62d99a,[GOLD]=0xffce48,[RED]=0xff7765
- },
- [SOLIS_APRICOT]={
-    [PAPER]=0xecd4c6,[PANEL]=0xfff7f1,[INK]=0x3c2e2a,[SUB]=0x6d5148,[LINE]=0xdcb9ab,
-    [GREEN]=0x40644e,[AMBER]=0xa04323,[SOFT]=0xf7c9ad,[ACTION]=0xa44226,[WARN]=0x943e27,
-    [WHITE]=0xfffffa,[DANGER]=0xa0291e,[INSET]=0xfae6da,[ACCENT]=0xac4421,
-    [WATER]=0xa0c5a5,[GOLD]=0xf5c457,[RED]=0xf38b7f
- },
- [SOLIS_WHEAT]={
-    [PAPER]=0xe3ce9f,[PANEL]=0xfcf0cc,[INK]=0x382d1e,[SUB]=0x584b34,[LINE]=0xceb580,
-    [GREEN]=0x486036,[AMBER]=0x914709,[SOFT]=0xf0cc88,[ACTION]=0x965012,[WARN]=0x8c4126,
-    [WHITE]=0xfff9ee,[DANGER]=0x952b20,[INSET]=0xf1dfae,[ACCENT]=0x914709,
-    [WATER]=0xb7c583,[GOLD]=0xffbd46,[RED]=0xf3896a
- },
- [SOLIS_GRAPHITE]={
-    [PAPER]=0x1c1d1f,[PANEL]=0x353637,[INK]=0xe0ddd6,[SUB]=0xbcbab6,[LINE]=0x545457,
-    [GREEN]=0xa0d0ab,[AMBER]=0xdeb78b,[SOFT]=0x434241,[ACTION]=0x62594e,[WARN]=0x744d41,
-    [WHITE]=0xf1ece3,[DANGER]=0xf6a799,[INSET]=0x242528,[ACCENT]=0xdbc4a4,
-    [WATER]=0x436b59,[GOLD]=0x80642f,[RED]=0x944740
- },
- [SOLIS_WALNUT]={
-    [PAPER]=0x251e1a,[PANEL]=0x423831,[INK]=0xe7dcca,[SUB]=0xccb8a6,[LINE]=0x6a594d,
-    [GREEN]=0xbad7a5,[AMBER]=0xe7b880,[SOFT]=0x514337,[ACTION]=0x75553a,[WARN]=0x804b38,
-    [WHITE]=0xf6ebd9,[DANGER]=0xffad95,[INSET]=0x302721,[ACCENT]=0xe8bd8d,
-    [WATER]=0x506c4e,[GOLD]=0x86612c,[RED]=0x97483b
- },
- [SOLIS_CARBON]={
-    [PAPER]=0x201e1b,[PANEL]=0x3b3934,[INK]=0xeae0d3,[SUB]=0xc7bcb2,[LINE]=0x645d53,
-    [GREEN]=0xb4d6a6,[AMBER]=0xf19a68,[SOFT]=0x614232,[ACTION]=0x914d2a,[WARN]=0x754334,
-    [WHITE]=0xfff4e5,[DANGER]=0xffac96,[INSET]=0x292722,[ACCENT]=0xf19a68,
-    [WATER]=0x4b6752,[GOLD]=0x88652a,[RED]=0x984139
- },
- [SOLIS_DUNE]={
-    [PAPER]=0x2b2925,[PANEL]=0x49463f,[INK]=0xefe6d2,[SUB]=0xdfd1ba,[LINE]=0x706859,
-    [GREEN]=0xc5dcad,[AMBER]=0xecc589,[SOFT]=0x605543,[ACTION]=0x755b35,[WARN]=0x794336,
-    [WHITE]=0xfff6e3,[DANGER]=0xffbaa5,[INSET]=0x36332b,[ACCENT]=0xf0cc96,
-    [WATER]=0x596c47,[GOLD]=0x86642f,[RED]=0x984536
- },
-};
+#include "palette565.h"
+#if SOLIS_DEV_MODE
+static unsigned surface=SOLIS_VIVID;
+#else
+static const unsigned surface=SOLIS_IVORY;
+#endif
+unsigned solis_surface(void){return surface;}
+
+#if SOLIS_DEV_MODE
 // Literal 392491f LVGL output. Never apply the other themes' gains twice.
 static const uint16_t daylight[COUNT]={
  [PAPER]=0xef3a,[PANEL]=0xffdd,[INK]=0x3144,[SUB]=0x730a,[LINE]=0xe6b8,
@@ -61,27 +25,21 @@ static const uint16_t daylight[COUNT]={
  [WHITE]=0xffde,[DANGER]=0xa9a5,[INSET]=0xf75a,[ACCENT]=0xb244,
  [WATER]=0xae31,[GOLD]=0xfe2a,[RED]=0xfc6e
 };
-static unsigned surface=SOLIS_IVORY,white_index;
+static unsigned white_index;
 static const uint16_t whites[SOLIS_WHITES]={0xff7b,0xff1a,0xfeb9,0xff18,0xfeb6,0xfe55};
-#if SOLIS_DEV_MODE
 unsigned solis_white_index(void){return white_index;}
 lv_color_t solis_white_sample(unsigned i){
  return (lv_color_t){.full=whites[i<SOLIS_WHITES?i:0]};
 }
-#endif
-unsigned solis_surface(void){return surface;}
 lv_color_t solis_native(unsigned variant,int role){
+ if(variant==SOLIS_IVORY)return (lv_color_t){.full=palette565[base565[SOLIS_CLAY]][role]};
  uint16_t c=daylight[role];
  if(variant!=SOLIS_ORIGINAL){
-    // Ivory: warm D8 and B2 by one green and blue step.
-    // Share the settings button fill with the BQ inset only in Ivory.
-    bool ivory=variant==SOLIS_IVORY;
-    if(ivory && role==INSET)role=SOFT;
     switch(role){
-      case PAPER: c=ivory?0xf6d7:(variant==SOLIS_VIVID?0xeef9:0xeed7);break;
-      case PANEL: c=ivory?0xff5a:whites[white_index];break;
+      case PAPER: c=(variant==SOLIS_VIVID?0xeef9:0xeed7);break;
+      case PANEL: c=whites[white_index];break;
       case INSET: c=0xf77b;break;
-      case SOFT:  c=ivory?0xff18:0xff19;break;
+      case SOFT:  c=0xff19;break;
       case GREEN: c=0x4b25;break;
       case AMBER: c=0xb243;break;
       case ACCENT:c=0xba43;break;
@@ -92,6 +50,7 @@ lv_color_t solis_native(unsigned variant,int role){
  }
  return (lv_color_t){.full=c};
 }
+#endif
 // Storage codes are independent of the order in the two-row picker.
 static const uint8_t theme_codes[SOLIS_THEMES]={
  [SOLIS_DAY]=0xd2, [SOLIS_CLAY]=0xd6, [SOLIS_APRICOT]=0xd7, [SOLIS_WHEAT]=0xd8,
@@ -99,17 +58,16 @@ static const uint8_t theme_codes[SOLIS_THEMES]={
 };
 static solis_theme_t selected;
 solis_theme_t solis_theme(void){return selected;}
-// Adjust the palette before the single RGB565 quantization. DMA receives
-// ordinary LVGL pixels. No framebuffer pass or LCD register changes.
+// The host quantizes colors at build time. No framebuffer pass or LCD changes.
 #if LV_COLOR_DEPTH != 16 || LV_COLOR_16_SWAP
 #error "Solis requires native RGB565"
 #endif
 const solis_balance_t solis_default_balance={4,3};
 static solis_balance_t balance;
-static lv_color_t theme_cache[SOLIS_THEMES][COUNT];
-static bool cached[SOLIS_THEMES];
-static lv_color_t *palette;
-static void invalidate_colors(void){memset(cached,0,sizeof cached);}
+static unsigned active_row;
+#if SOLIS_DEV_MODE
+static lv_color_t daylight_preview[COUNT];
+#endif
 
 #ifdef SOLIS_SIM
 static uint8_t pack_balance(solis_balance_t b){
@@ -123,6 +81,7 @@ static solis_balance_t unpack_balance(uint8_t code){
 }
 solis_balance_t solis_get_balance(void){return balance;}
 
+#if SOLIS_DEV_MODE
 static lv_color_t to565(uint32_t rgb,solis_balance_t b){
  // Q8 gains. Attenuate the dominant channels instead of clipping highlights.
  unsigned r=(rgb>>16)&255, g=(rgb>>8)&255, blue=rgb&255;
@@ -136,44 +95,40 @@ static lv_color_t to565(uint32_t rgb,solis_balance_t b){
  return (lv_color_t){.full=(r5<<11)|(g6<<5)|b5};
 }
 
-#include "palette565.h"
-// The offline OKLab search stores the difference from rounded RGB565.
-// A pair of 4-bit indices selects signed offsets for two adjacent settings.
-static lv_color_t fitted(solis_theme_t theme,int role,solis_balance_t b){
- if(theme==SOLIS_CLAY)return solis_native(surface,role);
- unsigned index=7u*b.blue+b.green;
- unsigned pair=fixes565[theme][role][index/2];
- unsigned id=(index&1)?pair>>4:pair&15;
- lv_color_t c=to565(colors[theme][role],b);
- c.full+=offsets565[id];
- return c;
-}
-
-// Populate a theme only when it is first displayed or previewed.
-static lv_color_t *theme_colors(solis_theme_t theme){
- if(!cached[theme]){
-  for(int i=0;i<COUNT;i++)theme_cache[theme][i]=fitted(theme,i,balance);
-  cached[theme]=true;
- }
- return theme_cache[theme];
-}
-static void refresh_palette(void){palette=theme_colors(selected);}
 lv_color_t solis_gray(unsigned value,solis_balance_t draft){
  return to565(value*0x010101u,draft);
 }
+#endif
+static unsigned palette_row(solis_theme_t theme,solis_balance_t b){
+ return base565[theme]+(theme==SOLIS_CLAY?0:7u*b.blue+b.green);
+}
+static void refresh_palette(void){
+ active_row=palette_row(selected,balance);
+#if SOLIS_DEV_MODE
+ for(int i=0;i<COUNT;i++)daylight_preview[i]=solis_native(surface,i);
+#endif
+}
 #if SOLIS_DEV_MODE
 lv_color_t solis_sample(int role,solis_balance_t draft){
- return fitted(selected,role,draft);
+ if(selected==SOLIS_CLAY)return daylight_preview[role];
+ return (lv_color_t){.full=palette565[palette_row(selected,draft)][role]};
 }
 #endif
-lv_color_t solis_swatch(solis_theme_t theme,int i){return theme_colors(theme)[i];}
+lv_color_t solis_swatch(solis_theme_t theme,int i){
+#if SOLIS_DEV_MODE
+ if(theme==SOLIS_CLAY)return daylight_preview[i];
+#endif
+ return (lv_color_t){.full=palette565[palette_row(theme,balance)][i]};
+}
 
 static bool is_dark(void){return selected>=SOLIS_GRAPHITE;}
 lv_color_t solis_input_color(solis_theme_t theme,unsigned variant){
  // Use the lighter orange only for the large wattage and its previews.
  if(theme==SOLIS_CLAY){
-  if(variant==SOLIS_IVORY)return (lv_color_t){.full=0xcb22};
-  return solis_native(variant,ACCENT);
+#if SOLIS_DEV_MODE
+  if(variant!=SOLIS_IVORY)return solis_native(variant,ACCENT);
+#endif
+  return (lv_color_t){.full=0xcb22};
  }
  return solis_swatch(theme,theme==SOLIS_APRICOT || theme==SOLIS_WHEAT ? ACCENT : INK);
 }
@@ -213,7 +168,12 @@ void solis_back(lv_obj_t *parent,lv_event_cb_t cb,int x,int y,int w,int h){
 }
 static bool initialized;
 static uint8_t direction[4],connected[4];
-lv_color_t sol(int i){return palette[i];}
+lv_color_t sol(int i){
+#if SOLIS_DEV_MODE
+ if(selected==SOLIS_CLAY)return daylight_preview[i];
+#endif
+ return (lv_color_t){.full=palette565[active_row][i]};
+}
 static lv_obj_t *box(lv_obj_t*p,int x,int y,int w,int h,int radius,int c){
  lv_obj_t*o=lv_obj_create(p);lv_obj_remove_style_all(o);
  lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
@@ -360,6 +320,7 @@ enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5 };
 static unsigned charge=101; /* No sample yet */
 static int phase;
 
+#if SOLIS_DEV_MODE || defined(SOLIS_SIM)
 static lv_color_t water_color(unsigned percent)
 {
     lv_color_t green=sol(WATER);
@@ -372,14 +333,27 @@ static lv_color_t water_color(unsigned percent)
     return red;
 }
 
+#endif
 // A wave tick changes geometry only. Recompute tint when SOC or theme changes.
 static lv_color_t water,air,crest,water_bottom;
 static void update_water_colors(void){
+#if !SOLIS_DEV_MODE
+    unsigned index=charge>100?17:charge>=40?16:charge>30?charge-24:
+                   charge>=26?6:charge>20?charge-20:0;
+    const uint16_t *row=water565[active_row][index];
+    water.full=row[0];air.full=row[1];crest.full=row[2];water_bottom.full=row[3];
+#ifdef SOLIS_SIM
+    assert(water.full==(charge>100?sol(SUB):water_color(charge)).full);
+    assert(air.full==lv_color_mix(water,sol(PANEL),is_dark()?66:43).full);
+    assert(crest.full==lv_color_mix(water,air,124).full);
+#endif
+#else
     water=charge>100?sol(SUB):water_color(charge);
     air=lv_color_mix(water,sol(PANEL),is_dark()?66:43);
     crest=lv_color_mix(water,air,124);
     water_bottom=selected==SOLIS_CLAY ? lv_color_mix((lv_color_t){.full=0x1123},water,31)
                                      : is_dark()?sol(PAPER):solis_gray(24,balance);
+#endif
 }
 
 static int water_level(void){return charge>100?0:(ORB_SIZE*charge+50)/100;}
@@ -591,6 +565,9 @@ void solis_totals(float input,float output){
   unsigned v=(unsigned)((i?output:input)*10+0.5f);
   char buf[20];snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   if(v>=1000)snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
+#ifdef SOLIS_SIM
+  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+#endif
   lv_label_set_text(totals[i],buf);
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
   history[i][59]=v;
@@ -600,7 +577,7 @@ void solis_totals(float input,float output){
  for(int i=0;i<2;i++){
   for(unsigned j=60-filled;j<60;j++){
    points[i][j].x=j*103/59;
-   points[i][j].y=30-history[i][j]*29/peak;
+   points[i][j].y=42-history[i][j]*41/peak;
   }
   if(filled>1)lv_line_set_points(traces[i],points[i]+60-filled,filled);
  }
@@ -628,7 +605,6 @@ void solis_set_balance(solis_balance_t b){
  if(b.blue>6 || b.green>6)return;
  if(b.blue==balance.blue && b.green==balance.green)return;
  balance=b;
- invalidate_colors();
  apply();
 #ifndef SOLIS_NO_CONFIG
  // Use the SDK's display padding byte, leaving DC and theme storage intact.
@@ -638,15 +614,19 @@ void solis_set_balance(solis_balance_t b){
 }
 #endif
 static uint8_t theme_code(void){
+#if SOLIS_DEV_MODE
  if(selected==SOLIS_CLAY && solis_white_editable(surface) && white_index)
   return (surface==SOLIS_VIVID ? 0xb0 : 0xc0)+white_index;
- return selected==SOLIS_CLAY && surface!=SOLIS_VIVID ? 0xe0+surface : theme_codes[selected];
+ if(selected==SOLIS_CLAY && surface!=SOLIS_VIVID)return 0xe0+surface;
+#else
+ if(selected==SOLIS_CLAY)return 0xe3;
+#endif
+ return theme_codes[selected];
 }
 #if SOLIS_DEV_MODE
 void solis_set_white(unsigned index){
  if(selected!=SOLIS_CLAY || !solis_white_editable(surface) || index>=SOLIS_WHITES || white_index==index)return;
  white_index=index;
- cached[SOLIS_CLAY]=false;
  apply();
  g_sys_config.reserved_future[16]=theme_code();
  sys_config_save();
@@ -654,7 +634,6 @@ void solis_set_white(unsigned index){
 void solis_set_surface(unsigned index){
  if(selected!=SOLIS_CLAY || index>=SOLIS_SURFACES || surface==index)return;
  surface=index;
- cached[SOLIS_CLAY]=false;
  apply();
  g_sys_config.reserved_future[16]=theme_code();
  sys_config_save();
@@ -674,18 +653,22 @@ void check_theme_config(void){
  for(int w=0;w<=6;w++)for(int t=0;t<=6;t++){
   solis_balance_t b={w,t},decoded=unpack_balance(pack_balance(b));
   assert(decoded.blue==w && decoded.green==t);
-  for(int theme=0;theme<SOLIS_THEMES;theme++)for(int i=0;i<COUNT;i++)
-   assert(fitted(theme,i,b).full==(theme==SOLIS_CLAY?solis_native(surface,i).full:expected565[theme][i][7*w+t]));
+  for(int theme=0;theme<SOLIS_THEMES;theme++)
+   assert(palette_row(theme,b)<sizeof palette565/sizeof *palette565);
+#if SOLIS_DEV_MODE
   unsigned previous=0;
   for(unsigned n=1;n<256;n++){
    unsigned gray=solis_gray(n,b).full;
    assert(gray>=previous);
    previous=gray;
   }
+#endif
  }
  assert(unpack_balance(0).blue==4 && unpack_balance(255).green==3);
+#if SOLIS_DEV_MODE
  assert(solis_gray(255,(solis_balance_t){0,0}).full==0xffff);
- for(int i=0;i<COUNT;i++)assert(sol(i).full==fitted(selected,i,balance).full);
+#endif
+ for(int i=0;i<COUNT;i++)assert(sol(i).full==solis_swatch(selected,i).full);
  assert(decode_theme(0)==SOLIS_DAY && decode_theme(255)==SOLIS_DAY);
  assert(decode_theme(0xd2)==SOLIS_DAY && decode_theme(0xd3)==SOLIS_GRAPHITE);
  assert(decode_theme(0xd4)==SOLIS_WALNUT && decode_theme(0xd5)==SOLIS_GRAPHITE);
@@ -705,15 +688,11 @@ void screen_C_ui_build(lv_ui*ui){
  if(custom_white(code))surface=(code>>4)-10;
  else if(fixed_surface_code(code))surface=code-0xe0;
  else surface=SOLIS_VIVID;
-#else
- // Release always uses Ivory for Daylight, without rewriting saved calibration.
- surface=SOLIS_IVORY;
 #endif
  balance=unpack_balance(g_sys_config.reserved_bri[0]);
 #else
  balance=solis_default_balance;
 #endif
- invalidate_colors();
  refresh_palette();
  lv_obj_t*root=home=ui->screen_C;
  lv_obj_remove_style_all(root);
@@ -747,11 +726,15 @@ void screen_C_ui_build(lv_ui*ui){
  box(power,132,12,1,82,0,LINE);
  for(int i=0;i<2;i++){
   int x=14+i*132;
-  txt(power,x,10,108,12,i?GREEN:AMBER,i?"OUT":"IN",0);
-  totals[i]=txt(power,x,26,117,30,INK,"0W",0);
+  totals[i]=txt(power,x-10,5,124,30,INK,"0W",1);
+  lv_obj_set_style_text_font(totals[i],&lv_font_montserrat_36,0);
   traces[i]=lv_line_create(power);
-  lv_obj_set_pos(traces[i],x,64);
+  lv_obj_set_pos(traces[i],x,54);
   lv_obj_set_style_line_width(traces[i],2,0);
+  // Older samples pass behind the opaque tag. The current end stays visible.
+  int w=i?36:26;
+  lv_obj_t *tag=box(power,x-2,51,w,18,4,SOFT);
+  txt(tag,0,1,w,12,i?GREEN:AMBER,i?"OUT":"IN",1);
  }
  box(power,14,104,236,1,0,LINE);
  net_source=txt(power,10,114,30,12,INK,"",1);
@@ -816,6 +799,14 @@ void screen_C_ui_build(lv_ui*ui){
  apply();
 #ifdef SOLIS_SIM
  lv_obj_update_layout(home);
+ for(unsigned v=0;v<=3000;v++){
+  char buf[12];
+  if(v<1000)snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
+  else snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
+  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+ }
+ assert(lv_indev_search_obj(home,&(lv_point_t){231,65})==power);
+ assert(lv_indev_search_obj(home,&(lv_point_t){370,65})==power);
  assert(lv_indev_search_obj(home,&(lv_point_t){263,74})==power);
  assert(lv_indev_search_obj(home,&(lv_point_t){379,188})==heat);
  assert(lv_indev_search_obj(home,&(lv_point_t){448,181})==gear);

@@ -27,9 +27,7 @@ extern const solis_balance_t solis_default_balance;
 solis_balance_t solis_get_balance(void);
 #if SOLIS_DEV_MODE
 void solis_set_balance(solis_balance_t b);
-#endif
 lv_color_t solis_gray(unsigned value,solis_balance_t draft);
-#if SOLIS_DEV_MODE
 lv_color_t solis_sample(int role,solis_balance_t draft);
 #endif
 solis_theme_t solis_theme(void);
@@ -49,10 +47,10 @@ static inline bool solis_white_editable(unsigned s){
     return s==SOLIS_VIVID || s==SOLIS_WARM;
 }
 unsigned solis_surface(void);
-lv_color_t solis_native(unsigned index,int role);
 enum { SOLIS_WHITES=6 };
 #if SOLIS_DEV_MODE
 void solis_set_surface(unsigned index);
+lv_color_t solis_native(unsigned index,int role);
 unsigned solis_white_index(void);
 lv_color_t solis_white_sample(unsigned index);
 void solis_set_white(unsigned index);

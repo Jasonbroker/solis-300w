@@ -88,7 +88,8 @@ excluded = ['cdc_msc_class_handler','msc_disk_write','hid_iap_class_handler','ga
             'bg_selector_set_target','battery_soc_ui_init','power_waveform_init','flip_clock_init']
 if not args.dev:
     excluded += ['photo_chart','photo_open','photo_draw','tone_open','tone_preview','white_open',
-                 'solis_set_white','solis_set_surface','solis_set_balance']
+                 'solis_set_white','solis_set_surface','solis_set_balance','solis_native',
+                 'to565','solis_gray','fixes565','offsets565','theme_cache']
 for name in excluded:
     if name in symbols:
         raise RuntimeError('Unexpected UI symbol '+name)

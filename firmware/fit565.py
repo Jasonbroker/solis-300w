@@ -11,8 +11,13 @@ ROLES = re.search(r'enum \{ (PAPER,.*?), COUNT', (ROOT/'src/solis.h').read_text(
 THEMES = re.findall(r'SOLIS_(\w+),', (ROOT/'src/solis.h').read_text().split('SOLIS_THEMES')[0])
 
 
+# Approved Daylight / Ivory, in ROLES order. Shared by both build modes.
+IVORY = (0xf6d7,0xff5a,0x3144,0x730a,0xe6b8,0x4b25,0xb243,0xff18,0xb245,
+         0x81e5,0xffde,0xa9a5,0xff18,0xba43,0xa630,0xfe29,0xfc4d)
+
+
 def targets():
-    source = (ROOT/'src/screen_C_ui.c').read_text()
+    source = (ROOT/'palette_design.txt').read_text()
     source = source.split("colors[SOLIS_THEMES][COUNT]=", 1)[1].split("};", 1)[0]
     blocks = re.findall(r'\[SOLIS_(\w+)\]\s*=\s*\{([^{}]+)\}', source)
     result = {}
@@ -82,29 +87,54 @@ def adjusted(rgb, blue, green):
     return r, g*(256-13*green)/256, b*(256-13*blue)/256
 
 
+def mix565(fg, bg, amount):
+    """OpenPt LVGL's RGB565 blend with LV_COLOR_MIX_ROUND_OFS=0."""
+    weight = (amount+4) >> 3
+    def lane(word):
+        return (word | (word << 16)) & 0x7e0f81f
+    result = (lane(bg) + ((lane(fg)-lane(bg))*weight >> 5)) & 0x7e0f81f
+    return (result | result >> 16) & 0xffff
+
+
+def water_states(row, dark, ivory, gray):
+    # Red, five intermediate levels, yellow, nine intermediate levels, green, unknown.
+    red, gold, green = (row[k] for k in ('RED', 'GOLD', 'WATER'))
+    levels = [red] + [mix565(gold, red, n*255//6) for n in range(1,6)] + [gold]
+    levels += [mix565(green, gold, n*255//10) for n in range(1,10)] + [green, row['SUB']]
+    for water in levels:
+        air = mix565(water, row['PANEL'], 66 if dark else 43)
+        bottom = mix565(0x1123, water, 31) if ivory else row['PAPER'] if dark else gray
+        yield water, air, mix565(water, air, 124), bottom
+
+
 def generate(path):
-    rows = {}
     designs = targets()
-    for theme, colors in designs.items():
-        for role, rgb in colors.items():
-            values = [adjusted(rgb, b, g) for b in range(7) for g in range(7)]
-            rows[theme, role] = [nearest(v)-rounded(v) for v in values]
-    offsets = sorted({x for row in rows.values() for x in row})
-    # Store two corrections per byte. Keep the full reference in host tests only.
-    if len(offsets) > 16 or any(abs(x) > 32767 for x in offsets):
-        raise ValueError("Palette exceeds the 4-bit correction table")
-    lines = ["static const int16_t offsets565[]={" + ",".join(map(str, offsets)) + "};",
-             "static const uint8_t fixes565[SOLIS_THEMES][COUNT][25]={"]
-    reference = ["#ifdef SOLIS_SIM", "static const uint16_t expected565[SOLIS_THEMES][COUNT][49]={"]
-    for (theme, role), row in rows.items():
-        indices = [offsets.index(d) for d in row] + [0]
-        packed = [lo | hi << 4 for lo, hi in zip(indices[::2], indices[1::2])]
-        prefix = f" [SOLIS_{theme}][{role}]="
-        lines.append(prefix + "{" + ",".join(map(str, packed)) + "},")
-        rgb = designs[theme][role]
-        words = [nearest(adjusted(rgb, b, g)) for b in range(7) for g in range(7)]
-        reference.append(prefix + "{" + ",".join(map(str, words)) + "},")
-    path.write_text("\n".join(lines + ["};"] + reference + ["};", "#endif", ""]))
+    def words(row):
+        return "{" + ",".join(f"0x{v:04x}" for v in row) + "}"
+    # A single ROM row per saved adjustment. No interpolation or RGB888 on the MCU.
+    tables = []
+    water = []
+    offsets = []
+    for theme in THEMES:
+        offsets.append(f"[SOLIS_{theme}]={len(tables)}")
+        ivory = theme == "CLAY"
+        for index in range(1 if ivory else 49):
+            b, g = divmod(index, 7)
+            if ivory:
+                row = dict(zip(ROLES, IVORY, strict=True))
+            else:
+                row = {role: nearest(adjusted(rgb, b, g)) for role, rgb in designs[theme].items()}
+            tables.append(words(row.values()))
+            dark = THEMES.index(theme) >= THEMES.index('GRAPHITE')
+            gray = rounded(adjusted((24,24,24), b, g))
+            water.append("{" + ",".join(map(words, water_states(row, dark, ivory, gray))) + "}")
+    path.write_text("\n".join([
+        "static const uint16_t base565[SOLIS_THEMES]={" + ",".join(offsets) + "};",
+        "static const uint16_t palette565[][COUNT]={", ",\n".join(tables), "};",
+        "#if !SOLIS_DEV_MODE",
+        "static const uint16_t water565[][18][4]={", ",\n".join(water), "};",
+        "#endif", ""
+    ]))
 
 
 if __name__ == '__main__':
