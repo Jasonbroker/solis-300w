@@ -15,7 +15,6 @@ for (const [label, key, swatch] of [
   button.addEventListener('click', () => {
     screenImage.src = key ? 'screens/home-' + key + '.png' : 'home.png';
     screenImage.alt = label + '主题的充电监控首页';
-    document.querySelector('#theme-name').textContent = label;
     themes.querySelector('[aria-pressed=true]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
   });

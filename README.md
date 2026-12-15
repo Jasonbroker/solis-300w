@@ -2,9 +2,11 @@
 
 Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[在线使用手册](https://jasonbroker.github.io/solis-300w/)** · [图文指南](docs/product.md) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
+**[在线体验与使用手册](https://jasonbroker.github.io/solis-300w/)** · [图文指南](docs/product.md) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
-![日光柔白首页，LVGL 模拟数据](docs/home.png)
+[![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/solis-300w/)
+
+点上图进入在线演示。可以操作端口、拖动设置、切换主题和试录曲线。演示在浏览器内运行，使用模拟数据，录制时钟加速 60 倍。
 
 - 电量球、整包电压、健康度和充放电估计。BQ 在线时显示电芯电压与压差。
 - 三路 USB 和 XT30 依照面板位置排列。XT30 下方标注主控 MCU 温度。点击端口、功率或温度区域查看详情。
@@ -48,6 +50,18 @@ python3 swatches.py
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
 默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+
+### 在线演示的本地构建
+
+在完成上面的 SDK 和字体配置后，将 Zig 0.13.0 和 Node.js 加到 PATH，在 `firmware` 下执行以下命令。
+
+```sh
+python3 web/build.py
+node web/test.mjs build/web/solis.wasm
+cp build/web/solis.wasm ../docs/solis.wasm
+```
+
+GitHub Pages 从 main 分支的 `docs/` 发布。正文来自 [product.md](docs/product.md)。网页直接运行 LVGL 界面，浏览器模拟层位于 [firmware/web](firmware/web)，使用内存代替硬件和持久存储，不链接原厂电源库。模拟屏幕滚出视口或切换到其他标签页时，演示暂停。LVGL 的许可见 [lvgl-license.txt](docs/lvgl-license.txt)。
 
 ## 文档与许可
 

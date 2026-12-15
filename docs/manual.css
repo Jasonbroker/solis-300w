@@ -108,3 +108,15 @@ form button{font-size:24px;line-height:40px;background:none;border:0;width:40px}
  figure{width:65%;margin:auto}
  table,img{break-inside:avoid}
 }
+
+/* The canvas has the panel's native resolution. Only the CSS box scales. */
+[hidden]{display:none!important}
+#lvgl{display:block;width:100%;height:auto;touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none}
+#lvgl:active{cursor:grabbing}
+#themes button:disabled{opacity:.55;cursor:default}
+#scenes{display:flex;align-items:center;justify-content:space-between;gap:6px;max-width:372px;margin-top:16px;color:#66584b;font-size:14px}
+#scenes select{font:inherit;border:1px solid #dcd3c8;border-radius:7px;padding:6px 8px;color:var(--ink);background:#fffefa;margin-left:4px}
+#reset,#mode{border:0;padding:5px 0;background:none;color:var(--rust);text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+figcaption{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+#status{min-height:1.75em}
+@media(max-width:760px){#scenes{margin:-6px 0 15px;max-width:none}figcaption{gap:2px 12px}}

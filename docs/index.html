@@ -9,8 +9,9 @@ layout: null
   <title>Solis 300W 使用手册 · 狼兵电子 PD 300W 模块</title>
   <meta name="description" content="Solis 300W 非官方充电监控应用图文手册。交互查看八种主题、端口功率、电池温度、充放电记录和设置。">
   <link rel="icon" href="sun.svg">
-  <link rel="stylesheet" href="manual.css">
-  <script defer src="manual.js"></script>
+  <link rel="stylesheet" href="manual.css?v=2">
+  <script defer src="manual.js?v=2"></script>
+  <script defer src="demo.js"></script>
 </head>
 <body id="top">
 <header>
@@ -26,12 +27,22 @@ layout: null
       <div>
         <div class="tag">SOLIS 300W <span>/</span> V0.2.0</div>
         <h1>充电监控使用手册</h1>
-        <p>Solis 基于<strong>狼兵电子 PD 300W 模块</strong>开发。<br>点屏幕上的电池、功率、温度、端口或齿轮，直接查看对应说明。</p>
+        <p>Solis 基于<strong>狼兵电子 PD 300W 模块</strong>开发。<br><span id="hint">点屏幕上的电池、功率、温度、端口或齿轮，直接查看对应说明。</span></p>
         <div id="themes" role="group" aria-label="首页主题预览"></div>
+        <div id="scenes" hidden>
+          <label>模拟场景
+            <select id="scene">
+              <option>边充边放</option><option>四路空闲</option>
+              <option>四路工作</option><option>BQ 离线</option>
+            </select>
+          </label>
+          <button id="reset">重置演示</button>
+        </div>
         <noscript><a href="#首页速读">阅读图文指南 ↓</a></noscript>
       </div>
       <figure>
         <div class="device">
+          <canvas id="lvgl" width="480" height="320" hidden aria-label="Solis 触屏模拟器，点击或拖动，按 Esc 返回" tabindex="0"></canvas>
           <div id="screen">
             <img src="home.png" alt="日光主题的充电监控首页" width="480" height="320">
             <a href="#电池与电芯" aria-label="电池与电芯" style="inset:0 57% 34% 0"></a>
@@ -44,7 +55,10 @@ layout: null
             <a href="#温度怎么看" aria-label="XT30 与温度" style="inset:66% 0 0 75%"></a>
           </div>
         </div>
-        <figcaption><span id="theme-name" aria-live="polite">日光</span> · 480 × 320 · RGB565 模拟画面</figcaption>
+        <figcaption>
+          <span id="status" role="status">480 × 320 · RGB565 模拟画面</span>
+          <button id="mode" hidden>切到图文导航</button>
+        </figcaption>
       </figure>
     </div>
   </div>
@@ -54,12 +68,16 @@ layout: null
       <p class="note">本手册展示非官方应用的 LVGL 模拟画面，示例参数仅用于说明界面。点插图可放大查看。</p>
       {% capture guide %}{% include_relative product.md %}{% endcapture %}
       {% assign chapters = guide | split: '## 首页速读' | last %}
-      {% capture content %}## 首页速读{{ chapters }}{% endcapture %}
+      {% capture content %}## 首页速读
+
+![首页读数示例，USB2 输入，USB1 和 USB3 输出](home.png)
+
+{{ chapters }}{% endcapture %}
       {{ content | replace: '<details>', '<details markdown="1">' | markdownify | replace: 'href="usb.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/usb.md"' | replace: 'href="color.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/color.md"' | replace: 'href="engineering.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/engineering.md"' | replace: '<img ', '<img loading="lazy" width="480" height="320" ' }}
     </article>
   </div>
 </main>
-<footer class="wrap"><a href="#top">回到顶部 ↑</a> Solis 300W · v0.2.0</footer>
+<footer class="wrap"><a href="#top">回到顶部 ↑</a> <a href="lvgl-license.txt">LVGL 8.3.10</a> Solis 300W · v0.2.0</footer>
 <dialog aria-label="放大截图">
   <form method="dialog"><span></span><button aria-label="关闭截图">×</button></form>
   <img alt="">
