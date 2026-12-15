@@ -3,6 +3,8 @@
 #include "ertc.h"
 #include "SW6306.h"
 #include "dc_ctrl.h"
+#include "language.h"
+#include "screen_C_ui.h"
 #include <stdio.h>
 lv_ui guider_ui;
 sys_config_t g_sys_config={.brightness=68,.ui_cont_opa=205,.proto_pd=1,.proto_pps=1,.proto_ufcs=1,.cell_count=6,.battery_capacity_ah=10,.fan_on_temp=45};
@@ -95,6 +97,13 @@ void run_pages(void){
  verify_cells(2,8,"4 mV");
  if(i<SOLIS_THEMES)check_water();
  tap_cell_strip();check_ports();check_chart();check_settings();
+ if(i==SOLIS_CLAY){
+  online=false;
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  snap("battery-offline");
+  lv_event_send(lv_obj_get_child(lv_scr_act(),0),LV_EVENT_CLICKED,NULL);
+  online=true;
+ }
  lv_tick_inc(400);lv_timer_handler();lv_refr_now(NULL);
  if(lv_scr_act()!=guider_ui.screen_C||lv_obj_get_child_cnt(lv_layer_top())||lv_mem_test()!=LV_RES_OK)abort();
  lv_mem_monitor_t m;lv_mem_monitor(&m);

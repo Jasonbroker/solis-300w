@@ -151,12 +151,8 @@ static void sw_ch2_pd_cb(lv_event_t * e)
     sys_config_save();
 }
 
-static void sw_dc_out_value_cb(lv_event_t * e)
+static void apply_output(bool dc_on)
 {
-    lv_obj_t * sw = lv_event_get_target(e);
-    if(sw == NULL) return;
-    uint8_t dc_on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
-
     /* 步骤1: cont__CH3_FRC随DC_OUT开关显示/隐藏 */
     if(guider_ui.screen_A_cont__CH3_FRC != NULL) {
         if(dc_on) lv_obj_clear_flag(guider_ui.screen_A_cont__CH3_FRC, LV_OBJ_FLAG_HIDDEN);
@@ -197,6 +193,25 @@ static void sw_dc_out_value_cb(lv_event_t * e)
 
     /* 步骤4: 输出状态经I2C任务写入SW6306_Dev3生效,由dc_ctrl模块管理SW6306通信 */
     dc_ctrl_set_output(dc_on);
+}
+
+static uint16_t pending_mv,pending_ma;
+static void enable_output(void){
+    if(!guider_ui.screen_A_sw_DC_OUT || g_dc_output_on ||
+       pending_mv!=g_dc_volt_mv || pending_ma!=g_dc_curr_ma)return;
+    lv_obj_add_state(guider_ui.screen_A_sw_DC_OUT,LV_STATE_CHECKED);
+    apply_output(true);
+}
+static void sw_dc_out_value_cb(lv_event_t *e){
+    lv_obj_t *sw=lv_event_get_target(e);
+    if(!lv_obj_has_state(sw,LV_STATE_CHECKED)){apply_output(false);return;}
+    lv_obj_clear_state(sw,LV_STATE_CHECKED);
+    pending_mv=g_dc_volt_mv;
+    pending_ma=g_dc_curr_ma;
+    char msg[48];
+    snprintf(msg,sizeof(msg),"%u.%u V     %u.%u A",pending_mv/1000,pending_mv/100%10,
+             pending_ma/1000,pending_ma/100%10);
+    solis_confirm(solis_tr("开启 DC 输出？","開啟 DC 輸出？","Enable DC output?"),msg,enable_output);
 }
 
 /* DC_IN开关回调: 打开DC_IN时顺手关掉MPPT和DC_OUT */
@@ -371,7 +386,7 @@ static void sw_ch3_lcm_sync_timer_cb(lv_timer_t * t)
 #include "bg_selector.h"
 #include "screen_C_ui.h"
 
-static lv_obj_t *detail, *readout;
+static lv_obj_t *detail, *readout, *dc_trend, *dc_curve, *input_curve;
 static lv_timer_t *monitor;
 static int current;
 
@@ -402,91 +417,158 @@ static void check(lv_obj_t*o,bool on){
 static lv_obj_t *choice(const char*s,int x,int y,int w,int h,int on,lv_event_cb_t fn){
     lv_obj_t*p=panel(detail,x,y,w,h);
     label(p,s,13,(h-20)/2,INK);
-    lv_obj_t*o=lv_switch_create(p);lv_obj_set_size(o,48,28);
+    lv_obj_t*o=lv_switch_create(p);
+    lv_obj_set_style_anim_time(o,0,0);
+    lv_obj_set_size(o,50,30);
+    lv_obj_set_ext_click_area(o,6);
     lv_obj_align(o,LV_ALIGN_RIGHT_MID,-12,0);
     lv_obj_set_style_bg_color(o,sol(LINE),0);
+    lv_obj_set_style_bg_color(o,sol(ACTION),LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,LV_PART_INDICATOR|LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(o,sol(ACTION),LV_PART_INDICATOR|LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(o,sol(SOFT),LV_STATE_DISABLED);
     lv_obj_set_style_bg_color(o,sol(WHITE),LV_PART_KNOB);
     check(o,on);lv_obj_add_event_cb(o,fn,LV_EVENT_VALUE_CHANGED,NULL);return o;
 }
 
-/* Read-only battery detail. One 30 s window per channel, sampled every 500 ms. */
+/* Share the same four 30 s windows between battery and port detail.
+ * Store tenths of a watt only, no LVGL operations from sampling tasks. */
 #include "BQ40Z80.h"
-#include "INA226.h"
 #include <string.h>
-extern INA226 ina226_dev;
-extern volatile uint8_t g_bq_cb_active;
-extern SW6306_DeviceTypeDef SW6306_Dev1,SW6306_Dev2,SW6306_Dev3;
-static lv_obj_t *cells[6], *curves[4], *values[4];
+static lv_obj_t *cell_name[6], *cells[6], *curves[4], *values[4], *pack[3], *health, *meter[3];
 static lv_point_t points[4][60];
 static int16_t samples[4][60];
-static uint8_t count, phase;
-static void battery_page(void)
-{
-    count=phase=0;
-    for(int i=0;i<6;i++){
-        lv_obj_t *o=panel(detail,10+i%3*155,53+i/3*48,149,42);
-        char id[5];snprintf(id,sizeof(id),"C%d",i+1);
-        label(o,id,12,11,SUB);
-        cells[i]=label(o,"--",0,0,INK);
-        lv_obj_align(cells[i],LV_ALIGN_RIGHT_MID,-12,0);
-    }
-    lv_obj_t *health=label(detail,"",12,156,SUB);
-    lv_label_set_text_fmt(health,"SOH %s    Cycles %s",lv_label_get_text(g_scui.cap_val[3]),lv_label_get_text(g_scui.cap_val[2]));
-    lv_obj_t *legend=label(detail,"30s    USB W   XT30 A",0,0,SUB);
-    lv_obj_align(legend,LV_ALIGN_TOP_RIGHT,-14,156);
-    const char *names[]={"CH1","CH2","CH3","XT30"};
+static uint8_t count,phase;
+static uint32_t last_sample;
+
+void solis_port_sample(const float watts[4],const uint8_t connected[4]){
+    if(count && lv_tick_elaps(last_sample)<500)return;
+    if(count && lv_tick_elaps(last_sample)>1500)count=0;
+    last_sample=lv_tick_get();
+    if(count<60)count++;
     for(int i=0;i<4;i++){
-        lv_obj_t *o=panel(detail,10+i%2*234,184+i/2*66,226,60);
-        label(o,names[i],12,6,SUB);
-        values[i]=label(o,"--",12,31,INK);
-        curves[i]=lv_line_create(o);
-        lv_obj_set_pos(curves[i],92,8);
-        lv_obj_set_style_line_width(curves[i],2,0);
-        lv_obj_set_style_line_color(curves[i],sol(i==3?AMBER:GREEN),0);
+        memmove(samples[i],samples[i]+1,59*sizeof(int16_t));
+        float w=connected[i]?watts[i]:0;
+        samples[i][59]=(int16_t)LV_CLAMP(-32000.0f,w*10,32000.0f);
     }
 }
-
-static void sync_battery(void)
-{
+static lv_obj_t *number(lv_obj_t *p,int x,int y,int role){
+    lv_obj_t *o=label(p,"--",x,y,role);
+    lv_obj_set_style_text_font(o,&lv_font_montserrat_24,0);
+    return o;
+}
+static lv_obj_t *trace(lv_obj_t *p,int x,int y){
+    lv_obj_t *o=lv_line_create(p);
+    lv_obj_set_pos(o,x,y);
+    lv_obj_set_style_line_width(o,2,0);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+static void draw_history(int i,int w,int h){
+    int lo=0,hi=10;
+    int16_t *row=samples[i];
+    for(int j=60-count;j<60;j++){
+        lo=LV_MIN(lo,row[j]);hi=LV_MAX(hi,row[j]);
+    }
+    for(int j=60-count;j<60;j++){
+        points[i][j].x=j*w/59;
+        points[i][j].y=h-(row[j]-lo)*h/(hi-lo);
+    }
+    const char *d=lv_label_get_text(g_scui.ch_dir[i]);
+    int role=!strcmp(d,"IN")?AMBER:!strcmp(d,"OUT")?GREEN:SUB;
+    lv_obj_set_style_line_color(curves[i],sol(role),0);
+    if(count>1)lv_line_set_points(curves[i],points[i]+60-count,count);
+    else lv_line_set_points(curves[i],points[i],0);
+}
+static void battery_page(void){
+    phase=0;
+    lv_obj_t *summary=panel(detail,8,48,464,95);
+    for(int i=0;i<6;i++){
+        int x=12+i%3*153,y=12+i/3*43;
+        char id[5];snprintf(id,sizeof(id),"C%d",i+1);
+        cell_name[i]=label(summary,id,x,y+4,SUB);
+        cells[i]=label(summary,"--",x+39,y+4,INK);
+        lv_obj_set_style_text_font(cells[i],&lv_font_montserrat_16,0);
+        if(i<3){
+            pack[i]=number(summary,x,y+21,INK);
+            if(i==2)lv_obj_set_style_text_font(pack[i],&lv_font_montserrat_16,0);
+        }
+    }
+    health=label(detail,"",12,151,SUB);
+    lv_obj_t *legend=label(detail,"30 s  /  W",0,0,SUB);
+    lv_obj_align(legend,LV_ALIGN_TOP_RIGHT,-14,151);
+    const char *names[]={"USB1","USB2","USB3","XT30"};
+    for(int i=0;i<4;i++){
+        lv_obj_t *o=panel(detail,8+i%2*235,178+i/2*70,229,64);
+        label(o,names[i],12,9,SUB);
+        values[i]=label(o,"--",12,34,INK);
+        curves[i]=trace(o,91,10);
+    }
+}
+static void sync_battery(void){
     bool online=bq40z80_is_online();
     if(online && !phase)bq40z80_request_cells();
     phase^=1;
     solis_detail_cells(cells,readout);
-
-    SW6306_DeviceTypeDef *dev[]={&SW6306_Dev1,&SW6306_Dev2,&SW6306_Dev3};
-    if(count<60)count++;
+    for(int i=0;i<6;i++){
+        lv_obj_t *name=cell_name[i];
+        if(online){lv_obj_clear_flag(cells[i],LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(name,LV_OBJ_FLAG_HIDDEN);}
+        else{lv_obj_add_flag(cells[i],LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(name,LV_OBJ_FLAG_HIDDEN);}
+    }
+    for(int i=0;i<3;i++){
+        if(online)lv_obj_add_flag(pack[i],LV_OBJ_FLAG_HIDDEN);
+        else{
+            lv_obj_clear_flag(pack[i],LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(pack[i],lv_label_get_text(g_scui.cap_val[(int[]){0,5,1}[i]]));
+        }
+    }
+    lv_label_set_text_fmt(health,"SOH %s    Cycles %s",lv_label_get_text(g_scui.cap_val[3]),lv_label_get_text(g_scui.cap_val[2]));
     for(int i=0;i<4;i++){
-        float v=i==3 ? ina226_dev.Result.Current_uA/1000000.0f :
-            dev[i]->data.adc_data[0]*dev[i]->data.adc_data[1];
-        char buf[20];snprintf(buf,sizeof(buf),i==3?"%.2fA":"%.1fW",v);
-        lv_label_set_text(values[i],buf);
-        int16_t *row=samples[i];
-        memmove(row,row+1,59*sizeof(*row));
-        row[59]=(int16_t)LV_CLAMP(-32000.0f,v*100,32000.0f);
-        int min=0,max=10;
-        for(int j=60-count;j<60;j++){
-            if(row[j]>max)max=row[j];
-            if(row[j]<min)min=row[j];
-        }
-        for(int j=60-count;j<60;j++){
-            points[i][j].x=2*j;
-            points[i][j].y=42-(row[j]-min)*41/(max-min);
-        }
-        lv_line_set_points(curves[i],points[i]+60-count,count);
+        lv_label_set_text(values[i],lv_obj_has_flag(g_scui.ch_p[i],LV_OBJ_FLAG_HIDDEN)?"IDLE":lv_label_get_text(g_scui.ch_p[i]));
+        draw_history(i,123,42);
     }
 }
-
+static void live_card(int ch){
+    lv_obj_t *p=panel(detail,8,48,464,84);
+    meter[0]=number(p,14,8,INK);
+    meter[1]=label(p,"--",15,51,SUB);
+    meter[2]=label(p,"--",104,51,SUB);
+    curves[ch]=trace(p,187,13);
+    label(p,"30s",413,8,SUB);
+}
+static void sync_meter(int ch){
+    const char *d=lv_label_get_text(g_scui.ch_dir[ch]);
+    const char *proto=lv_label_get_text(g_scui.ch_pill[ch]);
+    bool idle=!strcmp(d,"IDLE");
+    lv_label_set_text_fmt(readout,"%s  %s",idle || !strcmp(proto,"None")?"":proto,d);
+    lv_obj_set_style_text_color(readout,sol(idle?SUB:!strcmp(d,"IN")?AMBER:GREEN),0);
+    lv_label_set_text(meter[0],idle?"-- W":lv_label_get_text(g_scui.ch_p[ch]));
+    lv_label_set_text(meter[1],idle?"-- V":lv_label_get_text(g_scui.ch_v[ch]));
+    lv_label_set_text(meter[2],idle?"-- A":lv_label_get_text(g_scui.ch_i[ch]));
+    draw_history(ch,213,56);
+}
 #define UI(n) guider_ui.screen_A_##n
 static void sync_panel(lv_timer_t*t){
     (void)t;
     if(current==4){sync_battery();return;}
-    lv_label_set_text_fmt(readout,"%s   %s   %s",lv_label_get_text(g_scui.ch_p[current]),
-         lv_label_get_text(g_scui.ch_v[current]),lv_label_get_text(g_scui.ch_i[current]));
+    if(current!=2)sync_meter(current);
+    else lv_label_set_text_fmt(readout,"%s    %s   %s   %s",lv_label_get_text(g_scui.ch_dir[2]),
+        lv_label_get_text(g_scui.ch_p[2]),lv_label_get_text(g_scui.ch_v[2]),lv_label_get_text(g_scui.ch_i[2]));
     if(current==0)sw_ch1_lcm_sync_timer_cb(NULL);
     if(current==1)sw_ch2_lcm_sync_timer_cb(NULL);
     if(current==2){
         sw_ch3_lcm_sync_timer_cb(NULL);
+        if(g_dc_output_on){
+            lv_obj_clear_flag(dc_trend,LV_OBJ_FLAG_HIDDEN);
+            curves[2]=dc_curve;
+            draw_history(2,151,28);
+        }else{
+            lv_obj_add_flag(dc_trend,LV_OBJ_FLAG_HIDDEN);
+            curves[2]=input_curve;
+            draw_history(2,384,67);
+        }
+        const char *dir=lv_label_get_text(g_scui.ch_dir[2]);
+        lv_obj_set_style_text_color(readout,sol(!strcmp(dir,"OUT")?GREEN:!strcmp(dir,"IN")?AMBER:SUB),0);
         bool out=g_dc_output_on;
         check(UI(sw_DC_OUT),out);
         if(out){
@@ -549,13 +631,14 @@ static void leave(lv_event_t*e){
     lv_obj_del(detail);detail=NULL;
 }
 static void proto(int ch){
+    live_card(ch);
     #define PROTOCOL(N,S) \
-    UI(sw_CH##N##_PD)=choice("PD",10,59,226,75,g_sys_config.proto_pd##S,sw_ch##N##_pd_cb); \
-    UI(sw_CH##N##_PPS)=choice("PPS",244,59,226,75,g_sys_config.proto_pps##S&&g_sys_config.proto_pd##S,sw_ch##N##_pps_cb); \
-    UI(sw_CH##N##_SCP_L)=choice("SCP L",10,144,226,75,g_sys_config.proto_scp_l##S,sw_ch##N##_scp_l_cb); \
-    UI(sw_CH##N##_SCP_H)=choice("SCP H",244,144,226,75,g_sys_config.proto_scp_h##S,sw_ch##N##_scp_h_cb); \
-    UI(sw_CH##N##_UFCS)=choice("UFCS",10,229,226,75,g_sys_config.proto_ufcs##S,sw_ch##N##_ufcs_cb); \
-    UI(sw_CH##N##_LCM)=choice("Low current",244,229,226,75,0,sw_ch##N##_lcm_value_cb)
+    UI(sw_CH##N##_PD)=choice("PD",8,140,229,54,g_sys_config.proto_pd##S,sw_ch##N##_pd_cb); \
+    UI(sw_CH##N##_PPS)=choice("PPS",243,140,229,54,g_sys_config.proto_pps##S&&g_sys_config.proto_pd##S,sw_ch##N##_pps_cb); \
+    UI(sw_CH##N##_SCP_L)=choice("SCP L",8,199,229,54,g_sys_config.proto_scp_l##S,sw_ch##N##_scp_l_cb); \
+    UI(sw_CH##N##_SCP_H)=choice("SCP H",243,199,229,54,g_sys_config.proto_scp_h##S,sw_ch##N##_scp_h_cb); \
+    UI(sw_CH##N##_UFCS)=choice("UFCS",8,258,229,54,g_sys_config.proto_ufcs##S,sw_ch##N##_ufcs_cb); \
+    UI(sw_CH##N##_LCM)=choice("Low current",243,258,229,54,0,sw_ch##N##_lcm_value_cb)
     if(ch==0){PROTOCOL(1,);}else{PROTOCOL(2,_ch2);}
     if(ch==0 && !g_sys_config.proto_pd)lv_obj_add_state(UI(sw_CH1_PPS),LV_STATE_DISABLED);
     if(ch==1 && !g_sys_config.proto_pd_ch2)lv_obj_add_state(UI(sw_CH2_PPS),LV_STATE_DISABLED);
@@ -563,13 +646,19 @@ static void proto(int ch){
 }
 static void dc_page(void){
     UI(sw_CH3_LCM)=choice("Low current",10,52,226,50,0,sw_ch3_lcm_value_cb);
-    UI(sw_DC_OUT)=choice("DC OUT",244,52,226,50,g_dc_output_on,sw_dc_out_value_cb);
+    UI(sw_DC_OUT)=choice("DC OUT",243,52,226,50,g_dc_output_on,sw_dc_out_value_cb);
     UI(sw_MPPT)=choice("MPPT",10,110,226,50,g_mppt_in_on,sw_mppt_value_cb);
-    UI(sw_DC_IN)=choice("DC IN",244,110,226,50,g_dc_in_on,sw_dc_in_value_cb);
+    UI(sw_DC_IN)=choice("DC IN",243,110,226,50,g_dc_in_on,sw_dc_in_value_cb);
     // The complete input card is hidden during output.
     UI(label_DCIN)=lv_obj_get_parent(UI(sw_DC_IN));
-    UI(label_VIN_TISHI)=label(detail,lang_dc_input_warning(),20,196,AMBER);
-    lv_obj_set_style_text_font(UI(label_VIN_TISHI),&lv_font_SourceHanSerifSC_Regular_20,0);
+    lv_obj_t *dc_plot=panel(detail,10,170,460,140);
+    UI(label_VIN_TISHI)=label(dc_plot,lang_dc_input_warning(),10,8,AMBER);
+    input_curve=trace(dc_plot,16,52);
+    dc_trend=panel(detail,243,110,226,50);
+    dc_curve=trace(dc_trend,12,10);
+    label(dc_trend,"30s",181,15,SUB);
+    label(dc_plot,"30s",410,49,SUB);
+    lv_obj_set_style_text_font(UI(label_VIN_TISHI),solis_menu_font(),0);
     lv_obj_set_width(UI(label_VIN_TISHI),440);
     lv_obj_set_style_text_align(UI(label_VIN_TISHI),LV_TEXT_ALIGN_CENTER,0);
     lv_obj_t*f=UI(cont__CH3_FRC)=panel(detail,10,170,460,140);
@@ -588,17 +677,31 @@ static void dc_page(void){
 
 }
 static void sensors(void){
-    const char*names[]={"PACK","MCU","CH1 IC","CH2 IC","CH3 IC","Q1 A","Q1 B","Q2 A","Q2 B","Q3 A","Q3 B"};
+    live_card(3);
+    lv_obj_t *grid=panel(detail,8,139,464,173);
+    const char *names[]={"CH","IC","MOS A","MOS B"};
+    for(int i=0;i<4;i++)label(grid,names[i],14+113*i,46,SUB);
+    label(grid,"PACK",14,12,SUB);
+    label(grid,"MCU",240,12,SUB);
+    lv_obj_set_style_text_font(label(grid,"°C",425,12,SUB),&lv_font_montserrat_16,0);
+    lv_obj_t *rule=panel(grid,12,37,440,1);
+    lv_obj_set_style_bg_color(rule,sol(LINE),0);
     lv_obj_t**fields[]={&UI(label_MBAT_V),&UI(label_MCU_T),&UI(label_SW6306_1_T),&UI(label_SW6306_2_T),&UI(label_SW6306_3_T),
         &UI(label_Q1A_T),&UI(label_Q1B_T),&UI(label_Q2A_T),&UI(label_Q2B_T),&UI(label_Q3A_T),&UI(label_Q3B_T)};
     UI(cont_TEMP)=detail;
+    for(int i=0;i<3;i++){
+        char name[6];snprintf(name,sizeof(name),"Q%d",i+1);
+        label(grid,name,14,74+32*i,INK);
+    }
     for(int i=0;i<11;i++){
-        lv_obj_t*p=panel(detail,10+(i%3)*155,52+(i/3)*65,149,59);
-        label(p,names[i],10,19,SUB); *fields[i]=label(p,"--",0,0,INK);
+        int x=i==0?103:i==1?335:i<5?127:240+113*((i-5)%2);
+        int y=i<2?12:74+32*(i<5?i-2:(i-5)/2);
+        *fields[i]=label(grid,"--",x,y,INK);
+        lv_obj_set_style_text_font(*fields[i],&lv_font_montserrat_16,0);
 #ifdef SOLIS_SIM
-        lv_label_set_text_fmt(*fields[i],i?"%d.4C":"23.6V",28+i);
+        const char *v[]={"23.64V","42.8","41.0","51.0","39.0","43.7","40.8","44.0","46.2","37.1","38.5"};
+        lv_label_set_text(*fields[i],v[i]);
 #endif
-        lv_obj_align(*fields[i],LV_ALIGN_RIGHT_MID,-9,0);
     }
 }
 void solis_details(lv_event_t*e){
@@ -607,8 +710,8 @@ void solis_details(lv_event_t*e){
     detail=lv_obj_create(NULL);
     lv_obj_set_style_bg_color(detail,sol(PAPER),0);lv_obj_clear_flag(detail,LV_OBJ_FLAG_SCROLLABLE);
     solis_back(detail,leave,0,1,58,46);
-    const char*titles[]={"CH1  /  USB","CH2  /  USB","USB 3 / DC 5.5","CH4  /  XT30","BATTERY"};
-    label(detail,titles[current],73,15,INK);
+    const char*titles[]={"USB1","USB2","USB3 / DC 5.5","XT30  /  TEMP","BATTERY"};
+    label(detail,titles[current],57,15,INK);
     readout=label(detail,"",0,0,ACCENT);lv_obj_align(readout,LV_ALIGN_TOP_RIGHT,-12,15);
     if(current<2)proto(current);else if(current==2)dc_page();else if(current==3)sensors();else battery_page();
     sync_panel(NULL);monitor=lv_timer_create(sync_panel,500,NULL);lv_scr_load(detail);
@@ -616,10 +719,19 @@ void solis_details(lv_event_t*e){
 void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
 #ifdef SOLIS_SIM
 void check_ports(void){
+ for(int j=0;j<60;j++){
+    lv_tick_inc(500);
+    solis_port_sample((float[]){j<11?20:65-(59-j)%5*0.4f,j<25?50:j<41?90:100,
+        j<15?0:18-(59-j)%9*0.25f,0},(uint8_t[]){1,1,1,0});
+ }
  for(int i=0;i<4;i++){
  lv_event_send(lv_obj_get_parent(g_scui.ch_p[i]),LV_EVENT_CLICKED,NULL);
  snap((const char*[]){"port1","port2","dc","temperature"}[i]);
  if(i==2){
+    lv_obj_add_state(UI(sw_DC_OUT),LV_STATE_CHECKED);
+    lv_event_send(UI(sw_DC_OUT),LV_EVENT_VALUE_CHANGED,NULL);
+    snap("dc-confirm");solis_test_answer(false);
+    if(lv_obj_has_state(UI(sw_DC_OUT),LV_STATE_CHECKED) || g_dc_output_on)abort();
     g_dc_output_on=1;sync_panel(NULL);snap("output");
     g_dc_output_on=0;sync_panel(NULL);
     if(lv_obj_has_state(UI(sw_DC_IN),LV_STATE_DISABLED))abort();
@@ -628,12 +740,7 @@ void check_ports(void){
  if(detail||lv_scr_act()!=guider_ui.screen_C)abort();
  }
  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
- for(int j=0;j<60;j++){
-    SW6306_Dev1.data.adc_data[0]=20;SW6306_Dev1.data.adc_data[1]=j<11?1.0f:3.25f-(59-j)%5*0.02f;
-    SW6306_Dev2.data.adc_data[0]=20;SW6306_Dev2.data.adc_data[1]=j<25?2.5f:j<41?4.5f:5.0f;
-    SW6306_Dev3.data.adc_data[0]=9;SW6306_Dev3.data.adc_data[1]=j<15?0.0f:2.0f-(59-j)%9*0.025f;
-    sync_panel(NULL);
- }
+ sync_panel(NULL);
  snap("battery");leave(NULL);
 }
 #endif

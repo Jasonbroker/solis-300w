@@ -75,7 +75,8 @@ int bq_config_get_scd1_us(void){return 0;}
 int bq_config_get_scd2_mv(void){return 0;}
 int bq_config_get_scd2_us(void){return 0;}
 int bq_config_get_scd_rec(void){return 0;}
-int bq_config_get_status(void){return 0;}
+int sim_bq_state,sim_bq_writes;
+int bq_config_get_status(void){return sim_bq_state;}
 int bq_config_get_t3_temp(void){return 0;}
 int bq_config_get_term_volt(void){return 0;}
 int bq_config_get_ts2_mode(void){return 0;}
@@ -86,7 +87,7 @@ int bq_config_request_live_read(void){return 0;}
 int bq_config_request_open(void){return 0;}
 int bq_config_request_probe(void){return 0;}
 int bq_config_request_reset(void){return 0;}
-int bq_config_request_write(void){return 0;}
+int bq_config_request_write(void){sim_bq_writes++;return 0;}
 int bq_config_set_password(void){return 0;}
 int dc_ctrl_curr_dec(void){return 0;}
 int dc_ctrl_curr_inc(void){return 0;}

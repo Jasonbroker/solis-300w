@@ -555,7 +555,12 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  paint_status();
 }
 
-static lv_obj_t *totals[2],*traces[2];
+static lv_obj_t *totals[2],*traces[2],*rec_dot;
+void solis_recording(bool on){
+ if(!rec_dot)return;
+ if(on)lv_obj_clear_flag(rec_dot,LV_OBJ_FLAG_HIDDEN);
+ else lv_obj_add_flag(rec_dot,LV_OBJ_FLAG_HIDDEN);
+}
 static lv_point_t points[2][60];
 static unsigned history[2][60],filled;
 void solis_totals(float input,float output){
@@ -738,6 +743,8 @@ void screen_C_ui_build(lv_ui*ui){
   lv_obj_t *tag=box(power,x-2,51,w,18,4,SOFT);
   txt(tag,0,1,w,12,i?GREEN:AMBER,i?"OUT":"IN",1);
  }
+ rec_dot=box(power,128,87,9,9,5,RED);
+ solis_recording(false);
  box(power,14,104,236,1,0,LINE);
  net_source=txt(power,10,114,30,12,INK,"",1);
  lv_obj_set_style_text_font(net_source,&lv_font_montserrat_12,0);

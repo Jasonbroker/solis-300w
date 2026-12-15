@@ -87,14 +87,14 @@ static void advanced_btn_cb(lv_event_t *e);
 static void upgrade_confirm_ok_cb(lv_event_t *e);
 static void upgrade_confirm_cancel_cb(lv_event_t *e);
 
-static const char *tr(const char *zh,const char *tw,const char *en){
+const char *solis_tr(const char *zh,const char *tw,const char *en){
     return language_get()==LANG_EN?en:language_get()==LANG_ZH_TW?tw:zh;
 }
-static const lv_font_t *menu_font(void){
+const lv_font_t *solis_menu_font(void){
     return language_get()==LANG_EN?&lv_font_montserrat_16:&picker_font;
 }
 static lv_obj_t *caption(lv_obj_t *parent,const char *text,int x,int y,int role){
-    lv_obj_t *label=sample_text(parent,text,menu_font(),sol(role));
+    lv_obj_t *label=sample_text(parent,text,solis_menu_font(),sol(role));
     lv_obj_set_pos(label,x,y);
     return label;
 }
@@ -107,6 +107,41 @@ static lv_obj_t *key(lv_obj_t *p,int x,int y,int w,int h,const char *s,
     lv_obj_center(caption(btn,s,0,0,fg));
     return btn;
 }
+/* Keep confirmations on the invoking screen, with cancel on the left. */
+static lv_obj_t *modal;
+static void (*on_confirm)(void);
+static void modal_answer(lv_event_t *e){
+    void (*submit)(void)=on_confirm;
+    bool accept=lv_event_get_user_data(e)!=NULL;
+    lv_obj_del(modal);
+    modal=NULL;
+    on_confirm=NULL;
+    if(accept && submit)submit();
+}
+void solis_confirm(const char *title,const char *message,void (*accept)(void)){
+    if(modal)return;
+    on_confirm=accept;
+    modal=sample_box(lv_scr_act(),0,0,480,320,0,lv_color_black());
+    lv_obj_add_flag(modal,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(modal,LV_OPA_50,0);
+    lv_obj_t *box=sample_box(modal,40,67,400,186,15,sol(PANEL));
+    lv_obj_align(caption(box,title,0,0,INK),LV_ALIGN_TOP_MID,0,20);
+    lv_obj_t *msg=caption(box,message,0,0,ACCENT);
+    lv_obj_set_width(msg,366);
+    lv_obj_set_style_text_align(msg,LV_TEXT_ALIGN_CENTER,0);
+    lv_obj_align(msg,LV_ALIGN_TOP_MID,0,61);
+    key(box,12,124,184,48,lang_cancel(),SOFT,INK,modal_answer,0);
+    key(box,204,124,184,48,lang_confirm(),WARN,WHITE,modal_answer,1);
+}
+#ifdef SOLIS_SIM
+void solis_test_answer(bool accept){
+    if(!modal)abort();
+    lv_obj_update_layout(modal);
+    lv_point_t p={accept?330:120,213};
+    lv_event_send(lv_indev_search_obj(modal,&p),LV_EVENT_CLICKED,NULL);
+    if(modal)abort();
+}
+#endif
 static lv_obj_t *sheet(int y,int h){
     return sample_box(pane,0,y,334,h,11,sol(PANEL));
 }
@@ -147,7 +182,7 @@ static void style_dd(lv_obj_t * dd, int x, int y, int w)
     lv_obj_set_style_pad_left(dd, 10, 0);
     lv_obj_set_style_pad_ver(dd, 7, 0);
     lv_obj_set_style_text_color(dd, sol(INK), 0);
-    lv_obj_set_style_text_font(dd, menu_font(), 0);
+    lv_obj_set_style_text_font(dd, solis_menu_font(), 0);
     lv_obj_set_style_bg_color(dd, sol(LINE), LV_STATE_DISABLED);
     lv_obj_set_style_text_color(dd, sol(SUB), LV_STATE_DISABLED);
 
@@ -159,7 +194,7 @@ static void style_dd(lv_obj_t * dd, int x, int y, int w)
         lv_obj_set_style_border_width(list, 1, 0);
         lv_obj_set_style_border_color(list, sol(LINE), 0);
         lv_obj_set_style_text_color(list, sol(INK), 0);
-        lv_obj_set_style_text_font(list, menu_font(), 0);
+        lv_obj_set_style_text_font(list, solis_menu_font(), 0);
         lv_obj_set_style_bg_color(list,sol(ACTION),LV_PART_SELECTED);
         lv_obj_set_style_text_color(list,sol(WHITE),LV_PART_SELECTED);
         lv_obj_set_style_max_height(list, 168, 0);
@@ -672,8 +707,8 @@ static void advanced_btn_cb(lv_event_t *e){
     lv_obj_t *box=dialog();
     upgrade_status=caption(box,lang_upgrade_confirm(),0,0,INK);
     lv_obj_align(upgrade_status,LV_ALIGN_TOP_MID,0,22);
-    const char *note=changed()?tr("未保存的修改将丢失","未保存的變更將丟失","Unsaved changes will be lost")
-                              :"Solis 3 / " APP_FW_VERSION;
+    const char *note=changed()?solis_tr("未保存的修改将丢失","未保存的變更將丟失","Unsaved changes will be lost")
+                              :"Solis " SOLIS_VERSION " / " APP_FW_VERSION;
     lv_obj_align(caption(box,note,0,0,SUB),LV_ALIGN_TOP_MID,0,57);
     key(box,12,100,171,46,lang_cancel(),SOFT,INK,upgrade_confirm_cancel_cb,0);
     key(box,189,100,171,46,lang_confirm(),WARN,WHITE,upgrade_confirm_ok_cb,0);
@@ -727,7 +762,7 @@ static void advanced_page(void){
     usb_draft=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
     g_fan_on_temp=LV_MIN(90,LV_MAX(35,g_sys_config.fan_on_temp));
     lv_obj_t *fan=sheet(0,85);
-    caption(fan,tr("风扇启动温度","風扇啟動溫度","Fan start"),12,6,INK);
+    caption(fan,solis_tr("风扇启动温度","風扇啟動溫度","Fan start"),12,6,INK);
     fan_label=caption(fan,"",0,0,ACCENT);
     lv_obj_align(fan_label,LV_ALIGN_TOP_RIGHT,-14,6);
     key(fan,10,37,42,39,"-",SOFT,INK,adv_fan_step_cb,-1);
@@ -736,14 +771,14 @@ static void advanced_page(void){
     adv_fan_set(g_fan_on_temp);
     lv_obj_t *usb=sheet(91,76);
     lv_obj_set_pos(sample_text(usb,"USB IAP",&lv_font_montserrat_16,sol(INK)),12,10);
-    caption(usb,tr("仅限可信电脑","僅限可信電腦","Trusted PC only"),12,36,SUB);
+    caption(usb,solis_tr("仅限可信电脑","僅限可信電腦","Trusted PC only"),12,36,SUB);
     usb_key=key(usb,234,16,88,44,"",SOFT,INK,toggle_usb,0);
     usb_caption=lv_obj_get_child(usb_key,0);
     lv_obj_set_style_text_font(usb_caption,&lv_font_montserrat_16,0);
     show_usb_draft();
     lv_obj_t *upgrade=key(pane,0,173,334,72,lang_firmware_upgrade(),PANEL,INK,advanced_btn_cb,0);
     lv_obj_align(lv_obj_get_child(upgrade,0),LV_ALIGN_TOP_LEFT,12,8);
-    lv_obj_set_pos(sample_text(upgrade,"Solis 3 / " APP_FW_VERSION,&lv_font_montserrat_14,sol(SUB)),12,42);
+    lv_obj_set_pos(sample_text(upgrade,"Solis " SOLIS_VERSION " / " APP_FW_VERSION,&lv_font_montserrat_14,sol(SUB)),12,42);
     lv_obj_align(sample_text(upgrade,LV_SYMBOL_RIGHT,&lv_font_montserrat_14,sol(SUB)),LV_ALIGN_RIGHT_MID,-16,0);
 }
 static void advanced_save_cb(lv_event_t * e)
@@ -1133,10 +1168,10 @@ static void request_page(page_t next){
     if(next==page || prompt)return;
     if(!changed()){navigate(next);return;}
     lv_obj_t *box=dialog();
-    lv_obj_t *title=caption(box,tr("放弃修改？","捨棄變更？","Discard changes?"),0,0,INK);
+    lv_obj_t *title=caption(box,solis_tr("放弃修改？","捨棄變更？","Discard changes?"),0,0,INK);
     lv_obj_align(title,LV_ALIGN_TOP_MID,0,39);
-    key(box,12,100,171,46,tr("继续编辑","繼續編輯","Keep editing"),SOFT,INK,answer_cb,-1);
-    key(box,189,100,171,46,tr("放弃","捨棄","Discard"),WARN,WHITE,answer_cb,next);
+    key(box,12,100,171,46,solis_tr("继续编辑","繼續編輯","Keep editing"),SOFT,INK,answer_cb,-1);
+    key(box,189,100,171,46,solis_tr("放弃","捨棄","Discard"),WARN,WHITE,answer_cb,next);
 }
 static void select_cb(lv_event_t *e){
     request_page((page_t)(intptr_t)lv_event_get_user_data(e));
@@ -1146,12 +1181,12 @@ static void back_cb(lv_event_t *e){
     request_page(PAGE_COUNT);
 }
 static void open_settings(page_t first){
-    const char *items[]={tr("显示","顯示","Display"),tr("主题","主題","Theme"),
-        tr("电源","電源","Power"),"BQ",tr("高级","高級","Advanced"),tr("语言","語言","Language")};
+    const char *items[]={solis_tr("显示","顯示","Display"),solis_tr("主题","主題","Theme"),
+        solis_tr("电源","電源","Power"),"BQ",solis_tr("高级","高級","Advanced"),solis_tr("语言","語言","Language")};
     settings_scr=sample_box(NULL,0,0,480,320,0,sol(PAPER));
     lv_obj_t *side=sample_box(settings_scr,6,6,122,308,12,sol(PANEL));
     solis_back(side,back_cb,0,0,42,44);
-    lv_obj_align(caption(side,tr("设置","設定","Settings"),0,0,INK),LV_ALIGN_TOP_MID,17,10);
+    lv_obj_align(caption(side,solis_tr("设置","設定","Settings"),0,0,INK),LV_ALIGN_TOP_MID,17,10);
     sample_box(side,10,46,102,1,0,sol(LINE));
     rail=scroll_area(side,5,51,115,252,PANEL);
     for(int i=0;i<PAGE_COUNT;i++)

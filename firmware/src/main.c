@@ -342,6 +342,15 @@ static void screen_c_battery_refresh(void)
     lv_label_set_text(g_scui.cap_val[5], cbuf);
 }
 
+static void temperature_label(lv_obj_t *label,float degrees)
+{
+    if(degrees>0 && degrees<200){
+        char buf[16];
+        snprintf(buf,sizeof(buf),"%.1f",degrees);
+        lv_label_set_text(label,buf);
+    }else lv_label_set_text(label,"NA");
+}
+
 void task_lvgl_gui_func(void *pvParameters)
 {
     (void)pvParameters;
@@ -515,6 +524,7 @@ void task_lvgl_gui_func(void *pvParameters)
                 bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
                           !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
                 solis_usb_poll(usb_ok && lv_tick_get()>2000, idle);
+                solis_port_sample(cw,plug);
                 solis_totals(input,output);
                 for(ri = 0; ri < 4; ri++) {
                     char cbuf[16];
@@ -566,46 +576,36 @@ void task_lvgl_gui_func(void *pvParameters)
             }
             /* MCU 内核温度 */
             if(guider_ui.screen_A_label_MCU_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.core_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_MCU_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_MCU_T,g_adc_sample_data.core_temp / 10.0f);
             }
             /* SW6306 芯片温度 */
             if(guider_ui.screen_A_label_SW6306_1_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev1.data.adc_data[4]);
-                lv_label_set_text(guider_ui.screen_A_label_SW6306_1_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_SW6306_1_T,SW6306_Dev1.data.adc_data[4]);
             }
             if(guider_ui.screen_A_label_SW6306_2_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev2.data.adc_data[4]);
-                lv_label_set_text(guider_ui.screen_A_label_SW6306_2_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_SW6306_2_T,SW6306_Dev2.data.adc_data[4]);
             }
             if(guider_ui.screen_A_label_SW6306_3_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", SW6306_Dev3.data.adc_data[4]);
-                lv_label_set_text(guider_ui.screen_A_label_SW6306_3_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_SW6306_3_T,SW6306_Dev3.data.adc_data[4]);
             }
             /* 外部 NTC 温度 */
             if(guider_ui.screen_A_label_Q1A_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc6_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q1A_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q1A_T,g_adc_sample_data.ntc6_temp / 10.0f);
             }
             if(guider_ui.screen_A_label_Q1B_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc5_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q1B_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q1B_T,g_adc_sample_data.ntc5_temp / 10.0f);
             }
             if(guider_ui.screen_A_label_Q2A_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc4_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q2A_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q2A_T,g_adc_sample_data.ntc4_temp / 10.0f);
             }
             if(guider_ui.screen_A_label_Q2B_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc3_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q2B_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q2B_T,g_adc_sample_data.ntc3_temp / 10.0f);
             }
             if(guider_ui.screen_A_label_Q3A_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc2_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q3A_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q3A_T,g_adc_sample_data.ntc2_temp / 10.0f);
             }
             if(guider_ui.screen_A_label_Q3B_T != NULL) {
-                snprintf(tbuf, sizeof(tbuf), "%.1fC", g_adc_sample_data.ntc1_temp / 10.0f);
-                lv_label_set_text(guider_ui.screen_A_label_Q3B_T, tbuf);
+                temperature_label(guider_ui.screen_A_label_Q3B_T,g_adc_sample_data.ntc1_temp / 10.0f);
             }
         }
 

@@ -35,10 +35,28 @@ int main(int argc,char **argv){
  solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
  run_pages();
 }
+static void check_glyphs(lv_obj_t *o,const char *page){
+ if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return;
+ if(lv_obj_check_type(o,&lv_label_class)){
+  const char *s=lv_label_get_text(o);
+  const lv_font_t *f=lv_obj_get_style_text_font(o,0);
+  uint32_t i=0;
+  while(s[i]){
+   uint32_t c=_lv_txt_encoded_next(s,&i);
+   lv_font_glyph_dsc_t d;
+   if(c>32 && !lv_font_get_glyph_dsc(f,&d,c,0)){
+    fprintf(stderr,"Missing glyph U+%04X on %s (%s)\n",(unsigned)c,page,s);
+    abort();
+   }
+  }
+ }
+ for(uint32_t i=0;i<lv_obj_get_child_cnt(o);i++)check_glyphs(lv_obj_get_child(o,i),page);
+}
 void snap(const char*name){
  char path[160];
  sprintf(path,"preview/%s-%s.ppm",modes[solis_theme()],name);
  lv_tick_inc(40);lv_timer_handler();lv_refr_now(NULL);
+ check_glyphs(lv_scr_act(),name);
  lv_mem_monitor_t mem;lv_mem_monitor(&mem);
  printf("%s free=%u\n",path,(unsigned)mem.free_size);fflush(stdout);
  FILE*f=fopen(path,"wb");fprintf(f,"P6\n480 320\n255\n");

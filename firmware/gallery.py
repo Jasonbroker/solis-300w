@@ -14,13 +14,21 @@ offline 首页·离线
 equal 首页·同压
 partial 首页·部分读数
 balance 首页·均衡
-battery 电芯与实时波形
+battery 电池与电芯
 port1 CH1·协议
 port2 CH2·协议
 dc CH3·输入
 output CH3·输出
-temperature CH4·温度
-chart 电压记录
+temperature XT30·温度
+chart 记录·曲线
+samples 记录·明细
+chart-empty 记录·空组
+record 记录·等待采样
+chart-first 记录·首点
+replace 记录·覆盖确认
+dc-confirm 直流·开启确认
+bq-reset BQ·复位确认
+bq-write BQ·写入确认
 settings 设置
 themes 主题
 themes-more 主题·下滚
@@ -71,7 +79,7 @@ figure{margin:10px 0;position:relative}img{width:100%;display:block;aspect-ratio
 <figure><img id="screenImg" width="480" style="height:auto" alt="Solis 3"></figure>
 <footer id="loads"><button data-id="idle">全空闲</button><button data-id="mixed">两路工作</button><button data-id="home">三路工作</button><button data-id="active">四路工作</button></footer>
 <footer class="links"><button data-id="home">首页</button><button data-id="battery">电芯</button><button data-id="dc">直流</button><button data-id="chart">曲线</button><button data-id="settings">设置</button><button data-id="bq">BQ</button></footer>
-<small>480 × 320 · RGB565 模拟输出。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。电源、主题与 BQ 列表可滚动。预览不会写入设备。</small></main>
+<small>480 × 320 · RGB565 模拟输出。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。点功率卡查看记录。页面使用模拟快照，滚动可切换部分列表。预览不会写入设备。</small></main>
 <script>
 const data=IMAGES, names=NAMES, $=s=>document.querySelector(s), picker=$('#menu'), view=$('figure');
 const themes=PALETTES,modes=Object.keys(themes);
@@ -127,11 +135,23 @@ function show(id,m=mode){
   hit(0,0,56,44,'themes');if(m==='clay'){hit(376,3,96,41,'whites');return;}hit(10,265,226,46,'neutral');hit(244,265,226,46,'themes');return;
  }
  if(id==='whites'){hit(0,0,56,44,'balance_color');return;}
- if(id==='chart'){hit(398,150,81,36,'home');return}
+ if(['chart','samples','record','chart-first','chart-empty'].includes(id)){
+  const active=id==='record'||id==='chart-first';
+  hit(0,0,52,48,'home');
+  hit(289,4,89,42,active?'chart-first':'chart');hit(383,4,89,42,'samples');
+  hit(8,264,42,48,'chart');hit(90,264,42,48,'chart-empty');hit(137,264,42,48,'samples');
+  hit(355,264,117,48,active?'chart':'record');
+  if(id==='record')hit(8,110,464,147,'chart-first');
+  return;
+ }
+ const dialogs={'dc-confirm':['dc','output'],'replace':['chart','record'],'bq-reset':['bq','bq'],'bq-write':['bq0','bq0']};
+ if(dialogs[id]){
+  hit(52,191,184,48,dialogs[id][0]);hit(244,191,184,48,dialogs[id][1]);return;
+ }
  if(id==='unlock'){hit(0,0,56,44,'bq');return}
  if(id==='upgrade'){hit(66,180,171,46,'advanced');return}
  hit(0,0,65,46,id.startsWith('bq')?'bq':'home');
- if(id==='dc'||id==='output')hit(244,52,226,50,id==='dc'?'output':'dc');
+ if(id==='dc'||id==='output')hit(244,52,226,50,id==='dc'?'dc-confirm':'dc');
 }
 function scrollPane(up){
  const pair=[['power','voltage'],['themes','themes-more'],['bq','bq-more']].find(p=>p.includes(page));

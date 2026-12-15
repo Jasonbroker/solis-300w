@@ -1,4 +1,5 @@
 #pragma once
+#define SOLIS_VERSION "v0.2.0"
 #include "lvgl.h"
 
 // Only development builds expose the panel calibration tools.
@@ -56,4 +57,13 @@ lv_color_t solis_native(unsigned index,int role);
 unsigned solis_white_index(void);
 lv_color_t solis_white_sample(unsigned index);
 void solis_set_white(unsigned index);
+#endif
+
+const char *solis_tr(const char *zh,const char *tw,const char *en);
+const lv_font_t *solis_menu_font(void);
+void solis_recording(bool on);
+void solis_port_sample(const float watts[4],const uint8_t connected[4]);
+void solis_confirm(const char *title,const char *message,void (*accept)(void));
+#ifdef SOLIS_SIM
+void solis_test_answer(bool accept);
 #endif
