@@ -4,10 +4,11 @@
 
 USB3 连接数据线，保持在亮屏首页，断开其他端口负载，关闭 DC 和 MPPT。应用模式仅提供厂商控制接口，保留原厂应用的 VID/PID 2E3C:5760 与芯片序列号，产品名为 Solis 3 USB。仅针对本地设备验证，公开分发前需确认标识使用权。应用不对电脑开放存储，不调用原 MSC 模式的 SW6306 端口切换逻辑。
 
-在上层工作区用已安装 Homebrew libusb 的 Mac 编译并查询设备。
+在仓库根目录用已安装 Homebrew libusb 的 Mac 编译并查询设备。
 
 ```sh
-clang -Wall -O2 solis-300w/firmware/usb_iap.c -I/opt/homebrew/include/libusb-1.0 -L/opt/homebrew/lib -lusb-1.0 -o build/usb_iap
+mkdir -p build
+clang -Wall -O2 firmware/usb_iap.c -I/opt/homebrew/include/libusb-1.0 -L/opt/homebrew/lib -lusb-1.0 -o build/usb_iap
 build/usb_iap --status
 ```
 

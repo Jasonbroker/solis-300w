@@ -1,10 +1,12 @@
 from pathlib import Path
 import subprocess as sp,os
-os.chdir(Path(__file__).resolve().parents[2])
+v=Path(__file__).resolve().parent
+os.chdir(v)
 import concurrent.futures as cf
-root=Path.home()/'Downloads/LBDZ_300W_APP_OpenPt/LBDZ_APP_300W'
+root=Path(os.environ.get("SOLIS_SDK",Path.home()/"Downloads/LBDZ_300W_APP_OpenPt")).expanduser().resolve()/"LBDZ_APP_300W"
+if not root.is_dir(): raise SystemExit("Set SOLIS_SDK to LBDZ_300W_APP_OpenPt")
 lv=root/'LVGL/GUI/lvgl'
-out=Path('build/host');out.mkdir(exist_ok=True)
+out=v/'build/host';out.mkdir(parents=True,exist_ok=True)
 fonts=root/'LVGL/src/generated/guider_fonts'
 files=[*lv.glob('src/**/*.c'),*fonts.glob('lv_font_OPPO_*.c'),fonts/'lv_font_CJK_10.c']
 files=[f for f in files if f.name!='lv_fs_fatfs.c'];flags=['clang','-DSIM','-O1','-w','-DLV_CONF_INCLUDE_SIMPLE','-I'+str(lv),'-I'+str(lv.parent),'-I'+str(lv/'src'),'-I'+str(root/'LVGL/src/custom'),'-I'+str(root/'src')]
@@ -14,15 +16,19 @@ def compile(f):
   sp.run([*flags,'-c',str(f),'-o',str(obj)],check=True)
  return str(obj)
 with cf.ThreadPoolExecutor(8) as pool: objs=list(pool.map(compile,files))
-v=Path('solis-300w/firmware')
 sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')],check=True)
 sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']
 for d in ['api','inc','LVGL/src/generated','Component/BQ40Z80','Component/BatterySOC','../middlewares/3rd_party/fatfs/source']:flags.append('-I'+str(root/d))
 files=[f for f in (v/'src').glob('*.c') if f.name!='main.c']+[root/'src/custom_icons.c',root/'src/language.c',root/'Component/BQ40Z80/bq_cat_icons.c',fonts/'lv_font_SourceHanSerifSC_Regular_20.c',*list((v/'sim').glob('*.c'))]
-sp.run([*flags,*files,*objs,'-Wl,-dead_strip','-o',str(out/'test2')],check=True)
-for stored,theme in [(0,0),(0xd2,0),(0xd3,4),(0xd4,5),(0xd5,4),(0xd6,1),(0xe0,1),(0xe2,1),(0xe3,1),(0xe4,0),(0xb1,1),(0xc5,1),(0xb6,0),(0xd7,2),(0xd8,3),(0xd9,6),(0xda,7),(0xdb,0),(255,0)]:
- sp.run([str(out/'test2'),hex(stored),str(theme)],check=True,timeout=5)
-for code,blue,green in [(0x00,4,3),(0xff,4,3),(0x80,0,0),(0x95,2,5),(0xd5,2,5),(0xa3,4,3),(0xb6,6,6),(0xb7,4,3)]:
- sp.run([str(out/'test2'),'0xd6','1',hex(code),str(blue),str(green)],check=True,timeout=5)
-sp.run([str(out/'test2')],check=True,timeout=50)
+for dev in (0,1):
+ work=v if dev else out/'release'
+ (work/'preview').mkdir(parents=True,exist_ok=True)
+ binary=out/('sim-dev' if dev else 'sim-release')
+ print('SOLIS_DEV_MODE =',dev,flush=True)
+ sp.run([*flags,f'-DSOLIS_DEV_MODE={dev}',*files,*objs,'-Wl,-dead_strip','-o',str(binary)],check=True)
+ for stored,theme in [(0,0),(0xd2,0),(0xd3,4),(0xd4,5),(0xd5,4),(0xd6,1),(0xe0,1),(0xe2,1),(0xe3,1),(0xe4,0),(0xb1,1),(0xc5,1),(0xb6,0),(0xd7,2),(0xd8,3),(0xd9,6),(0xda,7),(0xdb,0),(255,0)]:
+  sp.run([str(binary),hex(stored),str(theme)],cwd=work,check=True,timeout=5)
+ for code,blue,green in [(0x00,4,3),(0xff,4,3),(0x80,0,0),(0x95,2,5),(0xd5,2,5),(0xa3,4,3),(0xb6,6,6),(0xb7,4,3)]:
+  sp.run([str(binary),'0xd6','1',hex(code),str(blue),str(green)],cwd=work,check=True,timeout=5)
+ sp.run([str(binary)],cwd=work,check=True,timeout=50)

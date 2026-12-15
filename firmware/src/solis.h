@@ -1,5 +1,13 @@
 #pragma once
 #include "lvgl.h"
+
+// Only development builds expose the panel calibration tools.
+#ifndef SOLIS_DEV_MODE
+#define SOLIS_DEV_MODE 0
+#endif
+#if SOLIS_DEV_MODE != 0 && SOLIS_DEV_MODE != 1
+#error "SOLIS_DEV_MODE must be 0 or 1"
+#endif
 enum { PAPER, PANEL, INK, SUB, LINE, GREEN, AMBER, SOFT, ACTION, WARN, WHITE, DANGER, INSET, ACCENT, WATER, GOLD, RED, COUNT };
 lv_color_t sol(int role);
 void solis_soc(unsigned n);
@@ -17,9 +25,13 @@ typedef enum { SOLIS_DAY, SOLIS_CLAY, SOLIS_APRICOT, SOLIS_WHEAT,
 typedef struct {uint8_t blue,green;} solis_balance_t;
 extern const solis_balance_t solis_default_balance;
 solis_balance_t solis_get_balance(void);
+#if SOLIS_DEV_MODE
 void solis_set_balance(solis_balance_t b);
+#endif
 lv_color_t solis_gray(unsigned value,solis_balance_t draft);
+#if SOLIS_DEV_MODE
 lv_color_t solis_sample(int role,solis_balance_t draft);
+#endif
 solis_theme_t solis_theme(void);
 lv_color_t solis_input_color(solis_theme_t theme,unsigned variant);
 lv_color_t solis_swatch(solis_theme_t theme,int role);
@@ -37,9 +49,11 @@ static inline bool solis_white_editable(unsigned s){
     return s==SOLIS_VIVID || s==SOLIS_WARM;
 }
 unsigned solis_surface(void);
-void solis_set_surface(unsigned index);
 lv_color_t solis_native(unsigned index,int role);
 enum { SOLIS_WHITES=6 };
+#if SOLIS_DEV_MODE
+void solis_set_surface(unsigned index);
 unsigned solis_white_index(void);
 lv_color_t solis_white_sample(unsigned index);
 void solis_set_white(unsigned index);
+#endif

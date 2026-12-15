@@ -79,6 +79,7 @@ void run_pages(void){
   check_port_states();
  }
  sample("home",(int16_t[]){3940,3942,3941,3938,3940,3939},true,false);
+#if SOLIS_DEV_MODE
  if(i==SOLIS_CLAY){
   solis_set_surface(0);snap("original");
   solis_set_surface(2);snap("warm");
@@ -90,6 +91,7 @@ void run_pages(void){
   if(sol(PANEL).full!=solis_white_sample(3).full || g_sys_config.reserved_future[16]!=0xb3)abort();
   solis_set_white(0);
  }
+#endif
  verify_cells(2,8,"BQ  Spread  4 mV");
  if(i<SOLIS_THEMES)check_water();
  tap_cell_strip();check_ports();check_chart();check_settings();

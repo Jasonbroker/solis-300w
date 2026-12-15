@@ -1,7 +1,9 @@
 #include "solis.h"
 #include "usb_upgrade.h"
 #include "picker_font.h"
+#if SOLIS_DEV_MODE
 #include "photo_chart.h"
+#endif
 /* 设置菜单 + 时间/亮度/壁纸/电源类型/高级设置等页面, 壁纸(背景图)也归这里管
  * GUI Guider生成的界面代码在setup_scr_screen.c, 别混到这来 */
 
@@ -562,6 +564,7 @@ static void choose_theme(lv_event_t *e)
     bg_selector_open_menu();
 }
 
+#if SOLIS_DEV_MODE
 // A live, isolated sample lets the user tune their panel without changing
 // the active theme, triggering a write, or recoloring the reference controls.
 static lv_obj_t *tuning,*ramp[10],*example,*digits[5],*steps[2][7];
@@ -768,6 +771,7 @@ static void tone_open(lv_event_t *e){
     lv_scr_load(tuning);
 }
 
+#endif
 static void theme_cb(lv_event_t *e)
 {
     (void)e;
@@ -779,8 +783,10 @@ static void theme_cb(lv_event_t *e)
     static const lv_point_t trace[]={{0,13},{14,13},{19,7},{34,7},{38,10},{50,10},{56,2},{77,2}};
     theme_screen=sample_box(NULL,0,0,480,320,0,sol(PAPER));
     solis_back(theme_screen,theme_back,0,0,56,44);
+#if SOLIS_DEV_MODE
     tone_key(theme_screen,60,3,84,41,en?"Chart":"色卡",font,photo_open,0);
     tone_key(theme_screen,376,3,96,41,en?"Balance":"校色",font,tone_open,0);
+#endif
     lv_obj_t *title=sample_text(theme_screen,en?"Theme":tw?"選擇配色":"选择配色",font,sol(INK));
     lv_obj_align(title,LV_ALIGN_TOP_MID,0,9);
     for(int i=0;i<SOLIS_THEMES;i++){
@@ -825,6 +831,7 @@ void next_theme(void){
     tap_at(420,20);
     if(!theme_screen || lv_scr_act()!=theme_screen)abort();
     snap("themes");
+#if SOLIS_DEV_MODE
     tap_at(102,23);
     if(!tuning || lv_scr_act()!=tuning)abort();
     snap("photo");
@@ -872,6 +879,10 @@ void next_theme(void){
         tap_at(352,290);
         if(sim_config_saves!=saves+2 || g_sys_config.reserved_bri[0]!=0xa3)abort();
     }
+#else
+    // Back, title and eight theme tiles only. No invisible touch targets.
+    if(lv_obj_get_child_cnt(theme_screen)!=2+SOLIS_THEMES)abort();
+#endif
     saves=sim_config_saves;
     tap_at(25,22);
     if(lv_scr_act()!=settings_scr || solis_theme()!=before)abort();

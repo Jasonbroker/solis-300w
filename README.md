@@ -1,13 +1,44 @@
 # Solis 300W
 
-LBDZ 300W 充电模块的非官方应用，面向 480 × 320 RGB565 屏幕，基于 LVGL。
+LBDZ 300W 充电模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-![日光柔白首页，模拟数据](docs/home.png)
+![日光柔白首页，LVGL 模拟数据](docs/home.png)
 
-首页显示电池状态、输入输出功率、温度、风扇和四路端口。日光主题的柔白预设已完成首页实机验收。图中数据由模拟器生成。
+- 电量球、整包电压、健康度和充放电估计。BQ 在线时显示电芯电压与压差。
+- 三路 USB 和 XT30 依照面板位置排列。点击端口、功率或温度区域查看详情。
+- 四套日间主题，四套夜间主题。日光的柔白预设经过实机调色。
+- [v0.1.0](https://github.com/Jasonbroker/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。
 
-应用源码采用 [MIT 许可](LICENSE)。仓库不含原厂 SDK、闭源电源库、字体、原厂固件及本机刷机环境。请自行准备匹配版本的原厂工程及依赖。
+## 构建
 
-- [产品规格](docs/product.md)
-- [色彩与显示](docs/color.md)
-- [USB 升级](docs/usb.md)
+已在 macOS、Python 3.12、Clang、Arm GNU Toolchain 14.2.Rel1 上测试。需要匹配的原厂 OpenPt 工程和思源宋体简体中文版可变字体。SDK 目录下应有 LBDZ_APP_300W、libraries 和 middlewares。示例路径可改成自己的绝对路径。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install Pillow pyelftools
+export SOLIS_SDK="$HOME/Downloads/LBDZ_300W_APP_OpenPt"
+export SOLIS_FONT="$HOME/Library/Fonts/SourceHanSerifSC-VF.ttf"
+cd firmware
+python3 sim.py
+python3 convert.py
+python3 gallery.py
+python3 swatches.py
+```
+
+模拟器会测试两个模式。打开本地的 `preview.html` 和 `preview/swatches.html` 查看开发版交互示意与主题。正式版测试帧在 `build/host/release/preview/`。
+
+将 arm-none-eabi-gcc 所在目录加到 PATH。在 firmware 目录下按需执行以下命令。
+
+| 命令 | 宏 | 本地输出 | 配色页 |
+| --- | --- | --- | --- |
+| `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 八套主题 |
+| `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
+
+默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+
+## 文档与许可
+
+[产品与交互](docs/product.md) · [色彩与校色](docs/color.md) · [USB 升级](docs/usb.md)
+
+仓库内应用源码采用 [MIT](LICENSE) 许可。FreeRTOS 移植文件保留各自的 MIT 版权声明。原厂 SDK、闭源电源库、原厂固件、字库及工具链由使用者另行提供，不包含在本仓库的授权范围内。

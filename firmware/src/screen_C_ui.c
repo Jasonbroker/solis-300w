@@ -62,10 +62,12 @@ static const uint16_t daylight[COUNT]={
 };
 static unsigned surface,white_index;
 static const uint16_t whites[SOLIS_WHITES]={0xff7b,0xff1a,0xfeb9,0xff18,0xfeb6,0xfe55};
+#if SOLIS_DEV_MODE
 unsigned solis_white_index(void){return white_index;}
 lv_color_t solis_white_sample(unsigned i){
  return (lv_color_t){.full=whites[i<SOLIS_WHITES?i:0]};
 }
+#endif
 unsigned solis_surface(void){return surface;}
 lv_color_t solis_native(unsigned variant,int role){
  uint16_t c=daylight[role];
@@ -103,7 +105,10 @@ solis_theme_t solis_theme(void){return selected;}
 #endif
 const solis_balance_t solis_default_balance={4,3};
 static solis_balance_t balance;
-static lv_color_t palette[COUNT];
+static lv_color_t theme_cache[SOLIS_THEMES][COUNT];
+static bool cached[SOLIS_THEMES];
+static lv_color_t *palette;
+static void invalidate_colors(void){memset(cached,0,sizeof cached);}
 
 #ifdef SOLIS_SIM
 static uint8_t pack_balance(solis_balance_t b){
@@ -143,16 +148,24 @@ static lv_color_t fitted(solis_theme_t theme,int role,solis_balance_t b){
  return c;
 }
 
-static void refresh_palette(void){
- for(int i=0;i<COUNT;i++)palette[i]=fitted(selected,i,balance);
+// Populate a theme only when it is first displayed or previewed.
+static lv_color_t *theme_colors(solis_theme_t theme){
+ if(!cached[theme]){
+  for(int i=0;i<COUNT;i++)theme_cache[theme][i]=fitted(theme,i,balance);
+  cached[theme]=true;
+ }
+ return theme_cache[theme];
 }
+static void refresh_palette(void){palette=theme_colors(selected);}
 lv_color_t solis_gray(unsigned value,solis_balance_t draft){
  return to565(value*0x010101u,draft);
 }
+#if SOLIS_DEV_MODE
 lv_color_t solis_sample(int role,solis_balance_t draft){
  return fitted(selected,role,draft);
 }
-lv_color_t solis_swatch(solis_theme_t theme,int i){return fitted(theme,i,balance);}
+#endif
+lv_color_t solis_swatch(solis_theme_t theme,int i){return theme_colors(theme)[i];}
 
 static bool is_dark(void){return selected>=SOLIS_GRAPHITE;}
 lv_color_t solis_input_color(solis_theme_t theme,unsigned variant){
@@ -335,6 +348,16 @@ static lv_color_t water_color(unsigned percent)
     return red;
 }
 
+// A wave tick changes geometry only. Recompute tint when SOC or theme changes.
+static lv_color_t water,air,crest,water_bottom;
+static void update_water_colors(void){
+    water=charge>100?sol(SUB):water_color(charge);
+    air=lv_color_mix(water,sol(PANEL),is_dark()?66:43);
+    crest=lv_color_mix(water,air,124);
+    water_bottom=selected==SOLIS_CLAY ? lv_color_mix((lv_color_t){.full=0x1123},water,31)
+                                     : is_dark()?sol(PAPER):solis_gray(24,balance);
+}
+
 static int water_level(void){return charge>100?0:(ORB_SIZE*charge+50)/100;}
 
 static void wave_tick(lv_timer_t *timer)
@@ -363,7 +386,7 @@ static void water_body(lv_draw_ctx_t *ctx,lv_area_t area,lv_color_t water){
     int height=LV_MAX(1,area.y2-area.y1);
     int end=clip.y2;
     const int shade=is_dark()?56:30;
-    lv_color_t bottom=is_dark()?sol(PAPER):solis_gray(24,balance);
+    lv_color_t bottom=water_bottom;
     lv_area_t line=area;
     ctx->clip_area=&clip;
     for(int y=clip.y1;y<=end;y++){
@@ -394,9 +417,6 @@ static void water_draw(lv_event_t *event)
 
     lv_draw_rect_dsc_t fill;
     lv_draw_rect_dsc_init(&fill);
-    lv_color_t water=charge>100?sol(SUB):water_color(charge);
-    lv_color_t air=lv_color_mix(water,sol(PANEL),is_dark()?66:43);
-    lv_color_t crest=lv_color_mix(water,air,124);
     fill.bg_color=air;
     lv_draw_rect(ctx,&fill,&bounds);
 
@@ -432,7 +452,7 @@ static void water_draw(lv_event_t *event)
             fill.bg_color=water;
             fill.bg_grad.dir=LV_GRAD_DIR_VER;
             fill.bg_grad.stops[0].color=water;
-            fill.bg_grad.stops[1].color=lv_color_mix((lv_color_t){.full=0x1123},water,31);
+            fill.bg_grad.stops[1].color=water_bottom;
             lv_draw_rect(ctx,&fill,&body);
         }else water_body(ctx,body,water);
     }
@@ -455,6 +475,7 @@ void solis_soc(unsigned n)
     n=LV_MIN(n,101u);
     if(charge==n)return;
     charge=n;
+    update_water_colors();
     if(charge>100)lv_label_set_text(g_scui.cap_val[0],"--%");
     else lv_label_set_text_fmt(g_scui.cap_val[0],"%u%%",charge);
     lv_obj_invalidate(orb);
@@ -552,6 +573,7 @@ void solis_totals(float input,float output){
 }
 static void apply(void){
  refresh_palette();
+ update_water_colors();
  lv_disp_t *disp=lv_disp_get_default();
  lv_disp_set_theme(disp,lv_theme_default_init(disp,sol(ACTION),sol(WARN),is_dark(),LV_FONT_DEFAULT));
  for(int j=0;j<COUNT;j++){
@@ -566,10 +588,12 @@ static void apply(void){
  lv_obj_report_style_change(NULL);
  lv_obj_invalidate(home);
 }
+#if SOLIS_DEV_MODE
 void solis_set_balance(solis_balance_t b){
  if(b.blue>6 || b.green>6)return;
  if(b.blue==balance.blue && b.green==balance.green)return;
  balance=b;
+ invalidate_colors();
  apply();
 #ifndef SOLIS_NO_CONFIG
  // Use the SDK's display padding byte, leaving DC and theme storage intact.
@@ -577,14 +601,17 @@ void solis_set_balance(solis_balance_t b){
  sys_config_save();
 #endif
 }
+#endif
 static uint8_t theme_code(void){
  if(selected==SOLIS_CLAY && solis_white_editable(surface) && white_index)
   return (surface==SOLIS_VIVID ? 0xb0 : 0xc0)+white_index;
  return selected==SOLIS_CLAY && surface!=SOLIS_VIVID ? 0xe0+surface : theme_codes[selected];
 }
+#if SOLIS_DEV_MODE
 void solis_set_white(unsigned index){
  if(selected!=SOLIS_CLAY || !solis_white_editable(surface) || index>=SOLIS_WHITES || white_index==index)return;
  white_index=index;
+ cached[SOLIS_CLAY]=false;
  apply();
  g_sys_config.reserved_future[16]=theme_code();
  sys_config_save();
@@ -592,10 +619,12 @@ void solis_set_white(unsigned index){
 void solis_set_surface(unsigned index){
  if(selected!=SOLIS_CLAY || index>=SOLIS_SURFACES || surface==index)return;
  surface=index;
+ cached[SOLIS_CLAY]=false;
  apply();
  g_sys_config.reserved_future[16]=theme_code();
  sys_config_save();
 }
+#endif
 void solis_set_theme(solis_theme_t theme){
  if((unsigned)theme>=SOLIS_THEMES || theme==selected)return;
  selected=theme;
@@ -621,7 +650,7 @@ void check_theme_config(void){
  }
  assert(unpack_balance(0).blue==4 && unpack_balance(255).green==3);
  assert(solis_gray(255,(solis_balance_t){0,0}).full==0xffff);
- for(int i=0;i<COUNT;i++)assert(sol(i).full==solis_swatch(selected,i).full);
+ for(int i=0;i<COUNT;i++)assert(sol(i).full==fitted(selected,i,balance).full);
  assert(decode_theme(0)==SOLIS_DAY && decode_theme(255)==SOLIS_DAY);
  assert(decode_theme(0xd2)==SOLIS_DAY && decode_theme(0xd3)==SOLIS_GRAPHITE);
  assert(decode_theme(0xd4)==SOLIS_WALNUT && decode_theme(0xd5)==SOLIS_GRAPHITE);
@@ -637,11 +666,15 @@ void screen_C_ui_build(lv_ui*ui){
  uint8_t code=g_sys_config.reserved_future[16];
  selected=decode_theme(code);
  white_index=custom_white(code)?code&15:0;
- surface=custom_white(code)?(code>>4)-10:fixed_surface_code(code) ? code-0xe0 : SOLIS_VIVID;
+ // Respect stored Daylight variants. New selections use the approved Ivory.
+ if(custom_white(code))surface=(code>>4)-10;
+ else if(fixed_surface_code(code))surface=code-0xe0;
+ else surface=(SOLIS_DEV_MODE || code==theme_codes[SOLIS_CLAY])?SOLIS_VIVID:SOLIS_IVORY;
  balance=unpack_balance(g_sys_config.reserved_bri[0]);
 #else
  balance=solis_default_balance;
 #endif
+ invalidate_colors();
  refresh_palette();
  lv_obj_t*root=home=ui->screen_C;
  lv_obj_remove_style_all(root);

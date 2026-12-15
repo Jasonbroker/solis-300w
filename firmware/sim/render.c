@@ -37,7 +37,7 @@ int main(int argc,char **argv){
 }
 void snap(const char*name){
  char path[160];
- sprintf(path,"solis-300w/firmware/preview/%s-%s.ppm",modes[solis_theme()],name);
+ sprintf(path,"preview/%s-%s.ppm",modes[solis_theme()],name);
  lv_tick_inc(40);lv_timer_handler();lv_refr_now(NULL);
  lv_mem_monitor_t mem;lv_mem_monitor(&mem);
  printf("%s free=%u\n",path,(unsigned)mem.free_size);fflush(stdout);
@@ -49,7 +49,7 @@ void snap(const char*name){
 // The preview encoder only stores pixels that change between frames.
 static void capture_water(const char *name){
  char path[160];
- sprintf(path,"solis-300w/firmware/preview/%s-%s.rgb",modes[solis_theme()],name);
+ sprintf(path,"preview/%s-%s.rgb",modes[solis_theme()],name);
  FILE *f=fopen(path,"wb");
  if(!f)abort();
  for(int frame=0;frame<60;frame++){
@@ -149,7 +149,11 @@ void color_reference(void){
  solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},true);
  solis_home_cells(0);
  if(solis_theme()==SOLIS_CLAY){
+#if SOLIS_DEV_MODE
   solis_set_surface(SOLIS_IVORY);
+#else
+  if(solis_surface()!=SOLIS_IVORY)abort();
+#endif
   snap("ivory-idle");
   // Confirm actual rendered large digits, without altering caption or gear colors.
   unsigned orange=0;
@@ -157,19 +161,23 @@ void color_reference(void){
    if(pix[y*480+x].full==0xcb22)orange++;
   if(!orange || sol(AMBER).full!=0xb243 || sol(ACCENT).full!=0xba43)abort();
   check_opaque_surfaces();
+#if SOLIS_DEV_MODE
   solis_set_surface(SOLIS_VIVID);
+#endif
  }
+#if SOLIS_DEV_MODE
  for(int pass=0;pass<2;pass++){
   solis_set_balance(pass?solis_default_balance:(solis_balance_t){0,0});
   snap(pass?"corrected":"neutral");
   check_opaque_surfaces();
   char path[160];
-  sprintf(path,"solis-300w/firmware/preview/%s-%s.rgb565",modes[solis_theme()],pass?"corrected":"neutral");
+  sprintf(path,"preview/%s-%s.rgb565",modes[solis_theme()],pass?"corrected":"neutral");
   FILE *fp=fopen(path,"w");
   if(!fp)abort();
   for(int k=0;k<COUNT;k++)fprintf(fp,"%06x\n",lv_color_to32(sol(k))&0xffffffu);
   fclose(fp);
  }
+#endif
  solis_soc(78);
  lv_label_set_text(g_scui.cap_val[1],"9360mAh");
  lv_label_set_text(g_scui.cap_val[2],"126");
