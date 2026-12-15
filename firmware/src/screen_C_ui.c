@@ -514,7 +514,7 @@ static void sensor_text(lv_obj_t *label,const char *source,int degrees){
  else lv_label_set_text_fmt(label,"%s NA",source);
 }
 
-void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],bool fan){
+void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan){
  char buf[40];
  bool active=valid && (watts>0.1f || watts< -0.1f);
  net_role=!active?SUB:watts>0?AMBER:GREEN;
@@ -548,6 +548,8 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
   sensor_text(port_temp[i],"IC",ic[i]);
   sensor_text(port_mos[i],"MOS",pair/10);
  }
+ // XT30 has no dedicated NTC. Identify this board reading explicitly.
+ sensor_text(port_temp[3],"MCU",core_tenths/10);
  fan_running=fan;
  lv_label_set_text(fan_label,fan?"ON":"OFF");
  paint_status();
@@ -786,7 +788,10 @@ void screen_C_ui_build(lv_ui*ui){
    port_mos[i]=txt(row,53,79,w-53,12,SUB,"MOS NA",1);
    lv_obj_set_style_text_font(port_temp[i],&lv_font_montserrat_12,0);
    lv_obj_set_style_text_font(port_mos[i],&lv_font_montserrat_12,0);
-  }else port_temp[i]=txt(row,0,79,w,12,SUB,"TEMP NA",1);
+  }else{
+   port_temp[i]=txt(row,0,79,w,12,SUB,"MCU NA",1);
+   lv_obj_set_style_text_font(port_temp[i],&lv_font_montserrat_12,0);
+  }
   idle_name[i]=txt(row,0,32,w,16,SUB,port_names[i],1);
   lv_obj_set_style_text_font(idle_name[i],&lv_font_montserrat_24,0);
   g_scui.ch_dir[i]=txt(row,0,6,w,12,SUB,"IDLE",1);
@@ -812,33 +817,9 @@ void screen_C_ui_build(lv_ui*ui){
  assert(lv_indev_search_obj(home,&(lv_point_t){448,181})==gear);
 #endif
 }
-lv_obj_t *solis_row(lv_obj_t *parent,int x,int y,int w,int h,const char *name,const lv_img_dsc_t *icon,lv_event_cb_t cb,int id){
- lv_obj_t *o=box(parent,x,y,w,h,13,PANEL);
- lv_obj_add_flag(o,LV_OBJ_FLAG_CLICKABLE);
- lv_obj_set_style_bg_color(o,sol(SOFT),LV_STATE_PRESSED);
- lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,(void*)(intptr_t)id);
- lv_obj_t *glyph=lv_img_create(o);
- lv_img_set_src(glyph,icon);
- lv_obj_set_style_img_recolor(glyph,sol(ACCENT),0);
- lv_obj_set_style_img_recolor_opa(glyph,255,0);
- lv_obj_align(glyph,LV_ALIGN_LEFT_MID,12,0);
- lv_obj_t *label=lv_label_create(o);
- lv_label_set_text(label,name);
- lv_obj_set_style_text_font(label,&lv_font_SourceHanSerifSC_Regular_20,0);
- lv_obj_set_style_text_color(label,sol(INK),0);
- lv_obj_set_width(label,w-76);
- lv_label_set_long_mode(label,LV_LABEL_LONG_SCROLL_CIRCULAR);
- lv_obj_align(label,LV_ALIGN_LEFT_MID,52,0);
- lv_obj_t *arrow=lv_label_create(o);
- lv_label_set_text(arrow,LV_SYMBOL_RIGHT);
- lv_obj_set_style_text_color(arrow,sol(SUB),0);
- lv_obj_align(arrow,LV_ALIGN_RIGHT_MID,-10,0);
- return o;
-}
-
 #ifdef SOLIS_SIM
 void check_missing_temp(void){
- solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},false);
+ solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},0,false);
  const char *sample[]={"48.2","51.0","NA","41.5","NA","NA"};
  for(int i=0;i<6;i++)assert(!strcmp(lv_label_get_text(q_temp[i/2][i%2]),sample[i]));
  assert(!strcmp(lv_label_get_text(fan_label),"OFF"));
@@ -847,7 +828,7 @@ void check_missing_temp(void){
  assert(!strcmp(lv_label_get_text(port_mos[0]),"MOS 51°"));
  assert(!strcmp(lv_label_get_text(port_mos[1]),"MOS 41°"));
  assert(!strcmp(lv_label_get_text(port_mos[2]),"MOS NA"));
- assert(!strcmp(lv_label_get_text(port_temp[3]),"TEMP NA"));
+ assert(!strcmp(lv_label_get_text(port_temp[3]),"MCU NA"));
 }
 void verify_ports(unsigned mask){
  lv_obj_update_layout(home);
@@ -857,7 +838,7 @@ void verify_ports(unsigned mask){
   assert(lv_obj_has_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN)==active);
   lv_obj_t *data[]={g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
   for(int j=0;j<4;j++)assert(lv_obj_has_flag(data[j],LV_OBJ_FLAG_HIDDEN)!=active);
-  if(i==3)assert(!strcmp(lv_label_get_text(port_temp[i]),"TEMP NA"));
+  if(i==3)assert(!strcmp(lv_label_get_text(port_temp[i]),"MCU 42°"));
   else {
    const char *ics[]={"IC 41°","IC 51°","IC 39°"};
    const char *mos[]={"MOS 43°","MOS 46°","MOS 38°"};

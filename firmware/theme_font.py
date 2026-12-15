@@ -7,7 +7,7 @@ from PIL import ImageFont
 font_path=Path(os.getenv("SOLIS_FONT",Path.home()/"Library/Fonts/SourceHanSerifSC-VF.ttf"))
 font=ImageFont.truetype(str(font_path),20)
 font.set_variation_by_name('Regular')
-chars=sorted('杏粉麦麥芽炭橙砂岩减減原微彩暖米仅限可信电脑僅電腦卡片白柔')
+chars=sorted(set('的将丢失將丟风扇启动啟動显示顯示主题題电源電源高级高級语言語言简体中文簡體繁體中文放弃變更修改未保存捨棄離開要嗎是否變更？继续編輯繼續编辑返回设置設定温度溫度容量充电串全关閉充電選項亮度風扇杏粉麦麥芽炭橙砂岩减減原微彩暖米仅限可信电脑僅電腦卡片白柔'))
 bitmap=bytearray()
 glyphs=['{0}']
 for ch in chars:

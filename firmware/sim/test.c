@@ -52,7 +52,7 @@ static void sample(const char *name,int16_t mv[6],bool connected,bool balancing)
  online=connected;
  g_bq_cb_active=balancing;
  for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv[i];
- solis_live(13.4f,online,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+ solis_live(13.4f,online,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
  solis_home_cells(567);
  if(name)snap(name);
 }

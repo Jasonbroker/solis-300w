@@ -32,7 +32,7 @@ int main(int argc,char **argv){
  }
  const char*bat[]={"78%","9360mAh","126","98%","1h08m","23.64V"};
  for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
- solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+ solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
  run_pages();
 }
 void snap(const char*name){
@@ -85,7 +85,7 @@ void check_water(void){
   lv_label_set_text_fmt(g_scui.cap_val[1],"%umAh",n*120);
   lv_label_set_text_fmt(g_scui.cap_val[5],"%u.%02uV",mv*6/1000,mv*6/10%100);
   for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv+((int[]){0,2,1,-2,0,-1})[i];
-  solis_live(n==100?0:13.4f,true,true,(100-n)*68/22,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+  solis_live(n==100?0:13.4f,true,true,(100-n)*68/22,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
   solis_home_cells(567);
   snap(samples[j].name);
   if(n && n<100)capture_water(samples[j].name);
@@ -146,7 +146,7 @@ void color_reference(void){
  lv_label_set_text(g_scui.cap_val[1],"8100mAh");
  lv_label_set_text(g_scui.cap_val[2],"0");
  lv_label_set_text(g_scui.cap_val[5],"15.71V");
- solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},true);
+ solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},428,true);
  solis_home_cells(0);
  if(solis_theme()==SOLIS_CLAY){
 #if SOLIS_DEV_MODE
@@ -196,7 +196,7 @@ void check_port_states(void){
    float load=j<18?0.45f:j<40?0.7f:1.0f;
    solis_totals(scenarios[i].in*load,scenarios[i].out*load);
   }
-  solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+  solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
   snap(scenarios[i].name);
   verify_ports(scenarios[i].mask);
  }

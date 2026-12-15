@@ -22,16 +22,23 @@ output CH3·输出
 temperature CH4·温度
 chart 电压记录
 settings 设置
-themes 选择配色
+themes 主题
+themes-more 主题·下滚
 photo RGB565·色卡
 balance_color 屏幕校色
 neutral 无补偿·空闲
 corrected 默认补偿·空闲
 power 电源设置
+voltage 电源·欠压门限
+chemistry 电源·电池类型
+language 语言
+usb 高级·USB开关
+discard 放弃修改
 light 背光与指示灯
 advanced 高级设置
 upgrade 升级确认
 bq BQ·电池管理
+bq-more BQ·下滚
 unlock BQ·解锁
 bq2 BQ·过欠压
 bq1 BQ·过流
@@ -64,7 +71,7 @@ figure{margin:10px 0;position:relative}img{width:100%;display:block;aspect-ratio
 <figure><img id="screenImg" width="480" style="height:auto" alt="Solis 3"></figure>
 <footer id="loads"><button data-id="idle">全空闲</button><button data-id="mixed">两路工作</button><button data-id="home">三路工作</button><button data-id="active">四路工作</button></footer>
 <footer class="links"><button data-id="home">首页</button><button data-id="battery">电芯</button><button data-id="dc">直流</button><button data-id="chart">曲线</button><button data-id="settings">设置</button><button data-id="bq">BQ</button></footer>
-<small>480 × 320 · RGB565 模拟输出。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。校色页仅供查看。</small></main>
+<small>480 × 320 · RGB565 模拟输出。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。电源、主题与 BQ 列表可滚动。预览不会写入设备。</small></main>
 <script>
 const data=IMAGES, names=NAMES, $=s=>document.querySelector(s), picker=$('#menu'), view=$('figure');
 const themes=PALETTES,modes=Object.keys(themes);
@@ -77,7 +84,7 @@ for(const [id,name] of Object.entries(names))picker.add(new Option(name,id));
 function hit(x,y,w,h,id){
  let b=document.createElement('button'); b.className='hot'; b.title=id==='whites'?'卡片白色':names[id]||$('#'+id).textContent; b.setAttribute('aria-label',b.title);
  Object.assign(b.style,{left:x/4.8+'%',top:y/3.2+'%',width:w/4.8+'%',height:h/3.2+'%'});
- b.onclick=()=>modes.includes(id)?show('settings',id):show(id);view.append(b);
+ b.onclick=()=>modes.includes(id)?show('themes',id):show(id);view.append(b);
 }
 function show(id,m=mode){
  if(id==='whites' && m!=='clay')id='balance_color';
@@ -92,27 +99,55 @@ function show(id,m=mode){
  const edges=[8,124,240,356,472];
  ['port1','port2','dc','temperature'].forEach((key,i)=>hit(edges[i],213,edges[i+1]-edges[i],101,key));return;
  }
- if(id==='settings')hit(380,2,92,40,'themes');
- if(id==='themes'){
-  hit(0,0,56,44,'settings');hit(60,3,84,41,'photo');hit(376,3,96,41,'balance_color');
-  modes.forEach((mode,i)=>hit(8+i%4*118,51+Math.floor(i/4)*132,110,124,mode));return;
+ const sections=['settings','themes','power','bq','advanced','language'];
+ if([...sections,'light','voltage','usb','bq-more','themes-more'].includes(id)){
+  hit(6,6,42,44,'home');
+  sections.forEach((key,i)=>hit(11,57+i*42,111,41,key));
+  const bottom=id.endsWith('-more');
+  if(id==='themes'||id==='themes-more'){
+   if(!bottom){hit(136,8,164,40,'photo');hit(306,8,164,40,'balance_color');}
+   modes.forEach((mode,i)=>{let y=(bottom?10:54)+Math.floor(i/2)*77;hit(136+i%2*170,y,164,Math.min(71,312-y),mode)});
+  }
+  if(id==='bq'||id==='bq-more'){
+   hit(366,12,98,38,'unlock');
+   (bottom?[6,8,0,4,5]:[2,1,3,7,6]).forEach((n,i)=>hit(136,(bottom?60:56)+i*51,334,48,'bq'+n));
+  }
+  if(id==='power')hit(261,70,199,38,'chemistry');
+  if(id==='advanced'||id==='usb'){
+   hit(370,115,88,44,id==='usb'?'advanced':'usb');
+   hit(136,181,334,72,'upgrade');
+   if(id==='usb')hit(136,268,132,44,'advanced');
+  }
+  return;
  }
+ if(id==='chemistry'){hit(0,0,480,320,'power');return}
+ if(id==='discard'){hit(66,180,171,46,'usb');hit(243,180,171,46,'power');return}
  if(id==='photo'){hit(0,0,46,44,'themes');return;}
  if(id==='balance_color'){
   hit(0,0,56,44,'themes');if(m==='clay'){hit(376,3,96,41,'whites');return;}hit(10,265,226,46,'neutral');hit(244,265,226,46,'themes');return;
  }
  if(id==='whites'){hit(0,0,56,44,'balance_color');return;}
  if(id==='chart'){hit(398,150,81,36,'home');return}
- if(id==='unlock'){hit(398,0,82,55,'bq');return}
- if(id==='upgrade'){hit(240,154,240,134,'advanced');return}
- let back=id.startsWith('bq')&&id!=='bq'?'bq':['bq','power','light','advanced'].includes(id)?'settings':'home';
- hit(0,0,65,46,back);
- if(['light','power','advanced'].includes(id))hit(240,275,240,45,back);
+ if(id==='unlock'){hit(0,0,56,44,'bq');return}
+ if(id==='upgrade'){hit(66,180,171,46,'advanced');return}
+ hit(0,0,65,46,id.startsWith('bq')?'bq':'home');
  if(id==='dc'||id==='output')hit(244,52,226,50,id==='dc'?'output':'dc');
- if(id==='settings')['power','bq','light','advanced'].forEach((key,i)=>hit(10+i%2*234,54+Math.floor(i/2)*131,226,121,key));
- if(id==='advanced')hit(8,50,282,72,'upgrade');
- if(id==='bq'){hit(391,0,89,36,'unlock');[2,1,3,7,6,8,0,4,5].forEach((n,i)=>hit(6+i%3*158,38+Math.floor(i/3)*86,152,80,'bq'+n))}
 }
+function scrollPane(up){
+ const pair=[['power','voltage'],['themes','themes-more'],['bq','bq-more']].find(p=>p.includes(page));
+ if(pair)show(pair[up?0:1]);
+}
+view.addEventListener('wheel',e=>{
+ if(['power','voltage','themes','themes-more','bq','bq-more'].includes(page)){
+  e.preventDefault();scrollPane(e.deltaY<0);
+ }
+},{passive:false});
+let startY;
+view.addEventListener('touchstart',e=>startY=e.touches[0].clientY);
+view.addEventListener('touchend',e=>{
+ const dy=e.changedTouches[0].clientY-startY;
+ if(Math.abs(dy)>30)scrollPane(dy>0);
+});
 picker.onchange=()=>show(picker.value);for(const b of document.querySelectorAll('footer button'))b.onclick=()=>show(b.dataset.id);
 for(const m of modes)$('#'+m).onclick=()=>show(page,m);show('home');
 </script></html>'''

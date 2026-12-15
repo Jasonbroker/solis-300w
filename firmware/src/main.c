@@ -336,7 +336,7 @@ static void screen_c_battery_refresh(void)
               (int)SW6306_Dev3.data.adc_data[4]};
     solis_live(mv*(float)ma/1000000.0f,measured,mv!=0 && mv!=UINT16_MAX,
                ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
-               soc_get_soh(),ntc,ic,fan_state);
+               soc_get_soh(),ntc,ic,g_adc_sample_data.core_temp,fan_state);
     solis_home_cells(ma);
     pack_voltage_text(cbuf, sizeof(cbuf));
     lv_label_set_text(g_scui.cap_val[5], cbuf);

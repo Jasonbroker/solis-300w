@@ -5,7 +5,8 @@ LBDZ 300W 充电模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕
 ![日光柔白首页，LVGL 模拟数据](docs/home.png)
 
 - 电量球、整包电压、健康度和充放电估计。BQ 在线时显示电芯电压与压差。
-- 三路 USB 和 XT30 依照面板位置排列。点击端口、功率或温度区域查看详情。
+- 三路 USB 和 XT30 依照面板位置排列。XT30 下方标注主控 MCU 温度。点击端口、功率或温度区域查看详情。
+- 设置采用左右分栏。左侧切换分类，右侧滚动配置，点「主题」更换配色。
 - 四套日间主题，四套夜间主题。日光的柔白预设经过实机调色。
 - [v0.1.0](https://github.com/Jasonbroker/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。
 
@@ -30,7 +31,7 @@ python3 swatches.py
 
 将 arm-none-eabi-gcc 所在目录加到 PATH。在 firmware 目录下按需执行以下命令。
 
-| 命令 | 宏 | 本地输出 | 配色页 |
+| 命令 | 宏 | 本地输出 | 主题页 |
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 八套主题 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |

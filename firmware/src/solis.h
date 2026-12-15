@@ -15,7 +15,9 @@ void solis_port(int i,int d,int plug);
 void solis_details(lv_event_t *e);
 void solis_chart(lv_event_t *e);
 void settings_btn_cb(lv_event_t *e);
-lv_obj_t *solis_row(lv_obj_t *parent,int x,int y,int w,int h,const char *name,const lv_img_dsc_t *icon,lv_event_cb_t cb,int id);
+void solis_bq_mount(lv_obj_t *pane);
+void solis_bq_leave(void);
+void solis_bq_page(void);
 LV_FONT_DECLARE(lv_font_SourceHanSerifSC_Regular_20);
 LV_FONT_DECLARE(lv_font_OPPO_16);
 LV_FONT_DECLARE(lv_font_OPPO_12);
@@ -37,7 +39,7 @@ void solis_set_theme(solis_theme_t theme);
 void solis_totals(float input,float output);
 void solis_back(lv_obj_t*,lv_event_cb_t,int,int,int,int);
 
-void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],bool fan);
+void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan);
 
 void solis_home_cells(int32_t ma);
 void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status);

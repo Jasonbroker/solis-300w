@@ -1,6 +1,6 @@
 #include "solis.h"
-/* BQ40Z80 设置页(screen_BQ40Z80SET)：首页是分类卡片，点卡片进参数子页(名称|-|值|+|写入)
- * 子页返回回首页(解锁会话保持)，首页返回回设置菜单(BQ 重新上锁 + UI 销毁)
+/* BQ40Z80 设置页(screen_BQ40Z80SET)：右栏滚动分类，点按进入参数子页(名称|-|值|+|写入)
+ * 子页返回回首页(解锁会话保持)，离开 BQ 分类时(BQ 重新上锁 + UI 销毁)
  * 进页探测锁定状态，200ms 定时器轮询状态/写结果/语言；+/- 只改缓存值，写入按钮走
  * bq_config(task_i2c_hw2) 异步写+校验。行控件按 slot 复用(BQ_SLOT_MAX)，对象数不随分类涨 */
 #include "bq_config_ui.h"
@@ -142,24 +142,7 @@ static const char * (* const s_cat_fn[BQCAT_NUM])(void) = {
     lang_bqcat_ot,  lang_bqcat_misc, lang_bqcat_adv, lang_bqcat_cal,
     lang_bqcat_sc, lang_bqcat_bal
 };
-/* 自定义卡片图标(ALPHA_8位图, recolor到主题色, 见bq_cat_icons.c) */
-LV_IMG_DECLARE(bqicon_cap);
-LV_IMG_DECLARE(bqicon_oc);
-LV_IMG_DECLARE(bqicon_ov);
-LV_IMG_DECLARE(bqicon_ot);
-LV_IMG_DECLARE(bqicon_misc);
-LV_IMG_DECLARE(bqicon_adv);
-LV_IMG_DECLARE(bqicon_cal);
-LV_IMG_DECLARE(bqicon_sc);
-LV_IMG_DECLARE(bqicon_bal);
-LV_IMG_DECLARE(bqicon_wiz);
-static const lv_img_dsc_t * const s_cat_icons[BQCAT_NUM] = {
-    &bqicon_cap, &bqicon_oc, &bqicon_ov,
-    &bqicon_ot,  &bqicon_misc, &bqicon_adv, &bqicon_cal,
-    &bqicon_sc, &bqicon_bal
-};
-/* 卡片显示顺序 3x3 按类型分组：
- * 第0行=电压/电流/温度保护，第1行=短路+校准+均衡，第2行=数据参数 */
+/* Categories are listed in the settings pane. */
 static const uint8_t s_cat_order[BQCAT_NUM] = {
     BQCAT_OV,  BQCAT_OC,  BQCAT_OT,
     BQCAT_SC,  BQCAT_CAL, BQCAT_BAL,
@@ -492,14 +475,6 @@ static void list_back_cb(lv_event_t * e)
     if(s_cat_screen != NULL) lv_scr_load_anim(s_cat_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
 }
 
-/* 首页返回 -> BQ 重新上锁 + 销毁 UI + 回设置菜单 */
-static void cat_back_cb(lv_event_t * e)
-{
-    (void)e;
-    bq_config_request_close();
-    bq_config_ui_close();
-}
-
 /* BAL_CFG 位编辑（仿 BQ 工具，一位一个钮） */
 /* bit0 CB | bit1 CBM | bit2 CBR | bit3 CEW | bit4 REW | bit5 CBS | bit6/7 保留 */
 static void bc_bits_refresh(void)
@@ -688,8 +663,10 @@ static void ui_timer_cb(lv_timer_t * t)
 }
 
 /* BQ 复位按钮（走 bq_config 状态机的 Device Reset） */
+static bool resetting;
 static void rst_execute(void)
 {
+    resetting=true;
     bq_config_request_reset();   /* Device Reset 后重新上锁，I2C 任务里跑 */
     bq_config_ui_close();   /* 立刻离开 BQ 页：免得掉电时残留对话框 */
 }
@@ -803,7 +780,7 @@ static void pw_kb_cb(lv_event_t * e)
 
 static void pw_btn_cb(lv_event_t * e)
 {
-    lv_obj_t * panel, * title, * disp, * x, * xl, * km;
+    lv_obj_t * panel, * title, * disp, * km;
     static const char * kb_map[] = { "1", "2", "3", "\n", "4", "5", "6", "\n",
                                      "7", "8", "9", "\n", "DEL", "0", "OK", "" };
     (void)e;
@@ -813,11 +790,11 @@ static void pw_btn_cb(lv_event_t * e)
     panel = lv_obj_create(NULL);
     lv_obj_set_size(panel, 480, 320);
     lv_scr_load(panel);
-    lv_obj_set_style_bg_color(panel, sol(PANEL), 0);
+    lv_obj_set_style_bg_color(panel, sol(PAPER), 0);
     lv_obj_set_style_bg_opa(panel, 255, 0);
-    lv_obj_set_style_radius(panel, 12, 0);
+    lv_obj_set_style_radius(panel, 0, 0);
     lv_obj_set_style_border_width(panel, 1, 0);
-    lv_obj_set_style_border_color(panel, sol(LINE), 0);
+    lv_obj_set_style_border_width(panel, 0, 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     s_pw_dlg = panel;
 
@@ -835,22 +812,15 @@ static void pw_btn_cb(lv_event_t * e)
     lv_obj_align(disp, LV_ALIGN_TOP_MID, 0, 40);
     pw_disp_refresh();
 
-    x = lv_btn_create(panel);
-    lv_obj_set_style_bg_color(x,sol(ACTION),0); lv_obj_set_style_shadow_width(x,0,0); lv_obj_set_style_pad_all(x,0,0);
-    lv_obj_set_size(x, 34, 26);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -6, 4);
-    lv_obj_set_style_bg_color(x, sol(WARN), 0);
-    lv_obj_set_style_shadow_width(x, 0, 0);
-    xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_center(xl);
-    lv_obj_add_event_cb(x, pw_close_cb, LV_EVENT_CLICKED, NULL);
+    solis_back(panel,pw_close_cb,0,0,56,44);
+    lv_obj_set_style_text_color(disp,sol(INK),0);
 
     km = lv_btnmatrix_create(panel);
     lv_btnmatrix_set_map(km, kb_map);
-    lv_obj_set_size(km, 340, 206);
-    lv_obj_set_style_bg_color(km,sol(SOFT),LV_PART_ITEMS);
-    lv_obj_set_style_text_color(km,sol(ACCENT),LV_PART_ITEMS);
+    lv_obj_set_size(km, 372, 230);
+    lv_obj_set_style_text_font(km,&lv_font_montserrat_16,LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(km,sol(PANEL),LV_PART_ITEMS);
+    lv_obj_set_style_text_color(km,sol(INK),LV_PART_ITEMS);
     lv_obj_set_style_bg_color(km,sol(LINE),LV_PART_ITEMS|LV_STATE_PRESSED);
     lv_obj_set_style_shadow_width(km,0,LV_PART_ITEMS);
     lv_obj_align(km, LV_ALIGN_BOTTOM_MID, 0, -8);
@@ -861,99 +831,56 @@ static void pw_btn_cb(lv_event_t * e)
 
 /* ================= 界面搭建 ================= */
 
-/* 分类首页：标题 + 返回 + 9 张卡片 + 状态标签 */
-static void build_cat_screen(void)
+/* 分类列表固定锁状态，九项参数单独滚动 */
+static void build_categories(lv_obj_t *pane)
 {
-    lv_obj_t * scr = lv_obj_create(NULL);
-    lv_obj_set_size(scr, 480, 320);
-    lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_bg_opa(scr, 255, LV_PART_MAIN|LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(scr, sol(PAPER), LV_PART_MAIN|LV_STATE_DEFAULT);
-    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-    s_cat_screen = scr;
-
-    /* 返回按钮(离开 BQ 页) */
-    solis_back(scr,cat_back_cb,0,0,58,38);
-
-    /* BQ 复位按钮(右上)：走 bq_config 状态机的 Device Reset */
-    s_rst_btn = lv_btn_create(scr);
-    lv_obj_set_style_bg_color(s_rst_btn,sol(ACTION),0); lv_obj_set_style_shadow_width(s_rst_btn,0,0); lv_obj_set_style_pad_all(s_rst_btn,0,0);
-    lv_obj_set_size(s_rst_btn, 70, 30);
-    lv_obj_align(s_rst_btn, LV_ALIGN_TOP_RIGHT, -5, 4);
-    lv_obj_set_style_bg_color(s_rst_btn, sol(WARN), 0);
-    lv_obj_set_style_bg_color(s_rst_btn, sol(LINE), LV_STATE_DISABLED);
-    lv_obj_set_style_radius(s_rst_btn, 8, 0);
-    lv_obj_set_style_shadow_width(s_rst_btn, 0, 0);
-    lv_obj_add_event_cb(s_rst_btn, rst_btn_cb, LV_EVENT_CLICKED, NULL);
-    s_rst_lbl = lv_label_create(s_rst_btn);
-    lv_label_set_text(s_rst_lbl, lang_bq_reset());
-    lv_obj_set_style_text_font(s_rst_lbl, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_color(s_rst_lbl, sol(WHITE), 0);
+    s_cat_screen = lv_scr_act(); /* owned by settings */
+    s_cat_status=lv_label_create(pane);
+    lv_obj_set_pos(s_cat_status,12,12);
+    lv_obj_set_style_text_font(s_cat_status,&lv_font_SourceHanSerifSC_Regular_20,0);
+    s_rst_btn=lv_btn_create(pane);
+    lv_obj_remove_style_all(s_rst_btn);
+    lv_obj_set_size(s_rst_btn,98,38);
+    lv_obj_set_pos(s_rst_btn,230,4);
+    lv_obj_set_style_radius(s_rst_btn,9,0);
+    lv_obj_set_style_bg_opa(s_rst_btn,LV_OPA_COVER,0);
+    lv_obj_set_style_bg_opa(s_rst_btn,LV_OPA_60,LV_STATE_DISABLED);
+    lv_obj_add_event_cb(s_rst_btn,rst_btn_cb,LV_EVENT_CLICKED,NULL);
+    s_rst_lbl=lv_label_create(s_rst_btn);
+    lv_obj_set_style_text_font(s_rst_lbl,&lv_font_SourceHanSerifSC_Regular_20,0);
+    lv_obj_set_style_text_color(s_rst_lbl,sol(WHITE),0);
     lv_obj_center(s_rst_lbl);
-
-
-    lv_obj_t * title = lv_label_create(scr);
-    lv_label_set_text(title, lang_bq_setting());
-    lv_obj_set_style_text_font(title, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_color(title, sol(INK), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
-
-    /* 9宫格(经典对称布局): 图标/名称位置由卡片高度-图标尺寸-字库行高计算得出, 禁止手动像素偏移 */
-    const lv_font_t * nmf = &lv_font_SourceHanSerifSC_Regular_20;
-    lv_coord_t ih = 40;                                /* 图标位图尺寸 */
-    lv_coord_t lh = nmf->line_height;                  /* 名称行高(字库定义=20) */
-    lv_coord_t chh = 80;                               /* 卡片高 */
-    lv_coord_t mg = (chh - ih - lh) / 3;               /* 上/下边距 = (80-40-20)/3 = 6 */
-    lv_coord_t gp = (chh - ih - lh) - mg * 2;          /* 图标-文字间距 = 8 */
-    for(uint8_t i = 0; i < BQCAT_NUM; i++)
-    {
-        uint8_t cid = s_cat_order[i];                    /* 这个槽位的分类 id */
-        uint8_t col = i % 3;
-        uint8_t row = i / 3;
-        lv_obj_t * card = lv_btn_create(scr);
-        lv_obj_set_style_bg_color(card,sol(ACTION),0); lv_obj_set_style_shadow_width(card,0,0); lv_obj_set_style_pad_all(card,0,0);
-        lv_obj_set_size(card, 152, 80);
-        lv_obj_set_pos(card, 6 + col * 158, 38 + row * 86);
-        lv_obj_set_style_radius(card, 10, 0);
-        lv_obj_set_style_bg_color(card, sol(PANEL), 0);
-        lv_obj_set_style_bg_opa(card, 255, 0);
-        lv_obj_set_style_border_width(card, 1, 0);
-        lv_obj_set_style_border_color(card, sol(LINE), 0);
-        lv_obj_set_style_shadow_width(card, 0, 0);
-        /* 清零默认主题内边距: 保证子对象对齐基准=卡片边框(否则主题padding把内容顶下去) */
-        lv_obj_set_style_pad_top(card, 0, 0);
-        lv_obj_set_style_pad_bottom(card, 0, 0);
-        lv_obj_set_style_pad_left(card, 0, 0);
-        lv_obj_set_style_pad_right(card, 0, 0);
-        /* pressed: 亮底 + 分类色边框 */
-        lv_obj_set_style_bg_color(card, sol(SOFT), LV_STATE_PRESSED);
-        lv_obj_set_style_border_color(card, sol(LINE), LV_STATE_PRESSED);
-
-        /* 图标: 40px水平居中在上(上边距=计算值) */
-        lv_obj_t * icon = lv_img_create(card);
-        lv_img_set_src(icon, s_cat_icons[cid]);
-        lv_obj_set_style_img_recolor(icon,sol(cid==BQCAT_CAL||cid==BQCAT_ADV?AMBER:ACCENT),0);
-        lv_obj_set_style_img_recolor_opa(icon,LV_OPA_COVER,0);
-        lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, mg);
-
-        /* 名称: 水平居中在下(上边距+图标+间距, 行高由字库保证) */
-        lv_obj_t * lbl = lv_label_create(card);
-        lv_label_set_text(lbl, s_cat_fn[cid]());
-        lv_obj_set_style_text_font(lbl, nmf, 0);
-        lv_obj_set_style_text_color(lbl, sol(INK), 0);
-        lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(lbl, 144);
-        lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, mg + ih + gp);
-        s_cat_lbls[cid] = lbl;   /* 按分类 id 存，texts_refresh 靠它对上 */
-
-        lv_obj_add_event_cb(card, cat_card_cb, LV_EVENT_CLICKED, (void *)(intptr_t)cid);
+    /* Keep the connection status and lock action visible while scrolling. */
+    lv_obj_t *categories=lv_obj_create(pane);
+    lv_obj_remove_style_all(categories);
+    lv_obj_set_pos(categories,0,48);
+    lv_obj_set_size(categories,340,256);
+    lv_obj_set_scroll_dir(categories,LV_DIR_VER);
+    lv_obj_clear_flag(categories,LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_style_width(categories,3,LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(categories,sol(SUB),LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(categories,LV_OPA_70,LV_PART_SCROLLBAR);
+    for(int i=0;i<BQCAT_NUM;i++){
+        int id=s_cat_order[i];
+        lv_obj_t *row=lv_btn_create(categories);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_pos(row,0,i*51);
+        lv_obj_set_size(row,334,48);
+        lv_obj_set_style_bg_opa(row,LV_OPA_COVER,0);
+        lv_obj_set_style_bg_color(row,sol(PANEL),0);
+        lv_obj_set_style_bg_color(row,sol(SOFT),LV_STATE_PRESSED);
+        lv_obj_set_style_radius(row,9,0);
+        lv_obj_add_event_cb(row,cat_card_cb,LV_EVENT_CLICKED,(void*)(intptr_t)id);
+        lv_obj_t *lbl=s_cat_lbls[id]=lv_label_create(row);
+        lv_obj_set_style_text_font(lbl,&lv_font_SourceHanSerifSC_Regular_20,0);
+        lv_obj_set_style_text_color(lbl,sol(INK),0);
+        lv_obj_align(lbl,LV_ALIGN_LEFT_MID,13,0);
+        lv_obj_t *arrow=lv_label_create(row);
+        lv_label_set_text(arrow,LV_SYMBOL_RIGHT);
+        lv_obj_set_style_text_font(arrow,&lv_font_montserrat_14,0);
+        lv_obj_set_style_text_color(arrow,sol(SUB),0);
+        lv_obj_align(arrow,LV_ALIGN_RIGHT_MID,-15,0);
     }
-
-    /* 状态标签 */
-    s_cat_status = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_cat_status, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_align(s_cat_status, LV_ALIGN_BOTTOM_MID, 0, -4);
 }
 
 /* 参数子页：标题 + 返回(回分类) + 行槽位 + 状态标签 */
@@ -1154,24 +1081,15 @@ static void build_list_screen(void)
     set_ui_enable(0);
 }
 
-static void bq_config_ui_build(void)
-{
-    build_cat_screen();
-    build_list_screen();
-    s_timer = lv_timer_create(ui_timer_cb, 200, NULL);
-}
+void bq_config_ui_open(void){solis_bq_page();}
 
-/* ================= 打开/关闭 ================= */
-
-void bq_config_ui_open(void)
+void solis_bq_mount(lv_obj_t *pane)
 {
     bqcfg_status_t st;
-    if(s_cat_screen == NULL || s_list_screen == NULL)
-    {
-        bq_config_ui_build();
-    }
+    build_categories(pane);
+    build_list_screen();
+    s_timer=lv_timer_create(ui_timer_cb,200,NULL);
     texts_refresh();
-    lv_scr_load_anim(s_cat_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
     /* 进页先探测 SEC：已开的芯片重跑参数读取链(完成后刷显示)；上锁的芯片显
      * "locked"，等手动解锁按钮+密码框，不自动给钥匙 */
     st = bq_config_get_status();
@@ -1193,13 +1111,16 @@ void bq_config_ui_close(void)
     extern void bg_selector_back_to_settings(void);
     bg_selector_back_to_settings();
 
+}
+
+void solis_bq_leave(void)
+{
+    if(!s_cat_screen)return;
+    if(!resetting)bq_config_request_close();
+    resetting=false;
+    if(s_timer){lv_timer_del(s_timer);s_timer=NULL;}
     if(s_pw_dlg)lv_obj_del(s_pw_dlg);
-    if(s_timer != NULL) { lv_timer_del(s_timer); s_timer = NULL; }
-    if(s_cat_screen != NULL)
-    {
-        lv_obj_del(s_cat_screen);
-        s_cat_screen = NULL;
-    }
+    s_cat_screen=NULL;
     if(s_list_screen != NULL)
     {
         lv_obj_del(s_list_screen);
@@ -1235,8 +1156,14 @@ void bq_config_ui_close(void)
 #ifdef SOLIS_SIM
 void check_bq(void){
  if(lv_scr_act()!=s_cat_screen)abort();
- snap("bq");rst_btn_cb(NULL);snap("unlock");pw_close_cb(NULL);
+ snap("bq");
+ lv_obj_t *list=lv_obj_get_parent(s_cat_lbls[0]);
+ list=lv_obj_get_parent(list);
+ lv_obj_scroll_to_y(list,lv_obj_get_scroll_bottom(list),LV_ANIM_OFF);
+ snap("bq-more");
+ lv_obj_scroll_to_y(list,0,LV_ANIM_OFF);
+ rst_btn_cb(NULL);snap("unlock");pw_close_cb(NULL);
  for(int i=0;i<9;i++){enter_category(i);char n[24];sprintf(n,"bq%d",i);snap(n);list_back_cb(NULL);}
- cat_back_cb(NULL);bg_selector_close_menu();
+
 }
 #endif
