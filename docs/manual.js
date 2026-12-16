@@ -56,7 +56,7 @@ markChapter();
 
 const dialog = document.querySelector('dialog');
 const picture = dialog.querySelector('img');
-for (const img of document.querySelectorAll('article img')) {
+for (const img of document.querySelectorAll('article img, .module img')) {
   const open = () => {
     picture.src = img.src;
     picture.alt = img.alt;
@@ -77,3 +77,24 @@ for (const img of document.querySelectorAll('article img')) {
 dialog.addEventListener('click', e => {
   if (e.target === dialog || e.target === picture) dialog.close();
 });
+
+for (const button of document.querySelectorAll('[data-copy]')) {
+  const value = document.getElementById(button.dataset.copy);
+  let timer;
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(value.textContent);
+      button.textContent = '已复制';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = '请手动复制';
+    }
+    timer = setTimeout(() => { button.textContent = '复制'; }, 2400);
+  });
+}

@@ -8,15 +8,16 @@ a:hover{text-decoration:underline}
 img{display:block;max-width:100%;height:auto}
 .wrap{width:min(1112px,92%);margin:auto}
 header{border-bottom:1px solid var(--line);background:#fffefa;position:sticky;top:0;z-index:3}
-.bar,.brand,form,footer{display:flex;align-items:center}
-.bar{height:68px;gap:24px;font-size:14px}
+.bar-links,.brand,form,footer{display:flex;align-items:center}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:68px;gap:12px;font-size:14px}
+.bar-links{justify-self:end;gap:24px}
 .bar a,nav a{text-decoration:none;color:inherit}
 .bar a:hover,nav a:hover{color:var(--rust)}
 .brand{margin-right:auto;font-size:22px;font-weight:740;letter-spacing:-.7px}
 .brand img{margin-right:9px}
 .brand span{margin-left:5px;font-weight:400}
-.bar .download{background:var(--ink);color:white;border-radius:8px;padding:6px 15px}
-.bar .download:hover{background:var(--rust);color:#fff}
+.bar .download,.release .download{background:var(--rust);color:white;border-radius:8px;padding:7px 20px;text-decoration:none;font-weight:650}
+.bar .download:hover,.release .download:hover{background:#862f10;color:white}
 .intro{background:radial-gradient(ellipse at 77% 65%,#f5dfc5,transparent 48%),var(--pale);border-bottom:1px solid var(--line)}
 .hero{display:grid;grid-template-columns:1fr minmax(0,508px);gap:6%;align-items:center;padding:56px 0 37px}
 .tag,nav a:before{font:600 13px ui-monospace,monospace;letter-spacing:.08em;color:var(--rust)}
@@ -35,6 +36,26 @@ h1{font-size:clamp(32px,4.1vw,52px);line-height:1.25;letter-spacing:-.045em;marg
 #screen a{position:absolute;border-radius:10px}
 #screen a:hover,#screen a:focus-visible{outline:3px solid #ff7933;outline-offset:-4px;background:#fff2}
 figcaption{text-align:center;margin-top:15px;font-size:13px;color:var(--muted)}
+.release,.module{scroll-margin-top:var(--offset);border-bottom:1px solid var(--line)}
+.release{text-align:center;padding:28px 0}
+.release-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:24px}
+.release-row strong{justify-self:end}
+.release-row>a:last-child{justify-self:start;font-size:14px}
+.release .download{display:inline-flex;align-items:center;gap:10px;padding:12px 28px;font-size:18px}
+.release .download span{font:500 14px ui-monospace,monospace}
+.release p{font-size:14px;color:var(--muted);margin:12px 0 0}
+.module{display:grid;grid-template-columns:1fr 43%;align-items:center;gap:7%;padding:40px 0}
+.module img{width:100%;border-radius:14px;cursor:zoom-in}
+.module h2{margin:10px 0}
+.module p{margin:0;color:#63584e}
+.module dl{margin:20px 0 0}
+.module dl div,.module dd{display:flex;align-items:center;gap:12px}
+.module dl div{border-top:1px solid var(--line);padding:12px 0}
+.module dt{font-size:14px;color:var(--muted);min-width:5.5em}
+.module dd{margin:0;flex:1;justify-content:space-between}
+.module dd strong{user-select:all}
+.module button{background:var(--pale);border:1px solid var(--line);border-radius:7px;font-size:13px;padding:4px 10px;color:var(--rust);white-space:nowrap}
+.module button:hover{border-color:currentColor}
 .manual{display:grid;grid-template-columns:200px minmax(0,1fr);gap:6%;padding:42px 0 54px}
 nav{position:sticky;top:var(--offset);align-self:start;max-height:calc(100dvh - var(--offset));overflow:auto;counter-reset:chap}
 nav a{display:block;color:#655d55;padding:9px 14px;border-radius:7px;font-size:15px;white-space:nowrap}
@@ -80,7 +101,16 @@ form button{font-size:24px;line-height:40px;background:none;border:0;width:40px}
  .bar{height:56px;gap:12px;font-size:13px}
  .brand{font-size:18px}
  .brand img{width:24px;margin-right:6px}
- .bar .download{padding:5px 9px}
+ .bar .download{padding:6px 12px}
+ .bar .repo{display:none}
+ .release{padding:20px 0}
+ .release-row{display:flex;flex-direction:column;gap:8px}
+ .release p{max-width:25em;margin:8px auto 0}
+ .module{grid-template-columns:1fr;gap:16px;max-width:508px;padding:26px 0}
+ .module p,.module dd{font-size:15px}
+ .module dl div,.module dd{gap:6px}
+ .module dt{min-width:5em;font-size:13px}
+ .module button{padding:5px 7px}
  .hero{display:block;max-width:508px;padding:28px 0 14px}
  h1{margin:10px 0}
  .hero p{margin-bottom:16px;font-size:15px}
@@ -95,6 +125,10 @@ form button{font-size:24px;line-height:40px;background:none;border:0;width:40px}
  h2~h2{margin-top:32px;padding-top:24px}
  td,th{padding:8px 6px;font-size:14px}
  details{padding:0 12px}
+}
+@media(max-width:380px){
+ .brand span{display:none}
+ .module dl div{display:block}
 }
 @media(max-width:600px){
  table:has(img){display:grid;width:100%;margin:18px 0;gap:5px}
