@@ -9,6 +9,32 @@ screen_C_ui_t g_scui;
 #include "solis.h"
 #include "usb_upgrade.h"
 #include "home_icons.h"
+
+// Reuse SDK advances and kerning. LVGL falls back to the original font for
+// spaces, symbols and characters outside the precomputed dashboard subset.
+enum { HOME_FONT_LIMIT = 0xb0 + 1 };  // through U+00B0 (degree)
+typedef struct {
+    const uint8_t *pixels;
+    uint16_t offset[HOME_FONT_LIMIT];
+} home_masks_t;
+
+static bool home_dsc(const lv_font_t *f, lv_font_glyph_dsc_t *g, uint32_t cp, uint32_t next){
+    const home_masks_t *m=f->dsc;
+    const lv_font_t *base=f->fallback;
+    if(cp>=HOME_FONT_LIMIT || !m->offset[cp] || !base->get_glyph_dsc(base,g,cp,next))return false;
+    g->box_w+=2;
+    g->box_h+=2;
+    g->ofs_x--;
+    g->ofs_y--;
+    return true;
+}
+
+static const uint8_t *home_bitmap(const lv_font_t *f,uint32_t cp){
+    const home_masks_t *m=f->dsc;
+    return cp<HOME_FONT_LIMIT && m->offset[cp] ? m->pixels+m->offset[cp] : NULL;
+}
+
+#include "home_fonts.h"
 #include "palette565.h"
 #if SOLIS_DEV_MODE
 static unsigned surface=SOLIS_VIVID;
@@ -184,7 +210,7 @@ static lv_obj_t *box(lv_obj_t*p,int x,int y,int w,int h,int radius,int c){
 static lv_obj_t *txt(lv_obj_t*p,int x,int y,int w,int size,int c,const char*s,int align){
  lv_obj_t*o=lv_label_create(p);
  lv_obj_set_pos(o,x,y);lv_obj_set_width(o,w);lv_label_set_long_mode(o,LV_LABEL_LONG_CLIP);
- lv_obj_set_style_text_font(o,size==30?&lv_font_OPPO_30:size==16?&lv_font_OPPO_16:size==10?&lv_font_CJK_10:&lv_font_OPPO_12,0);
+ lv_obj_set_style_text_font(o,size==30?&lv_font_OPPO_30:size==16?&home_OPPO_16:size==10?&lv_font_CJK_10:&home_OPPO_12,0);
  lv_obj_set_style_text_align(o,align==2?LV_TEXT_ALIGN_RIGHT:align?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT,0);
  lv_obj_add_style(o,&fg[c],0);lv_label_set_text(o,s);return o;
 }
@@ -534,7 +560,7 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
   strcpy(buf,!valid?"--":active?(watts>0?"CHARGING":"DISCHARGING"):charge==100?"FULL":"IDLE");
  }
  lv_label_set_text(g_scui.cap_val[4],buf);
- if(timed)lv_obj_set_x(eta_clock,229-lv_txt_get_width(buf,strlen(buf),&lv_font_OPPO_12,0,LV_TEXT_FLAG_NONE));
+ if(timed)lv_obj_set_x(eta_clock,229-lv_txt_get_width(buf,strlen(buf),&home_OPPO_12,0,LV_TEXT_FLAG_NONE));
  // Same wiring as the sensor detail page: Q1A=NTC6 ... Q3B=NTC1.
  for(int i=0;i<3;i++){
   int pair=0;
@@ -573,7 +599,7 @@ void solis_totals(float input,float output){
   char buf[20];snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   if(v>=1000)snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
 #ifdef SOLIS_SIM
-  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+  assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
 #endif
   lv_label_set_text(totals[i],buf);
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
@@ -716,9 +742,9 @@ void screen_C_ui_build(lv_ui*ui){
  lv_timer_create(wave_tick,WAVE_MS,NULL);
 
  g_scui.cap_val[0]=txt(b,10,35,82,30,INK,"--%",1);
- lv_obj_set_style_text_font(g_scui.cap_val[0],&lv_font_montserrat_24,0);
+ lv_obj_set_style_text_font(g_scui.cap_val[0],&home_montserrat_24,0);
  g_scui.cap_val[5]=txt(b,96,15,90,16,INK,"--",1);
- lv_obj_set_style_text_font(g_scui.cap_val[5],&lv_font_montserrat_16,0);
+ lv_obj_set_style_text_font(g_scui.cap_val[5],&home_montserrat_16,0);
  g_scui.cap_val[1]=txt(b,96,41,90,12,INK,"--",1);
  glyph(b,111,65,&heart_icon,GREEN);
  health_label=txt(b,133,64,52,16,INK,"--",0);
@@ -734,7 +760,7 @@ void screen_C_ui_build(lv_ui*ui){
  for(int i=0;i<2;i++){
   int x=14+i*132;
   totals[i]=txt(power,x-10,5,124,30,INK,"0W",1);
-  lv_obj_set_style_text_font(totals[i],&lv_font_montserrat_36,0);
+  lv_obj_set_style_text_font(totals[i],&home_montserrat_36,0);
   traces[i]=lv_line_create(power);
   lv_obj_set_pos(traces[i],x,54);
   lv_obj_set_style_line_width(traces[i],2,0);
@@ -747,7 +773,7 @@ void screen_C_ui_build(lv_ui*ui){
  solis_recording(false);
  box(power,14,104,236,1,0,LINE);
  net_source=txt(power,10,114,30,12,INK,"",1);
- lv_obj_set_style_text_font(net_source,&lv_font_montserrat_12,0);
+ lv_obj_set_style_text_font(net_source,&home_montserrat_12,0);
  net_dir=txt(power,42,114,32,12,SUB,"",0);
  net=txt(power,71,111,78,16,INK,"--",0);
  eta_clock=glyph(power,157,113,&clock_icon,SUB);
@@ -757,7 +783,7 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_add_flag(heat,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(heat,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)3);
  lv_obj_t *unit=txt(heat,2,2,26,12,SUB,"°C",1);
- lv_obj_set_style_text_font(unit,&lv_font_montserrat_12,0);
+ lv_obj_set_style_text_font(unit,&home_montserrat_12,0);
  txt(heat,3,19,24,12,SUB,"A",1);
  txt(heat,3,36,24,12,SUB,"B",1);
  const char *names[]={"Q1","Q2","Q3"};
@@ -766,7 +792,7 @@ void screen_C_ui_build(lv_ui*ui){
   txt(heat,x,2,48,12,SUB,names[i],1);
   for(int k=0;k<2;k++){
    q_temp[i][k]=txt(heat,x,17+17*k,48,12,INK,"--",1);
-   lv_obj_set_style_text_font(q_temp[i][k],&lv_font_montserrat_14,0);
+   lv_obj_set_style_text_font(q_temp[i][k],&home_montserrat_14,0);
   }
  }
  box(heat,171,8,1,40,0,LINE);
@@ -793,18 +819,18 @@ void screen_C_ui_build(lv_ui*ui){
   if(i<3){
    port_temp[i]=txt(row,0,79,53,12,SUB,"IC NA",1);
    port_mos[i]=txt(row,53,79,w-53,12,SUB,"MOS NA",1);
-   lv_obj_set_style_text_font(port_temp[i],&lv_font_montserrat_12,0);
-   lv_obj_set_style_text_font(port_mos[i],&lv_font_montserrat_12,0);
+   lv_obj_set_style_text_font(port_temp[i],&home_montserrat_12,0);
+   lv_obj_set_style_text_font(port_mos[i],&home_montserrat_12,0);
   }else{
    port_temp[i]=txt(row,0,79,w,12,SUB,"MCU NA",1);
-   lv_obj_set_style_text_font(port_temp[i],&lv_font_montserrat_12,0);
+   lv_obj_set_style_text_font(port_temp[i],&home_montserrat_12,0);
   }
   idle_name[i]=txt(row,0,32,w,16,SUB,port_names[i],1);
-  lv_obj_set_style_text_font(idle_name[i],&lv_font_montserrat_24,0);
+  lv_obj_set_style_text_font(idle_name[i],&home_montserrat_24,0);
   g_scui.ch_dir[i]=txt(row,0,6,w,12,SUB,"IDLE",1);
   g_scui.ch_pill[i]=txt(row,44,6,w-46,12,SUB,"",1);
   g_scui.ch_p[i]=txt(row,0,24,w,16,INK,"--.-W",1);
-  lv_obj_set_style_text_font(g_scui.ch_p[i],&lv_font_montserrat_24,0);
+  lv_obj_set_style_text_font(g_scui.ch_p[i],&home_montserrat_24,0);
   g_scui.ch_v[i]=txt(row,0,56,w/2,12,INK,"--.-V",1);
   g_scui.ch_i[i]=txt(row,w/2,56,w/2,12,INK,"--.-A",1);
  }
@@ -815,7 +841,7 @@ void screen_C_ui_build(lv_ui*ui){
   char buf[12];
   if(v<1000)snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   else snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
-  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+  assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
  }
  assert(lv_indev_search_obj(home,&(lv_point_t){231,65})==power);
  assert(lv_indev_search_obj(home,&(lv_point_t){370,65})==power);

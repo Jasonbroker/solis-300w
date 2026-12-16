@@ -10,6 +10,7 @@ fw = here.parent
 os.chdir(fw)
 sys.path.insert(0, str(fw))
 from home_icons import write_icons
+from home_fonts import write_home_fonts
 
 sdk = Path(os.environ.get("SOLIS_SDK", "~/Downloads/LBDZ_300W_APP_OpenPt")).expanduser().resolve() / "LBDZ_APP_300W"
 lv = sdk / "LVGL/GUI/lvgl"
@@ -20,6 +21,7 @@ if not lv.is_dir():
     sys.exit("Set SOLIS_SDK to the OpenPt directory")
 os.environ["ZIG_LOCAL_CACHE_DIR"] = str(out / "cache")
 write_icons(out / "home_icons.h")
+write_home_fonts(sdk, out / 'home_fonts.h')
 for script, header in [("theme_font.py", "picker_font.h"), ("fit565.py", "palette565.h")]:
     subprocess.run([sys.executable, script, out / header], check=True)
 
