@@ -21,6 +21,8 @@ dc CH3·输入
 output CH3·输出
 temperature XT30·温度
 chart 记录·曲线
+inspect 记录·读数
+expanded 记录·放大
 samples 记录·明细
 chart-empty 记录·空组
 record 记录·等待采样
@@ -135,11 +137,16 @@ function show(id,m=mode){
   hit(0,0,56,44,'themes');if(m==='clay'){hit(376,3,96,41,'whites');return;}hit(10,265,226,46,'neutral');hit(244,265,226,46,'themes');return;
  }
  if(id==='whites'){hit(0,0,56,44,'balance_color');return;}
- if(['chart','samples','record','chart-first','chart-empty'].includes(id)){
+ if(id==='expanded'){hit(434,4,44,42,'inspect');return;}
+ if(['chart','inspect'].includes(id)){
+  hit(246,0,44,42,'expanded');hit(0,92,480,168,'inspect');
+ }
+ if(id==='samples')hit(0,121,480,140,'inspect');
+ if(['chart','inspect','samples','record','chart-first','chart-empty'].includes(id)){
   const active=id==='record'||id==='chart-first';
   hit(0,0,52,48,'home');
   hit(289,4,89,42,active?'chart-first':'chart');hit(383,4,89,42,'samples');
-  hit(8,264,42,48,'chart');hit(90,264,42,48,'chart-empty');hit(137,264,42,48,'samples');
+  hit(8,264,42,48,'chart');hit(90,264,42,48,'chart-empty');hit(137,264,42,48,'chart');
   hit(355,264,117,48,active?'chart':'record');
   if(id==='record')hit(8,110,464,147,'chart-first');
   return;

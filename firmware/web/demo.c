@@ -131,12 +131,7 @@ EXPORT(start) void start(void){
     for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
     solis_soc(78);
     voltage_chart_init();
-    vc_group_t *g=&g_vc_state.groups[0];
-    g->valid=1;g->count=VC_MAX_POINTS;
-    for(int i=0;i<VC_MAX_POINTS;i++){
-        g->points[i].volt_mv=3400+i*8/5+i%8*5;
-        g->points[i].cap_uah=i*10000;
-    }
+    simulate_charge_log();
     for(int i=0;i<59;i++){
         lv_tick_inc(500);
         float p[]={i<11?20:65,i<25?50:100,i<15?0:18-(i%9)*.22f,0};

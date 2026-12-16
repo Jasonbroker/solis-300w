@@ -23,6 +23,10 @@
     }
     for (const b of buttons) if (b.disabled === Boolean(home)) b.disabled = !home;
     if (performance.now() < toastUntil) return;
+    const log = api.log_view();
+    if (log === 2) return announce('拖动读数 · 点右上角收起');
+    if (log === 3) return announce('上下滚动查看明细 · 点一行定位到曲线');
+    if (log === 1 && !api.recording()) return announce('横轴为记录时长 · 拖动查看读数 · 点顶部四角图标放大');
     announce(api.recording() ? '录制中 · 1 分钟约等于 1 秒' :
       home ? 'LVGL 交互演示 · 模拟数据' : '点左上角返回 · 可拖动列表');
   }
@@ -125,8 +129,9 @@
   },{passive:false});
   canvas.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !pointer && !api.home()) {
-      api.pointer(25,22,1);
-      api.pointer(25,22,0);
+      const x = api.log_view() === 2 ? 456 : 25;
+      api.pointer(x,22,1);
+      api.pointer(x,22,0);
     }
   });
   window.addEventListener('blur',release);
@@ -147,12 +152,18 @@
   });
   mode.addEventListener('click',() => switchMode(!running));
   async function init() {
-    const res = await fetch('solis.wasm');
+    const res = await fetch('solis.wasm?v=log1');
     if (!res.ok) throw new Error('LVGL ' + res.status);
     module = await WebAssembly.compile(await res.arrayBuffer());
     reset();
     mode.hidden = false;
     switchMode(true);
+    if (new URLSearchParams(location.search).get('view') === 'log') {
+      api.pointer(320,65,1);
+      api.pointer(320,65,0);
+      draw(40);
+      updateControls();
+    }
   }
   if (ctx && 'WebAssembly' in window) init().catch(err => {
     console.warn(err);

@@ -15,3 +15,4 @@ void check_port_states(void);
 void verify_ports(unsigned mask);
 void check_missing_temp(void);
 void color_reference(void);
+void simulate_charge_log(void);
