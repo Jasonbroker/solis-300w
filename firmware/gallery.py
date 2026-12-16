@@ -81,7 +81,7 @@ figure{margin:10px 0;position:relative}img{width:100%;display:block;aspect-ratio
 <figure><img id="screenImg" width="480" style="height:auto" alt="Solis 3"></figure>
 <footer id="loads"><button data-id="idle">全空闲</button><button data-id="mixed">两路工作</button><button data-id="home">三路工作</button><button data-id="active">四路工作</button></footer>
 <footer class="links"><button data-id="home">首页</button><button data-id="battery">电芯</button><button data-id="dc">直流</button><button data-id="chart">曲线</button><button data-id="settings">设置</button><button data-id="bq">BQ</button></footer>
-<small>480 × 320 · RGB565 模拟输出。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。点功率卡查看记录。页面使用模拟快照，滚动可切换部分列表。预览不会写入设备。</small></main>
+<small>480 × 320 · 模拟输出。配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。日光使用原生微彩，其他主题默认减蓝 4、减绿 3。点功率卡查看记录。页面使用模拟快照，滚动可切换部分列表。预览不会写入设备。</small></main>
 <script>
 const data=IMAGES, names=NAMES, $=s=>document.querySelector(s), picker=$('#menu'), view=$('figure');
 const themes=PALETTES,modes=Object.keys(themes);

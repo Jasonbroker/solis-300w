@@ -83,6 +83,7 @@ p{font-size:12px;line-height:1.6;margin:0;opacity:.8}
 <img width="480" height="320" alt="Solis 3 首页模拟数据">
 <nav><button>无补偿</button><button>默认补偿</button><button>校色页</button><button>充电中</button><button hidden></button></nav>
 <p aria-live="polite"></p>
+<small>配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。</small>
 <h2>日间<small>点击色卡切换主题</small></h2><div class="grid"></div>
 <h2>夜间</h2><div class="grid"></div>
 </main>
