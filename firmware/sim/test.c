@@ -2,6 +2,7 @@
 #include "sys_config.h"
 #include "ertc.h"
 #include "SW6306.h"
+volatile uint8_t g_dc_apply_req,g_input_apply_req;
 #include "dc_ctrl.h"
 #include "language.h"
 #include "screen_C_ui.h"
@@ -58,7 +59,9 @@ static void sample(const char *name,int16_t mv[6],bool connected,bool balancing)
  solis_home_cells(567);
  if(name)snap(name);
 }
+void check_power_flow(void);
 void run_pages(void){
+ check_power_flow();
  check_link();
  uint32_t baseline=0;
  check_theme_config();

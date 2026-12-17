@@ -4,7 +4,7 @@
 #include "lvgl.h"
 #include "language.h"
 #include "sys_config.h"
-#include "SW6306.h"
+#include "power_flow.h"
 #include "INA226.h"
 #include "gui_guider.h"
 #include "FreeRTOS.h"
@@ -730,28 +730,7 @@ void voltage_chart_task(void)
     if(dt_ms > 5000) dt_ms = 500;
 
     /* 计算总电流(带符号): 放电为负, 充电为正 (符合BQ40Z80规范) */
-    float total_current_a = 0.0f;
-
-    /* SW6306 Dev1: 放电为负, 充电为正 */
-    if(SW6306_Dev1.data.sys_state.discharge)
-        total_current_a -= SW6306_Dev1.data.adc_data[3];
-    else if(SW6306_Dev1.data.sys_state.charge)
-        total_current_a += SW6306_Dev1.data.adc_data[3];
-
-    /* SW6306 Dev2: 放电为负, 充电为正 */
-    if(SW6306_Dev2.data.sys_state.discharge)
-        total_current_a -= SW6306_Dev2.data.adc_data[3];
-    else if(SW6306_Dev2.data.sys_state.charge)
-        total_current_a += SW6306_Dev2.data.adc_data[3];
-
-    /* SW6306 Dev3: 放电为负, 充电为正 */
-    if(SW6306_Dev3.data.sys_state.discharge)
-        total_current_a -= SW6306_Dev3.data.adc_data[3];
-    else if(SW6306_Dev3.data.sys_state.charge)
-        total_current_a += SW6306_Dev3.data.adc_data[3];
-
-    /* INA226: 硬件接线方向和SW6306相反,需取反使方向一致(充电为正,放电为负) */
-    total_current_a -= (float)ina226_dev.Result.Current_uA / 1000000.0f;
+    float total_current_a = flow_battery_amps(flow_dc_mode(), now, ina226_dev.Result.Current_uA);
 
     /* 累计容量(uAh): 无论充电还是放电,容量都按绝对值递增 */
     /* 公式: Q(uAh) = |I(A)| * t(ms) / 3.6 */

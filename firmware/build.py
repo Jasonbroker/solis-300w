@@ -54,7 +54,7 @@ for entry in project.iter('FilePath'):
     override = Path('src') / src.name
     sources.append(override if override.exists() else src)
 sources += [Path('platform/math_abi.c'), Path('platform/heap_limit.c'),
-            startup/'startup_at32f435_437.s', Path('src/usb_upgrade.c')]
+            startup/'startup_at32f435_437.s', Path('src/usb_upgrade.c'), Path('src/power_flow.c')]
 if len({s.name.lower() for s in sources}) != len(sources):
     raise ValueError('Duplicate object names in SDK project')
 

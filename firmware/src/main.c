@@ -20,6 +20,7 @@
 #include "i2c.h"
 #include "ft6236.h"
 #include "SW6306.h"
+#include "power_flow.h"
 #include "INA226.h"
 
 #include "FreeRTOS.h"
@@ -328,7 +329,9 @@ static void screen_c_battery_refresh(void)
     lv_label_set_text(g_scui.cap_val[3], cbuf);
     uint16_t mv=soc_get_ina226_voltage_mv();
     bool measured=bq40z80_is_online();
-    int32_t ma=measured?g_bq_cur_ma:battery_get_total_current_ma();
+    int32_t ma=measured ? g_bq_cur_ma :
+        (int32_t)(1000.0f * flow_battery_amps(flow_dc_mode(), xTaskGetTickCount(),
+                                            ina226_dev.Result.Current_uA));
     int ntc[]={g_adc_sample_data.ntc1_temp,g_adc_sample_data.ntc2_temp,
                g_adc_sample_data.ntc3_temp,g_adc_sample_data.ntc4_temp,
                g_adc_sample_data.ntc5_temp,g_adc_sample_data.ntc6_temp};
@@ -441,23 +444,11 @@ void task_lvgl_gui_func(void *pvParameters)
         {
             sw6306_disp_cnt = 0;
 
-            /* SW6306 设备1 数据 */
-            float vbus = SW6306_Dev1.data.adc_data[0];
-            float ibus = SW6306_Dev1.data.adc_data[1];
-            float pbus = vbus * ibus;
-            uint8_t fc_ind = SW6306_Dev1.data.fc_info.fast_charge_ind;
-
-            /* SW6306 设备2 数据 */
-            float vbus2 = SW6306_Dev2.data.adc_data[0];
-            float ibus2 = SW6306_Dev2.data.adc_data[1];
-            float pbus2 = vbus2 * ibus2;
-            uint8_t fc_ind2 = SW6306_Dev2.data.fc_info.fast_charge_ind;
-
-            /* SW6306 设备3 数据 */
-            float vbus3 = SW6306_Dev3.data.adc_data[0];
-            float ibus3 = SW6306_Dev3.data.adc_data[1];
-            float pbus3 = vbus3 * ibus3;
-            uint8_t fc_ind3 = SW6306_Dev3.data.fc_info.fast_charge_ind;
+            uint8_t mode = flow_dc_mode();
+            uint32_t now = xTaskGetTickCount();
+            port_flow_t ports[3];
+            for(unsigned i=0; i<3; i++)
+                ports[i] = flow_read(i, i==2 ? mode : MODE_USB, now);
 
             /* INA226 设备4 数据 */
             float vbus4 =  ina226_dev.Result.BusVoltage_uV / 1000000.0f;
@@ -490,39 +481,29 @@ void task_lvgl_gui_func(void *pvParameters)
                 /* XT30原始电流符号(ibus4上面已取绝对值): >0.3A输出 / <-0.3A输入 */
                 float i_ina_raw = (float)ina226_dev.Result.Current_uA / 1000000.0f;
 
-                cv[0] = vbus;  cc[0] = ibus;  cw[0] = pbus;  fci[0] = fc_ind;
-                cv[1] = vbus2; cc[1] = ibus2; cw[1] = pbus2; fci[1] = fc_ind2;
-                cv[2] = vbus3; cc[2] = ibus3; cw[2] = pbus3; fci[2] = fc_ind3;
-                cv[3] = vbus4; cc[3] = ibus4; cw[3] = pbus4; fci[3] = 0;
-
-                /* 方向: 0=输出 1=输入 2=空闲(CH1~3按sys_state, CH4按XT30电流符号) */
-                dir[0] = SW6306_Dev1.data.sys_state.charge ? 1 :
-                         (SW6306_Dev1.data.sys_state.discharge ? 0 : 2);
-                dir[1] = SW6306_Dev2.data.sys_state.charge ? 1 :
-                         (SW6306_Dev2.data.sys_state.discharge ? 0 : 2);
-                dir[2] = SW6306_Dev3.data.sys_state.charge ? 1 :
-                         (SW6306_Dev3.data.sys_state.discharge ? 0 : 2);
-                dir[3] = (i_ina_raw > 0.3f) ? 0 : ((i_ina_raw < -0.3f) ? 1 : 2);
-                /* 插入判定: 只认电流与充放状态(|I|>50mA或该芯片正在充/放)。
-                 * 不能用电压判插入——SW6306输出口空口常态带5V(VBUS>0.5V恒真导致
-                 * 没插线也显示PLUG, 2026-11-02真机验证), 也不用REG0x1D在线位
-                 * (真机实测语义与注释相反: 未插=1/插入=0) */
-                plug[0] = (cc[0] > 0.05f) || (cc[0] < -0.05f) || (dir[0] != 2);
-                plug[1] = (cc[1] > 0.05f) || (cc[1] < -0.05f) || (dir[1] != 2);
-                plug[2] = (cc[2] > 0.05f) || (cc[2] < -0.05f) || (dir[2] != 2);
-                /* XT30/INA226无插入检测引脚: 同样只认电流(空口带电压不算) */
-                plug[3] = (i_ina_raw > 0.05f) || (i_ina_raw < -0.05f);
-
-                float input=0,output=0;
-                for(ri=0;ri<4;ri++){
-                    if(!plug[ri])continue;
-                    float watts=cw[ri]<0?-cw[ri]:cw[ri];
-                    if(dir[ri]==0)output+=watts;
-                    if(dir[ri]==1)input+=watts;
+                for(ri=0; ri<3; ri++){
+                    cv[ri] = ports[ri].volts;
+                    cc[ri] = ports[ri].amps;
+                    cw[ri] = cv[ri] * cc[ri];
+                    fci[ri] = ports[ri].protocol;
+                    dir[ri] = ports[ri].direction;
+                    plug[ri] = ports[ri].connected;
                 }
-                bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
+                cv[3] = vbus4; cc[3] = ibus4; cw[3] = pbus4; fci[3] = 0;
+                dir[3] = i_ina_raw > 0.3f ? FLOW_OUT :
+                         i_ina_raw < -0.3f ? FLOW_IN : FLOW_UNKNOWN;
+                plug[3] = i_ina_raw > 0.05f || i_ina_raw < -0.05f;
+
+                float input,output;
+                flow_totals(cw,dir,plug,&input,&output);
+
+                /* Inferred direction must never grant an IAP request. */
+                System_status usb3 = SW6306_Dev3.data.sys_state;
+                bool usb_ok=mode==MODE_USB && !usb3.discharge && dir[2]!=FLOW_OUT;
                 bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
-                          !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
+                          ports[0].valid && ports[1].valid && ports[2].valid &&
+                          !plug[0] && !plug[1] && !plug[3] &&
+                          (!plug[2] || (usb3.charge && dir[2]==FLOW_IN));
                 solis_usb_poll(usb_ok && lv_tick_get()>2000, idle);
                 solis_port_sample(cw,plug);
                 solis_totals(input,output);
@@ -553,8 +534,8 @@ void task_lvgl_gui_func(void *pvParameters)
                         if(!plug[ri] || fci[ri] > 15) fci[ri] = 0;
                         const char *protocol=fc_names[fci[ri]];
                         if(ri==2){
-                            if(g_mppt_in_on)protocol="MPPT";
-                            else if(g_dc_in_on||g_dc_output_on)protocol="DC";
+                            if(mode==MODE_MPPT)protocol="MPPT";
+                            else if(mode==MODE_DC_IN || mode==MODE_DC_OUT)protocol="DC";
                         }
                         lv_label_set_text(g_scui.ch_pill[ri],protocol);
                     } else {
@@ -709,10 +690,35 @@ void task_i2c_hw1_func(void *pvParameters)
     }
 }
 
-/* 硬件I2C2任务: SW6306设备1 */
-/* shared with task_i2c_hw2 sw6306 stall handling + stage timing */
-static uint8_t  s_sw_last_ps = 0xFFU;  /* 上次端口状态字节(0x1D): 翻转=插拔事件(检测变化不依赖位的语义方向, 避开"未插=1/插入=0"语义混乱) */
+/* Keep the SDK bus order. Each worker owns one converter. No extra reads. */
+static void poll_converter(unsigned port, SW6306_DeviceTypeDef *dev)
+{
+    static uint8_t previous[3] = {0xff,0xff,0xff};
+    static uint8_t last_mode = MODE_USB;
+    uint8_t mode = port==2 ? flow_dc_mode() : MODE_USB;
+    bool ok = sw6306_read_port_status(dev)==0;
+    /* Only use REG1D changes for cache invalidation. An empty USB port
+     * can still have 5V, and the online bits vary across boards. */
+    uint8_t state = *(uint8_t *)&dev->data.port_state;
+    if(ok && previous[port]!=state){
+        previous[port] = state;
+        dev->data.adc_data[0] = dev->data.adc_data[1] = 0;
+        dev->data.fc_info.fast_charge_ind = 0;
+    }
+    /* Always complete all four calls, even if one failed. */
+    if(sw6306_read_system_status(dev)!=0) ok = false;
+    if(sw6306_read_adc(dev)!=0) ok = false;
+    if(sw6306_read_status_all(dev)!=0) ok = false;
+    if(port==2){
+        /* The SDK applies a DC switch in stages. Drop the first cycle
+         * and any sample spanning a switch rather than relabel old watts. */
+        if(mode!=last_mode || mode!=flow_dc_mode()) ok = false;
+        last_mode = mode;
+    }
+    flow_publish(port,&dev->data,ok,mode,xTaskGetTickCount());
+}
 
+/* 硬件I2C2任务: SW6306设备1 */
 /* 读取指定MAC子命令的32位状态值, 返回格式: [count][MAC命令2B][数据4B] */
 static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
 {
@@ -843,24 +849,7 @@ void task_i2c_hw2_func(void *pvParameters)
         }
 
         {
-            /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
-             * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
-            sw6306_read_port_status(&SW6306_Dev1);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
-            {   /* 插拔事件(端口状态字节翻转, 芯片硬件检测微秒级翻转): 立即清V/I与协议缓存,
-                 * UI(50ms)即刻响应, 不等芯片ADC读数自然衰减(输出电容+内部平均滤波衰减可达6~30秒)。
-                 * 不清sys_state: 充电宝充电(IN)不依赖A/C口, 拔线不应影响方向徽章 */
-                uint8_t ps = *(uint8_t *)&SW6306_Dev1.data.port_state;
-                if(ps != s_sw_last_ps)
-                {
-                    s_sw_last_ps = ps;
-                    SW6306_Dev1.data.adc_data[0] = 0.0f;
-                    SW6306_Dev1.data.adc_data[1] = 0.0f;
-                    SW6306_Dev1.data.fc_info.fast_charge_ind = 0;
-                }
-            }
-            sw6306_read_system_status(&SW6306_Dev1);  /* 再读0x18+0x19,更新sys_state供adc使用 */
-            sw6306_read_adc(&SW6306_Dev1);
-            sw6306_read_status_all(&SW6306_Dev1);     /* 读0x0E~0x15状态寄存器 */
+            poll_converter(0,&SW6306_Dev1);
 
         /* BQ连接开关运行时切换请求(UI开关回调置值): 1=立即探测上线 2=立即离线 */
         if(g_bq_detect_req != 0U)
@@ -962,21 +951,7 @@ void task_i2c_hw3_func(void *pvParameters)
             g_small_current_req2 = 0xFF;
         }
 
-        sw6306_read_port_status(&SW6306_Dev2);
-        {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1逻辑, 三通道行为一致便于对照测试) */
-            static uint8_t s_hw3_last_ps = 0xFFU;
-            uint8_t ps2 = *(uint8_t *)&SW6306_Dev2.data.port_state;
-            if(ps2 != s_hw3_last_ps)
-            {
-                s_hw3_last_ps = ps2;
-                SW6306_Dev2.data.adc_data[0] = 0.0f;
-                SW6306_Dev2.data.adc_data[1] = 0.0f;
-                SW6306_Dev2.data.fc_info.fast_charge_ind = 0;
-            }
-        }
-        sw6306_read_system_status(&SW6306_Dev2);
-        sw6306_read_adc(&SW6306_Dev2);
-        sw6306_read_status_all(&SW6306_Dev2);
+        poll_converter(1,&SW6306_Dev2);
 
         if(++status_cnt >= 10)
         {
@@ -986,12 +961,23 @@ void task_i2c_hw3_func(void *pvParameters)
     }
 }
 
+/* The ordinary I2C4 write helper ignores NACKs. Only retry the idempotent
+ * ADC selector. Retrying commands such as reset would change their semantics. */
+static uint8_t write_converter3(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    if(reg==0x30 && len==1) return I2C4_SW_WriteBytesWithAck(addr,reg,buf,len);
+    return I2C4_SW_WriteBytes(addr,reg,buf,len);
+}
+
 /* 软件I2C任务: SW6306设备3+INA226 */
 void task_i2c_sw_func(void *pvParameters)
 {
     (void)pvParameters;
 
     vTaskDelay(pdMS_TO_TICKS(500));
+
+    if(SW6306_Dev3.i2c_write == I2C4_SW_WriteBytes)
+        SW6306_Dev3.i2c_write = write_converter3;
 
     /* Dev3协议开关:CH3口无协议设置UI,固定全部使能 */
     SW6306_Dev3.cfg.ufcs  = 1;
@@ -1047,21 +1033,7 @@ void task_i2c_sw_func(void *pvParameters)
             static uint8_t ina_retry = 0;
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
         }
-        sw6306_read_port_status(&SW6306_Dev3);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
-        {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1/2逻辑, 三通道行为一致便于对照测试) */
-            static uint8_t s_dev3_last_ps = 0xFFU;
-            uint8_t ps3 = *(uint8_t *)&SW6306_Dev3.data.port_state;
-            if(ps3 != s_dev3_last_ps)
-            {
-                s_dev3_last_ps = ps3;
-                SW6306_Dev3.data.adc_data[0] = 0.0f;
-                SW6306_Dev3.data.adc_data[1] = 0.0f;
-                SW6306_Dev3.data.fc_info.fast_charge_ind = 0;
-            }
-        }
-        sw6306_read_system_status(&SW6306_Dev3);  /* 再读0x18+0x19,更新sys_state供adc使用 */
-        sw6306_read_adc(&SW6306_Dev3);
-        sw6306_read_status_all(&SW6306_Dev3);       /* 读0x0E~0x15状态寄存器 */
+        poll_converter(2,&SW6306_Dev3);
 
         if(++status_cnt >= 10)
         {

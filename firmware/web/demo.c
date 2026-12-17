@@ -2,6 +2,8 @@
 #include "sys_config.h"
 #include "ertc.h"
 #include "SW6306.h"
+#include "power_flow.h"
+volatile uint8_t g_dc_apply_req,g_input_apply_req;
 #include "dc_ctrl.h"
 #include "language.h"
 #include "screen_C_ui.h"
@@ -86,11 +88,12 @@ static void sample(void){
         volts[2]=dc_in?12:g_dc_volt_mv/1000.f;
         watts[2]=volts[2]*(dc_in?1.5f:LV_MIN(2.f,g_dc_curr_ma/1000.f));
     }else watts[2]-=(step%9)*.22f;
-    float input=0,output=0;
+    float input,output;
+    uint8_t dir[4];
     for(int i=0;i<4;i++){
         bool in=i==1 || (i==2 && dc_in);
         if(!connected[i])watts[i]=0;
-        if(in)input+=watts[i];else output+=watts[i];
+        dir[i]=in?FLOW_IN:FLOW_OUT;
         lv_label_set_text(g_scui.ch_dir[i],!connected[i]?"IDLE":in?"IN":"OUT");
         lv_label_set_text(g_scui.ch_pill[i],connected[i]?protocols[i]:"");
         char w[16]="--.-W",v[16]="--.-V",a[16]="--.-A";
@@ -104,6 +107,7 @@ static void sample(void){
         lv_label_set_text(g_scui.ch_i[i],a);
         solis_port(i,connected[i]?(int)in:2,connected[i]);
     }
+    flow_totals(watts,dir,connected,&input,&output);
     net=input-output-(input+output)*.02f;
     solis_totals(input,output);
     solis_port_sample(watts,connected);

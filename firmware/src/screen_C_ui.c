@@ -591,9 +591,8 @@ static lv_point_t points[2][60];
 static unsigned history[2][60],filled;
 void solis_totals(float input,float output){
  static uint32_t last;
- if(filled && lv_tick_elaps(last)<500)return;
- last=lv_tick_get();
- if(filled<60)filled++;
+ // Keep totals in the same frame as port readings. Only the traces run at 2 Hz.
+ bool sample=!filled || lv_tick_elaps(last)>=500;
  for(int i=0;i<2;i++){
   unsigned v=(unsigned)((i?output:input)*10+0.5f);
   char buf[20];snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
@@ -601,10 +600,14 @@ void solis_totals(float input,float output){
 #ifdef SOLIS_SIM
   assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
 #endif
-  lv_label_set_text(totals[i],buf);
+  if(strcmp(lv_label_get_text(totals[i]),buf))lv_label_set_text(totals[i],buf);
+  if(!sample)continue;
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
   history[i][59]=v;
  }
+ if(!sample)return;
+ last=lv_tick_get();
+ if(filled<60)filled++;
  unsigned peak=100;
  for(int i=0;i<2;i++)for(int j=0;j<60;j++)if(history[i][j]>peak)peak=history[i][j];
  for(int i=0;i<2;i++){
