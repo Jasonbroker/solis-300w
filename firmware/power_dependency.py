@@ -1,0 +1,51 @@
+"""Use one V7 SDK interface for both libraries. No fallback between backends."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+
+
+def tokens(path):
+    code = path.read_text(encoding='utf-8-sig')
+    code = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', code, flags=re.S)
+    return re.findall(r'\w+|[^\s\w]', code)
+
+
+def api_digest(folder):
+    # The public package carries a digest of declarations, not the SDK headers.
+    declarations = {p.name: tokens(p) for p in sorted(folder.glob('*.h'))}
+    if len(declarations) != 19:
+        raise ValueError('Expected all 19 OpenPt V7 headers')
+    return hashlib.sha256(json.dumps(declarations, sort_keys=True).encode()).hexdigest()
+
+
+def beta_library(package, api, prefix):
+    manifest = json.loads((package/'manifest.json').read_text())
+    if manifest['abi'] != 3 or manifest['target'] != 'AT32F435ZMT7-m4f-hard-short-enums':
+        raise ValueError('Incompatible Power Core package, expected V7 ABI 3')
+    lib = package/'libsolis_power.a'
+    headers = sorted((package/'include').glob('*.h'))
+    expected = api_digest(package/'include') if headers else manifest['api_sha256']
+    if api_digest(api) != expected:
+        raise ValueError('OpenPt and Power Core declarations differ')
+    files = [lib, *headers]
+    hashes = {str(p.relative_to(package)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+    if hashes != manifest['files']:
+        raise ValueError('Modified Power Core dependency')
+    if subprocess.check_output([prefix+'ar','t',lib], text=True).splitlines() != ['spc.o']:
+        raise ValueError('Unexpected Power Core archive')
+    exported = subprocess.check_output([prefix+'nm','-g','--defined-only',lib], text=True)
+    entries = re.findall(r'^[0-9a-f]+ ([A-Z]) (.+)$', exported, re.M)
+    # Pin the complete V7 name set, including entries this application never calls.
+    inventory = ''.join(n+'\n' for n in sorted(name for _,name in entries))
+    if (hashlib.sha256(inventory.encode()).hexdigest() !=
+            '4001cfb18e0a6f5799e7d1e46db49760970e208c1eb354e1a8cc740d756e75a4' or
+            sum(kind=='T' for kind,_ in entries)!=360 or
+            not {'g_soc','g_battery','app_uid_verify_check','sw6306_read_adc'} <= {n for _,n in entries}):
+        raise ValueError('Incomplete V7 interface')
+    names = subprocess.check_output([prefix+'nm','--defined-only',lib], text=True)
+    if any(not re.fullmatch('pc_[0-9a-f]+', n) for n in re.findall(r'^[0-9a-f]+ [a-z] (.+)$', names, re.M)):
+        raise ValueError('Unmasked local symbol')
+    print('Beta dependency', hashes[lib.name], flush=True)
+    return lib

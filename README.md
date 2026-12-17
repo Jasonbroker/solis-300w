@@ -1,6 +1,8 @@
 # Solis 300W
 
-LBDZ 300W 充电模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
+基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
+
+**v0.3.0-beta.1 测试版**沿用 v0.2.2 的页面和功率统计逻辑，使用独立编译的 Solis Power Core。硬件保护、满载和异常工况仍需验证。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
 
 ![日光柔白首页，LVGL 模拟数据](docs/home.png)
 
@@ -44,6 +46,10 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 八套主题 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
+| `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 八套主题 |
+| `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
+
+默认编译 v0.2.2 原厂库版。编译 v0.3.0-beta.1 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
 默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
@@ -51,4 +57,4 @@ python3 swatches.py
 
 [产品与交互](docs/product.md) · [色彩与校色](docs/color.md) · [USB 升级](docs/usb.md)
 
-仓库内应用源码采用 [MIT](LICENSE) 许可。FreeRTOS 移植文件保留各自的 MIT 版权声明。原厂 SDK、闭源电源库、原厂固件、字库及工具链由使用者另行提供，不包含在本仓库的授权范围内。
+仓库内应用源码采用 [MIT](LICENSE) 许可，不涵盖 `firmware/deps/power-core/` 中的二进制依赖。该库所用字模见 [OFL](firmware/deps/power-core/OFL.txt)。FreeRTOS 移植文件保留各自的 MIT 版权声明。原厂 SDK、闭源电源库、原厂固件、字库及工具链由使用者另行提供，不包含在本仓库的授权范围内。

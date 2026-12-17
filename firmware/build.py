@@ -14,10 +14,16 @@ from prepare import linker_script, power_archive
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--dev', action='store_true', help='Include RGB565 calibration and test chart')
+parser.add_argument('--power', choices=['vendor','beta'], default='vendor')
+parser.add_argument('--core-dist', type=Path, help='Verified private build/dist package, beta only')
 args = parser.parse_args()
+if args.core_dist and args.power!='beta':
+    parser.error('--core-dist requires --power beta')
+beta = args.power == 'beta'
+package = args.core_dist.resolve() if args.core_dist else None
 root = Path(__file__).resolve().parent
 os.chdir(root)
-out = Path('build') / ('dev' if args.dev else 'release')
+out = Path('build') / (('beta-' if beta else '') + ('dev' if args.dev else 'release'))
 out.mkdir(parents=True, exist_ok=True)
 sdk = Path(os.environ.get('SOLIS_SDK', Path.home()/'Downloads/LBDZ_300W_APP_OpenPt')).expanduser().resolve()
 mdk = sdk/'LBDZ_APP_300W/mdk_v5'
@@ -59,7 +65,13 @@ if len({s.name.lower() for s in sources}) != len(sources):
     raise ValueError('Duplicate object names in SDK project')
 
 linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld')
-power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
+if beta:
+    from power_dependency import beta_library
+    library = beta_library(package or root/'deps/power-core', mdk.parent/'api', prefix)
+    flags.append('-DSOLIS_BETA=1')
+else:
+    power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
+    library = out/'power.a'
 write_icons(out/'home_icons.h')
 write_home_fonts(sdk/'LBDZ_APP_300W', out / 'home_fonts.h')
 subprocess.run(['python3','theme_font.py',out/'picker_font.h'],check=True)
@@ -80,7 +92,7 @@ with ThreadPoolExecutor(6) as pool:
     objects = list(pool.map(compile_source, sources))
 elf = out/'app.elf'
 subprocess.run([cc,*cpu,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
-                '--specs=nosys.specs',*objects,out/'power.a','-lm','-o',elf],check=True)
+                '--specs=nosys.specs',*objects,library,'-lm','-o',elf],check=True)
 subprocess.run([prefix+'size',elf],check=True)
 subprocess.run([prefix+'objcopy','-O','binary',elf,out/'app.bin'],check=True)
 subprocess.run([sys.executable,'platform/verify.py',out],check=True)
@@ -95,6 +107,13 @@ if not args.dev:
 for name in excluded:
     if name in symbols:
         raise RuntimeError('Unexpected UI symbol '+name)
-dest = Path('SOLIS3-DEV.BIN' if args.dev else 'SOLIS3.BIN')
+link = (out/'app.map').read_text()
+uses_core = 'libsolis_power.a(spc.o)' in link
+uses_vendor = 'power.a(' in link.replace('libsolis_power.a(', '')
+if (uses_vendor, uses_core) != (not beta, beta):
+    raise RuntimeError('Wrong or mixed power library')
+if 'app_uid_verify_check' not in symbols:
+    raise RuntimeError('Missing board verification')
+dest = Path('SOLIS3' + ('-BETA' if beta else '') + ('-DEV' if args.dev else '') + '.BIN')
 shutil.copyfile(out/'app.bin',dest)
 print('Verified',dest)

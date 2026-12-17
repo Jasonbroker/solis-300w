@@ -1,5 +1,9 @@
 #pragma once
+#ifdef SOLIS_BETA
+#define SOLIS_VERSION "v0.3.0-beta.1"
+#else
 #define SOLIS_VERSION "v0.2.2"
+#endif
 #include "lvgl.h"
 
 // Only development builds expose the panel calibration tools.

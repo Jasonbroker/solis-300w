@@ -16,3 +16,6 @@ firmware/preview.html
 __pycache__/
 
 .venv/
+
+!firmware/deps/power-core/libsolis_power.a
+firmware/deps/power-core/include/
