@@ -1,5 +1,20 @@
 'use strict';
 
+// The download and release links work even when the API is unavailable.
+async function showStableVersion() {
+  try {
+    const response = await fetch('https://api.github.com/repos/Jasonbroker/solis-300w/releases/latest', {cache: 'no-cache'});
+    if (!response.ok) return;
+    const release = await response.json();
+    if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return;
+    if (!release.assets.some(file => file.name === 'APP.BIN' && file.state === 'uploaded')) return;
+    document.getElementById('release-version').textContent = 'Solis ' + release.tag_name + ' 正式版';
+  } catch {
+    // Keep the version-independent label if offline or rate limited.
+  }
+}
+showStableVersion();
+
 const screenImage = document.querySelector('#screen img');
 const themes = document.querySelector('#themes');
 for (const [label, key, swatch] of [

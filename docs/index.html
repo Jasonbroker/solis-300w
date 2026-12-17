@@ -10,7 +10,7 @@ layout: null
   <meta name="description" content="狼兵电子 DIY PD 300W 模块购买与交流、Solis 非官方固件下载及使用手册。交互查看八种主题、端口功率、电池温度、充放电记录和设置。">
   <link rel="icon" href="sun.svg">
   <link rel="stylesheet" href="manual.css?v=3">
-  <script defer src="manual.js?v=3"></script>
+  <script defer src="manual.js?v=4"></script>
   <script defer src="demo.js?v=log1"></script>
 </head>
 <body id="top">
@@ -68,16 +68,16 @@ layout: null
   </div>
   <section id="download" class="wrap release" aria-label="固件下载">
     <div class="release-row">
-      <strong>Solis v0.2.1 正式版</strong>
-      <a class="download" href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.2.1/APP.BIN" aria-describedby="compatibility">
+      <strong id="release-version">Solis 最新正式版</strong>
+      <a class="download" href="https://github.com/Jasonbroker/solis-300w/releases/latest/download/APP.BIN" aria-describedby="compatibility">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
         </svg>
         下载固件 <span>APP.BIN</span>
       </a>
-      <a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.1">GitHub 发布页 ↗</a>
+      <a href="https://github.com/Jasonbroker/solis-300w/releases/latest">GitHub 发布页 ↗</a>
     </div>
-    <p id="compatibility">仅适用于 V7 应用布局。使用原厂电源库，支持按时长查看充放电记录。</p>
+    <p id="compatibility">仅适用于 V7 应用布局。v0.2.2 修复首页功率跳变，保留加粗字体。记录页横轴为采样序号，在线演示显示时长。</p>
   </section>
   <section id="module" class="wrap module" aria-labelledby="module-name">
     <div>
