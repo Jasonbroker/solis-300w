@@ -1,6 +1,6 @@
 #pragma once
 #ifdef SOLIS_BETA
-#define SOLIS_VERSION "v0.3.0-beta.2+19"
+#define SOLIS_VERSION "v0.3.0-beta.2+20"
 #else
 #define SOLIS_VERSION "v0.2.2"
 #endif
