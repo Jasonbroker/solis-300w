@@ -2,9 +2,9 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**v0.3.0-beta.2+10 测试版**沿用 v0.2.2 的页面和功率统计逻辑，使用独立编译的 Solis Power Core。硬件保护、满载和异常工况仍需验证。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+**v0.3.0-beta.2+11 测试版**沿用 v0.2.2 的页面和功率统计逻辑，使用独立编译的 Solis Power Core。硬件保护、满载和异常工况仍需验证。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
 
-本次按 V7 保留 ADC 滤波器重新初始化时的预留字节，修正旧版独立绘图接口的像素发送、文字透明背景和数字格式。保留 +9 的 BQ 温度换算修复。现有 LVGL 页面、功率刷新节奏和读取失败时保留上次数据的行为保持不变。
+本次按 V7 的顺序更新三路 SW6306 的充放电、Type-C 和协议状态。保留 v0.2.2 的功率显示刷新节奏和读取失败时沿用已有字段的处理，未修改 I²C 时序、充电参数或硬件授权。
 
 ![日光柔白首页，LVGL 模拟数据](docs/home.png)
 
@@ -51,7 +51,7 @@ python3 swatches.py
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 八套主题 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
-默认编译 v0.2.2 原厂库版。编译 v0.3.0-beta.2+10 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
+默认编译 v0.2.2 原厂库版。编译 v0.3.0-beta.2+11 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
 默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
