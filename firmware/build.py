@@ -57,6 +57,8 @@ for entry in project.iter('FilePath'):
         continue
     if src.name == 'port.c':
         src = Path('platform/port/port.c')
+    if beta and src.name == 'lv_port_indev_template.c':
+        src = Path('platform/touch_input.c')
     override = Path('src') / src.name
     sources.append(override if override.exists() else src)
 sources += [Path('platform/math_abi.c'), Path('platform/heap_limit.c'),
