@@ -23,6 +23,9 @@ assert v[1]==elf.header.e_entry and not needed-active
 assert [i for i,x in enumerate(v) if not x]==[7, 8, 9, 10, 13, 86, 90, 91, 95, 96, 101, 102, 103, 104, 105, 106, 109, 111, 112, 113, 114, 115, 116, 117]
 for s in elf.iter_segments():
  if s['p_type']!='PT_LOAD':continue
+ assert s['p_flags'] & 3 != 3, 'Writable executable segment'
+ if s['p_vaddr'] < 0x20000000:
+  assert not s['p_flags'] & 2, 'Writable flash segment'
  print(hex(s['p_paddr']),hex(s['p_vaddr']),s['p_filesz'],s['p_memsz'])
  if s['p_filesz']:
   k=s['p_paddr']-base

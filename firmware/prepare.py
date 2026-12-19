@@ -1,6 +1,7 @@
 """Prepare GNU linker inputs from the local OpenPt SDK. The SDK stays read-only."""
 import hashlib
 import io
+import re
 import subprocess
 from elftools.elf.elffile import ELFFile
 
@@ -19,6 +20,13 @@ def linker_script(source, target):
         if text.count(old) != 1:
             raise ValueError(f'Unexpected SDK linker script at {old}')
         text = text.replace(old, new)
+    # Initializer tables are read directly from flash. GCC marks the
+    # inputs writable by default, which would make the code segment RWX.
+    for section in ('.preinit_array', '.init_array', '.fini_array'):
+        text, count = re.subn(r'(?m)^([ \t]*' + re.escape(section) + r')[ \t]*:',
+                              r'\1 (READONLY) :', text)
+        if count != 1:
+            raise ValueError(f'Unexpected SDK array section {section}')
     start = text.index('/* Remove information from the standard libraries */')
     end = text.index('.ARM.attributes 0', start)
     target.write_text(text[:start] + text[end:])
