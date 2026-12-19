@@ -2,7 +2,7 @@
   "abi": 3,
   "target": "AT32F435ZMT7-m4f-hard-short-enums",
   "files": {
-    "libsolis_power.a": "82add2c76ad046568fc471876a8ba932daa31198653f384a6012422e66918d81"
+    "libsolis_power.a": "949ee9636f28a2fcffb95a4dba6f57d44a116a56cdc7515985a7a3cfa6252808"
   },
   "api_sha256": "16137f3c990c33aebe24127c3c9ca5f96ba77ca334e9160a083e661b7d434e9a"
 }
