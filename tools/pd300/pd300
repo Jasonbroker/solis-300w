@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+if [ ! -x "$here/build/usb_iap" ] || [ "$here/../../firmware/usb_iap.c" -nt "$here/build/usb_iap" ]; then
+    /bin/sh "$here/prepare.sh"
+fi
+exec /usr/bin/python3 -I "$here/flash.py" "$@"
