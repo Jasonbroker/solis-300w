@@ -351,6 +351,19 @@ static void temperature_label(lv_obj_t *label,float degrees)
     }else lv_label_set_text(label,"NA");
 }
 
+#ifdef SOLIS_BETA
+static void (*panel_flush)(lv_disp_drv_t *, const lv_area_t *, lv_color_t *);
+
+static void flush_area(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *pixels)
+{
+    /* LVGL waits for the previous DMA before handing us the next area.
+     * The IRQ clears flushing, so LVGL normally skips the idle wait_cb
+     * that resets the V7 driver's timeout counter. Reset it before launch. */
+    lcd_ili9488_flush_wait_cb(drv);
+    panel_flush(drv, area, pixels);
+}
+#endif
+
 void task_lvgl_gui_func(void *pvParameters)
 {
     (void)pvParameters;
@@ -358,6 +371,15 @@ void task_lvgl_gui_func(void *pvParameters)
 
     lv_init();
     lv_port_disp_init();
+#ifdef SOLIS_BETA
+    lv_disp_t *display = lv_disp_get_default();
+    lv_disp_drv_t *drv = display ? display->driver : NULL;
+    if(drv && drv->wait_cb == lcd_ili9488_flush_wait_cb &&
+       drv->flush_cb && drv->flush_cb != flush_area) {
+        panel_flush = drv->flush_cb;
+        drv->flush_cb = flush_area;
+    }
+#endif
     lv_port_indev_init();
 
     // Reuse LVGL's initial screen. No generated dashboard or floating toolbar.
