@@ -6,13 +6,13 @@ import subprocess
 from elftools.elf.elffile import ELFFile
 
 
-def linker_script(source, target):
+def linker_script(source, target, *, origin=0x08020000, length=3568*1024):
     text = source.read_text()
     # Use the V7 application slot and include both ARMCC and GCC section names.
     for old, new in [
         ('_estack = 0x20060000;', '_estack = 0x2005FFF8;'),
         ('_Min_Stack_Size = 0x400;', '_Min_Stack_Size = 0x800;'),
-        ('0x08000000, LENGTH = 4032K', '0x08020000, LENGTH = 3568K'),
+        ('0x08000000, LENGTH = 4032K', f'0x{origin:08x}, LENGTH = {length//1024}K'),
         ('*(.text)', 'KEEP(*(.text.Reset_Handler))\n    *(.text)'),
         ('*(.text*)', '*(.text*)\n    *(i.* .rev16_text .revsh_text .rrx_text)'),
         ('*(.rodata*)', '*(.rodata*)\n    *(.constdata)'),

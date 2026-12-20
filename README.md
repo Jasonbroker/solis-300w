@@ -58,9 +58,9 @@ python3 swatches.py
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 八套主题 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
-默认编译 v0.2.2 原厂库版。编译 v0.3.0-beta.2+37 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
+默认编译 v0.2.2 原厂库版。本分支编译普通 v0.3.0-beta.2+38 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
-默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+以上构建走普通 V7 升级，起始地址 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[BL2 开发升级](docs/dev-loader.md) 使用独立构建入口和 A/B 两个地址，仍在离线验证阶段。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
 ## 文档与许可
 

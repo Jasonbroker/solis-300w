@@ -6,9 +6,11 @@ if not __debug__: raise RuntimeError("Verification requires assertions")
 out=Path(sys.argv[1])
 data=(out/'app.bin').read_bytes()
 elf=ELFFile(open(out/'app.elf','rb'))
-base=0x8020000
+slot=sys.argv[2] if len(sys.argv)>2 else None
+base={None:0x08020000, 'A':0x08040400, 'B':0x08200400}[slot]
+limit=base+0x19bc00 if slot else 0x0839c000
 assert elf.get_section_by_name('.isr_vector')['sh_addr']==base
-assert len(data)<0x839c000-base
+assert len(data)<limit-base
 def table(b):
  v=struct.unpack_from('<131I',b)
  assert 0x20000000<v[0]<=0x20060000 and v[0]%8==0

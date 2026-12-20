@@ -16,7 +16,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--dev', action='store_true', help='Include RGB565 calibration and test chart')
 parser.add_argument('--power', choices=['vendor','beta'], default='vendor')
 parser.add_argument('--core-dist', type=Path, help='Verified private build/dist package, beta only')
+parser.add_argument('--dev-slot', choices=['A','B'], help='BL2 development app only, see loader/build_loader.py')
 args = parser.parse_args()
+if args.dev_slot and args.power!='beta':
+    parser.error('BL2 requires --power beta')
 if args.core_dist and args.power!='beta':
     parser.error('--core-dist requires --power beta')
 beta = args.power == 'beta'
@@ -24,6 +27,8 @@ package = args.core_dist.resolve() if args.core_dist else None
 root = Path(__file__).resolve().parent
 os.chdir(root)
 out = Path('build') / (('beta-' if beta else '') + ('dev' if args.dev else 'release'))
+if args.dev_slot:
+    out = Path('build/loader')/args.dev_slot
 out.mkdir(parents=True, exist_ok=True)
 sdk = Path(os.environ.get('SOLIS_SDK', Path.home()/'Downloads/LBDZ_300W_APP_OpenPt')).expanduser().resolve()
 mdk = sdk/'LBDZ_APP_300W/mdk_v5'
@@ -49,6 +54,10 @@ includes = max((e.text or '' for e in project.iter('IncludePath')), key=len)
 flags = ['-I'+str(sdk_path(s)) for s in includes.split(';')]
 flags += ['-D'+s for s in project.find('.//Define').text.split(',')]
 flags += [f'-DSOLIS_DEV_MODE={int(args.dev)}']
+if args.dev_slot:
+    slot=int(args.dev_slot=='B')
+    origin=(0x08200000 if slot else 0x08040000)+1024
+    flags+=['-Iloader',f'-DSOLIS_DEV_SLOT={slot}']
 exclude = {'games_menu.c','power_waveform.c','battery_soc_ui.c','flip_clock.c'}
 sources = []
 for entry in project.iter('FilePath'):
@@ -66,7 +75,12 @@ sources += [Path('platform/math_abi.c'), Path('platform/heap_limit.c'),
 if len({s.name.lower() for s in sources}) != len(sources):
     raise ValueError('Duplicate object names in SDK project')
 
-linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld')
+template=startup/'linker/AT32F435xM_FLASH.ld'
+if args.dev_slot:
+    linker_script(template,out/'app.ld',origin=origin,length=0x19bc00)
+    sources.append(Path('loader/state.c'))
+else:
+    linker_script(template,out/'app.ld')
 if beta:
     sources.append(Path('src/bq_view.c'))
     from power_dependency import beta_library
@@ -82,6 +96,14 @@ subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
 
 def compile_source(src):
+    # The SDK SystemInit runs before main, so relocate its VTOR too.
+    if args.dev_slot and src.name=='system_at32f435_437.c':
+        import re
+        code,count=re.subn(rb'(#define VECT_TAB_OFFSET[ \t]+)0x0\b',
+                           lambda m:m.group(1)+hex(origin-0x08000000).encode(),src.read_bytes())
+        if count!=1: raise RuntimeError('Unexpected SDK vector offset')
+        src=out/src.name
+        src.write_bytes(code)
     obj = out/(src.name+'.o')
     options = [cc,*cpu,'-Os','-fshort-enums','-fshort-wchar','-fno-strict-aliasing',
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
@@ -94,11 +116,11 @@ def compile_source(src):
 with ThreadPoolExecutor(6) as pool:
     objects = list(pool.map(compile_source, sources))
 elf = out/'app.elf'
-subprocess.run([cc,*cpu,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
+subprocess.run([cc,*cpu,*(['-Wl,-z,max-page-size=1024'] if args.dev_slot else []),'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
                 '--specs=nosys.specs',*objects,library,'-lm','-o',elf],check=True)
 subprocess.run([prefix+'size',elf],check=True)
 subprocess.run([prefix+'objcopy','-O','binary',elf,out/'app.bin'],check=True)
-subprocess.run([sys.executable,'platform/verify.py',out],check=True)
+subprocess.run([sys.executable,'platform/verify.py',out]+([args.dev_slot] if args.dev_slot else []),check=True)
 symbols = subprocess.check_output([prefix+'nm',elf],text=True)
 excluded = ['cdc_msc_class_handler','msc_disk_write','hid_iap_class_handler','games_menu',
             'icon_settings_games','lang_games','setup_scr_screen_', 'ui_interact_init',
@@ -117,6 +139,16 @@ if (uses_vendor, uses_core) != (not beta, beta):
     raise RuntimeError('Wrong or mixed power library')
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
+if args.dev_slot:
+    import json
+    if 'developer_request' not in symbols or bytes.fromhex('00e03908') in (out/'app.bin').read_bytes():
+        raise RuntimeError('Unsafe loader target or legacy flag address')
+    if args.dev_slot=='A':
+        (out/'inputs.json').write_text(json.dumps(dict(cc=str(cc),cpu=cpu,
+            flags=[f for f in flags if not f.startswith('-DSOLIS_DEV_SLOT')],
+            objects=list(map(str,objects)),template=str(template),library=str(library))))
+    print('Verified BL2 slot',args.dev_slot,hex(origin))
+    sys.exit()
 dest = Path('SOLIS3' + ('-BETA' if beta else '') + ('-DEV' if args.dev else '') + '.BIN')
 shutil.copyfile(out/'app.bin',dest)
 print('Verified',dest)

@@ -3,6 +3,9 @@
 #include "usb_core.h"
 #include "cdc_msc_desc.h"
 #include "usb_upgrade.h"
+#ifdef SOLIS_DEV_SLOT
+#include "loader.h"
+#endif
 #include "sys_config.h"
 #include "bg_selector.h"
 #include "solis.h"
@@ -59,6 +62,9 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
         if(q->bmRequestType==0xc0 && q->bRequest==0x51 && q->wValue==0x534c &&
            !q->wIndex && q->wLength==sizeof reply){
             uint16_t t=upgrade_probe(&link,sample_time);
+#ifdef SOLIS_DEV_SLOT
+            reply[6]=2+SOLIS_DEV_SLOT;
+#endif
             reply[7]=t!=0;
             reply[8]=t;
             reply[9]=t>>8;
@@ -73,7 +79,17 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
             usbd_ctrl_send_status(dev);
             return USB_OK;
         }
+#ifdef SOLIS_DEV_SLOT
+        // Read-only identifier of the signed image currently executing.
+        if(q->bmRequestType==0xc0 && q->bRequest==0x55 && q->wValue==0x3244 &&
+           !q->wIndex && q->wLength==32 && solis_dev_ready){
+            usbd_ctrl_send(dev,(uint8_t*)slot_base(SOLIS_DEV_SLOT),32);
+            return USB_OK;
+        }
+        if(q->bmRequestType==0x40 && q->bRequest==0x54 && q->wValue==0x3244 &&
+#else
         if(q->bmRequestType==0x40 && q->bRequest==0x52 && q->wValue==0x4950 &&
+#endif
            !q->wLength && upgrade_accept(&link,q->wIndex,sample_time)){
             usbd_ctrl_send_status(dev);
             return USB_OK;
@@ -87,6 +103,11 @@ static usbd_class_handler control={
 };
 void solis_usb_init(void){
     // Retain the board's language, manufacturer and silicon serial callbacks.
+#ifdef SOLIS_DEV_SLOT
+    // Distinguish BL2 apps from the legacy pd300 tool (bcdDevice 0300).
+    device[12]=1;
+    config[16]=2;
+#endif
     descriptors=cdc_msc_desc_handler;
     descriptors.get_device_descriptor=dev_desc;
     descriptors.get_device_configuration=cfg_desc;
@@ -128,6 +149,9 @@ void solis_usb_poll(bool can_attach,bool idle){
         last_activity=sample_time;
     }
     bool ready=attached && idle && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE;
+#ifdef SOLIS_DEV_SLOT
+    ready=ready && solis_dev_ready && solis_dev_idle;
+#endif
     if(!ready || cancelled || !link.requested){
         if(notice){
             lv_obj_del(notice);
@@ -162,5 +186,11 @@ void solis_usb_poll(bool can_attach,bool idle){
     usb_disconnect(otg_core_struct.usb_reg);
     sys_config_flush_now();
     firmware_upgrade_trigger();
+#ifdef SOLIS_DEV_SLOT
+    // Only reached on failure. Leave no pending request or countdown.
+    upgrade_clear(&link);
+    lv_obj_del(notice);
+    notice=NULL;
+#endif
 }
 #endif

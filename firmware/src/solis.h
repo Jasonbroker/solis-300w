@@ -1,6 +1,14 @@
 #pragma once
 #ifdef SOLIS_BETA
+#ifdef SOLIS_DEV_SLOT
+#if SOLIS_DEV_SLOT==0
+#define SOLIS_VERSION "v0.3.0-beta.2+38 BL2-A"
+#else
+#define SOLIS_VERSION "v0.3.0-beta.2+38 BL2-B"
+#endif
+#else
 #define SOLIS_VERSION "v0.3.0-beta.2+38"
+#endif
 #else
 #define SOLIS_VERSION "v0.2.2"
 #endif

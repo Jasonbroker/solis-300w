@@ -52,3 +52,7 @@ static inline unsigned awake_left(awake_lease_t *lease,uint32_t now){
 }
 void solis_usb_init(void);
 void solis_usb_poll(bool can_attach,bool idle);
+
+#ifdef SOLIS_DEV_SLOT
+extern bool solis_dev_ready, solis_dev_idle;
+#endif

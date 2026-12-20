@@ -25,7 +25,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def firmware(path, digest):
+def firmware(path, digest, initial_bl2=False):
     data = Path(path).read_bytes()
     require(hashlib.sha256(data).hexdigest() == digest.lower(), '固件 SHA-256 不匹配')
     require(524 <= len(data) < 0x37c000, '固件长度异常')
@@ -33,7 +33,22 @@ def firmware(path, digest):
     require(0x20000000 < vectors[0] <= 0x20060000 and vectors[0] % 8 == 0
             and vectors[1] and all(not x or (x & 1 and 0x8020000 <= x < 0x8020000 + len(data))
                                    for x in vectors[1:]), '不符合 V7 应用向量表')
-    version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ / V[0-9.]+', data)
+    if initial_bl2:
+        # The first install is an explicit, separate operation. Neither
+        # a raw slot nor a signed update alone is a V7 application.
+        require(0x20000 + 1548 <= len(data) <= 0x20000 + 0x19c000 and
+                all(not v or v < 0x08040000 for v in vectors[1:]), 'BL2 初装区不符')
+        magic, base, length = struct.unpack_from('<8sII', data, 0x20000 + 64)
+        require(magic == b'SLV7BL2\1' and base == 0x08040000 and
+                length + 0x20000 == len(data) and length % 4 == 0, 'BL2 初装包缺少 A 区')
+        app = struct.unpack_from('<131I', data, 0x20400)
+        require(0x20000000 < app[0] <= 0x20060000 and app[0] % 8 == 0 and app[1] and
+                all(not v or (v & 1 and base + 1548 <= v < base + length) for v in app[1:]),
+                'BL2 初装应用向量表不符')
+        version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ BL2-A / V[0-9.]+', data[0x20400:])
+    else:
+        require(data[0x20040:0x20048] != b'SLV7BL2\1', 'BL2 初装必须单独指定')
+        version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ / V[0-9.]+', data)
     require(version, '找不到 Solis 版本')
     print(version.group().decode(), len(data), 'bytes', digest, flush=True)
     return data
@@ -199,7 +214,7 @@ def write_device(args):
         size = struct.unpack('<I', fcntl.ioctl(fd, 0x40046418, bytes(4)))[0]
         count = struct.unpack('<Q', fcntl.ioctl(fd, 0x40086419, bytes(8)))[0]
         require((size, count) == (BLOCK, COUNT), '打开的分区块大小或容量不符')
-        data = firmware(args.bin, args.sha256)
+        data = firmware(args.bin, args.sha256, args.initial_bl2)
         writes = plan(fd, data)
         require(not check(args.serial, disk) and stat.S_ISBLK(os.fstat(fd).st_mode)
                 and os.fstat(fd).st_rdev == os.stat(path).st_rdev, '分区变化或重新挂载')
@@ -212,7 +227,7 @@ def write_device(args):
 
 def update(args):
     require(os.geteuid() != 0, '请勿用 sudo 运行主程序')
-    firmware(args.bin, args.sha256)
+    firmware(args.bin, args.sha256, args.initial_bl2)
     if args.check:
         print('只读检查', detect(args.serial))
         return
@@ -241,7 +256,7 @@ def run_session(args):
             require(not check(args.serial, disk), '卸载失败')
             sp.run(['/usr/bin/sudo', '/usr/bin/python3', '-I', HERE / 'flash.py',
                     args.bin, '--serial', args.serial, '--sha256', args.sha256,
-                    '--write', disk], check=True)
+                    *(['--initial-bl2'] if args.initial_bl2 else []), '--write', disk], check=True)
             break
         time.sleep(0.5)
     else:
@@ -251,6 +266,8 @@ def run_session(args):
         time.sleep(1)
         if detect(args.serial)[0] == APP:
             status = sp.run([USB, '--status'], capture_output=True, text=True, timeout=8)
+            if args.initial_bl2 and 'BL2 slot A' not in status.stdout:
+                continue
             if args.serial in status.stdout and ('Ready' in status.stdout or 'Busy.' in status.stderr):
                 print('同一设备已回连并响应。请在屏幕核对版本，USB 不报告版本。')
                 return
@@ -261,6 +278,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('bin', type=Path)
     parser.add_argument('--serial', required=True)
+    parser.add_argument('--initial-bl2', action='store_true', help='仅用于首次安装经过验证的 V7 BL2+A 组合包')
     parser.add_argument('--sha256', required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--check', action='store_true')

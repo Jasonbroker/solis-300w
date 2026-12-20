@@ -802,6 +802,21 @@ static void advanced_save_cb(lv_event_t * e)
     }
 }
 /* ---------- 固件升级触发 ---------- */
+#ifdef SOLIS_DEV_SLOT
+#include "loader.h"
+bool solis_dev_ready, solis_dev_idle;
+
+// Both the panel and the USB countdown end here. A failed request must
+// return to the running app, never fall back to the factory erase path.
+void firmware_upgrade_trigger(void)
+{
+    if(!solis_dev_ready || !solis_dev_idle || !developer_request()){
+        if(upgrade_status)lv_label_set_text(upgrade_status,"BL2 unavailable");
+        return;
+    }
+    NVIC_SystemReset();
+}
+#else
 /* 跳转标志B地址(跟IAP约定一致, 独立2KB扇区) */
 #define IAP_JUMP_FLAG_ADDR   0x0839E000
 #define IAP_JUMP_FLAG        0x4A554150
@@ -819,6 +834,8 @@ void firmware_upgrade_trigger(void)
 
     NVIC_SystemReset();
 }
+
+#endif
 
 #if SOLIS_DEV_MODE
 // A live, isolated sample lets the user tune their panel without changing

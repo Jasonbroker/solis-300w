@@ -1,0 +1,159 @@
+"""Solis BL2 updater for an already provisioned board. No disk/MSC fallback."""
+import argparse
+from functools import lru_cache
+import hashlib
+from pathlib import Path
+import re
+import struct
+import time
+
+APP, BOOT = 0x0301, 0x0302
+FRAME = 1024
+BASES = (0x08040000, 0x08200000)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify_image(data, sha, pub):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    require(hashlib.sha256(data).hexdigest() == sha.lower(), 'SHA-256 mismatch')
+    require(1548 <= len(data) <= 0x19c000 and len(data) % 4 == 0, 'Size')
+    magic, base, length = struct.unpack_from('<8sII', data, 64)
+    require(magic == b'SLV7BL2\1' and base in BASES and length == len(data), 'BL2 header')
+    Ed25519PublicKey.from_public_bytes(pub).verify(data[:64], data[64:])
+    v = struct.unpack_from('<131I', data, FRAME)
+    require(0x20000000 < v[0] <= 0x20060000 and v[0] % 8 == 0 and v[1] and
+            all(x == 0 or (x & 1 and base+1548 <= x < base+length) for x in v[1:]), 'Vectors')
+    return BASES.index(base)
+
+
+@lru_cache(maxsize=1)
+def backend():
+    import usb.backend.libusb1 as libusb
+    # A macOS Python environment can omit Homebrew from its search path.
+    for path in ('/opt/homebrew/lib/libusb-1.0.dylib', '/usr/local/lib/libusb-1.0.dylib'):
+        if Path(path).is_file():
+            driver = libusb.get_backend(find_library=lambda _: path)
+            if driver is not None:
+                return driver
+    driver = libusb.get_backend()
+    require(driver is not None, 'libusb-1.0 unavailable')
+    return driver
+
+
+def find(serial, mode):
+    import usb.core
+    matches = []
+    for d in usb.core.find(find_all=True, backend=backend(), idVendor=0x2e3c, idProduct=0x5760, bcdDevice=mode):
+        if d.serial_number != serial:
+            continue
+        cfg = d.get_active_configuration()
+        it = cfg[(0, 0)]
+        require(cfg.bNumInterfaces == 1 and it.bNumEndpoints == 0 and
+                it.bInterfaceClass == 255 and it.bInterfaceSubClass == 0x53 and
+                it.bInterfaceProtocol == (2 if mode == APP else 3) and
+                d.product == ('Solis 3 USB' if mode == APP else 'Solis BL2'), 'Unexpected interface')
+        matches.append(d)
+    require(len(matches) <= 1, 'Ambiguous serial')
+    return matches[0] if matches else None
+
+
+def read(d, cmd, length=12):
+    buf = bytes(d.ctrl_transfer(0xc0, cmd, 0x534c if cmd == 0x51 else 0x3244, 0, length, 5000))
+    require(len(buf) == length, 'Short reply')
+    return buf
+
+
+def app_state(d):
+    buf = read(d, 0x51)
+    require(buf[:6] == b'SOLIS3' and buf[6] in (2, 3), 'Not a BL2 application')
+    return buf[6]-2, int.from_bytes(buf[8:10], 'little') if buf[7] == 1 else 0
+
+
+def boot_state(d, slot):
+    buf = read(d, 0x60)
+    require(buf[:5] == b'SLB2\1' and buf[5] == slot, 'Wrong target slot')
+    require(buf[6] in (0, 1, 2), 'Device rejected frame or signature')
+    return buf[6], buf[7], int.from_bytes(buf[8:10], 'little')
+
+
+def wait_for(serial, mode):
+    deadline = time.monotonic()+35
+    while time.monotonic() < deadline:
+        dev = find(serial, mode)
+        if dev is not None:
+            return dev
+        time.sleep(0.25)
+    raise TimeoutError('No matching device after reset')
+
+
+def transfer(d, data, slot, pub):
+    require(boot_state(d, slot) == (0, 0, 0), 'Session already in progress')
+    require(read(d, 0x62, 32) == pub, 'Bootloader signing key mismatch')
+    for index, offset in enumerate(range(0, len(data), FRAME)):
+        frame = data[offset:offset+FRAME].ljust(FRAME, b'\xff')
+        sent = d.ctrl_transfer(0x40, 0x61, 0x3244, index, frame, 5000)
+        require(sent == FRAME, 'Short write')
+        deadline = time.monotonic()+10
+        while True:
+            status, busy, count = boot_state(d, slot)
+            if not busy:
+                require(count == index+1, 'Unexpected acknowledgement')
+                require(status == (2 if offset+FRAME >= len(data) else 1), 'Unexpected phase')
+                break
+            if time.monotonic() > deadline:
+                raise TimeoutError('Frame timeout')
+            time.sleep(0.003)
+
+
+def update(serial, data, slot, check, pub):
+    app = find(serial, APP)
+    boot = find(serial, BOOT)
+    require((app is None) != (boot is None), 'Expected one provisioned BL2 device')
+    if app is not None:
+        current, token = app_state(app)
+        require(current != slot, 'Image targets the active slot')
+        require(token, 'Busy, unconfirmed or unavailable')
+    else:
+        require(boot_state(boot, slot) == (0, 0, 0), 'Bootloader not ready')
+        require(read(boot, 0x62, 32) == pub, 'Bootloader signing key mismatch')
+    print('Checked', serial, 'target', 'AB'[slot], flush=True)
+    if check:
+        return
+    if app is not None:
+        require(app.ctrl_transfer(0x40, 0x54, 0x3244, token, None, 2500) == 0, 'Request failed')
+        boot = wait_for(serial, BOOT)
+    transfer(boot, data, slot, pub)
+    print('Inactive image checked by BL2. Waiting for trial confirmation.', flush=True)
+    app = wait_for(serial, APP)
+    deadline = time.monotonic()+20
+    while True:
+        current, token = app_state(app)
+        require(current == slot, 'Previous image booted')
+        if token:
+            break
+        if time.monotonic() > deadline:
+            raise TimeoutError('App connected without confirming readiness')
+        time.sleep(0.25)
+    require(read(app, 0x55, 32) == data[:32], 'Running image mismatch')
+    print('Confirmed', serial, 'slot', 'AB'[slot], hashlib.sha256(data).hexdigest())
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('image', type=Path)
+    parser.add_argument('--serial', required=True)
+    parser.add_argument('--sha256', required=True)
+    parser.add_argument('--public-key', required=True, type=Path)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument('--check', action='store_true')
+    action.add_argument('--send', action='store_true')
+    args = parser.parse_args()
+    require(re.fullmatch('[0-9A-F]{12}', args.serial), 'Expected device serial')
+    binary = args.image.read_bytes()
+    pub = args.public_key.read_bytes()
+    target = verify_image(binary, args.sha256, pub)
+    update(args.serial, binary, target, args.check, pub)

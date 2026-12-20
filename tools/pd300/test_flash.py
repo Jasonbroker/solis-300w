@@ -97,10 +97,24 @@ class TestUSB(unittest.TestCase):
     @patch('flash.sp.run')
     def test_sequence(self, run, *unused):
         run.return_value = SimpleNamespace(stdout='Solis 3 USB  '+ 'A'*12 +'\nReady', stderr='')
-        f.run_session(SimpleNamespace(serial='A'*12, bin='mock', sha256='test', check=False))
+        f.run_session(SimpleNamespace(serial='A'*12, bin='mock', sha256='test', check=False, initial_bl2=False))
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual([cmd[1] for cmd in commands], ['-v','--enter','unmount','/usr/bin/python3','--status'])
         self.assertEqual(commands[3][-2:], ['--write','disk7s1'])
+
+
+    @patch('flash.time.sleep')
+    @patch('flash.check', return_value=None)
+    @patch('flash.detect', side_effect=[(f.BOOT,'disk7s1'),(f.APP,None),(f.APP,None)])
+    @patch('flash.sp.run')
+    def test_initial_bl2_requires_developer_app(self, run, *unused):
+        normal = SimpleNamespace(stdout='Solis 3 USB  '+ 'A'*12 +'\nReady', stderr='')
+        dev = SimpleNamespace(stdout='Solis 3 USB  '+ 'A'*12 +'\nBL2 slot A\nReady', stderr='')
+        run.side_effect = [None, None, normal, dev]
+        f.run_session(SimpleNamespace(serial='A'*12, bin='mock', sha256='test', initial_bl2=True))
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands[1][-3:], ['--initial-bl2','--write','disk7s1'])
+        self.assertEqual([cmd[1] for cmd in commands[2:]], ['--status','--status'])
 
 
 if __name__ == '__main__':

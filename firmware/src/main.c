@@ -108,7 +108,11 @@ INA226 ina226_dev;
 /* APP链接基址: 默认0x08020000(新IAP布局, IAP占前128KB); 定义APP_BASE_OLDIAP则链接0x08006000
  * (老IAP布局, IAP仅占前24KB)。oldIAP工程(APP_300W_SW3606X3_oldIAP.uvprojx)的Define里定义
  * APP_BASE_OLDIAP, 给仍刷老IAP固件的板子出兼容APP */
-#ifdef APP_BASE_OLDIAP
+#ifdef SOLIS_DEV_SLOT
+#include "loader.h"
+static bool trial_boot;
+#define APP_VTOR_OFFSET (slot_base(SOLIS_DEV_SLOT)+HEADER-0x08000000u)
+#elif defined(APP_BASE_OLDIAP)
 #define APP_VTOR_OFFSET              0x6000   /* 老 IAP 布局: APP 位于 0x08006000 */
 #else
 #define APP_VTOR_OFFSET              0x20000  /* 新 IAP 布局: APP 位于 0x08020000 */
@@ -162,6 +166,10 @@ int main(void)
 
     /* SPI Flash, USB MSC要用 */
     spi_flash_init();
+#ifdef SOLIS_DEV_SLOT
+    boot_state boot;
+    if(state_load(&boot))trial_boot=boot.phase==TRIAL && boot.slot!=SOLIS_DEV_SLOT;
+#endif
 
     usb_gpio_config();
 
@@ -548,6 +556,20 @@ void task_lvgl_gui_func(void *pvParameters)
                 bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
                 bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
                           !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
+#ifdef SOLIS_DEV_SLOT
+                // Confirm only after the GUI and the I2C task have both run.
+                static bool storage, tested;
+                if(!storage)storage=developer_storage_ready();
+                if(storage && !tested && lv_tick_get()>=5000 && g_hw2_hb_tick &&
+                   lv_tick_elaps(g_hw2_hb_tick)<1000){
+                    tested=true;
+                    solis_dev_ready=developer_confirm();
+                }
+                if(trial_boot && !solis_dev_ready && lv_tick_get()>=15000)
+                    NVIC_SystemReset();
+                solis_dev_idle=usb_ok && !s_pwoff_cnt && !plug[0] && !plug[1] &&
+                               !plug[3] && (!plug[2] || dir[2]==1);
+#endif
                 solis_usb_poll(usb_ok && lv_tick_get()>2000, idle);
                 solis_port_sample(cw,plug);
                 solis_totals(input,output);
@@ -925,6 +947,9 @@ void task_i2c_hw2_func(void *pvParameters)
             bq_config_poll();
         }
         bool balance_busy=balance_icon_poll();
+#ifdef SOLIS_DEV_SLOT
+        g_hw2_hb_tick=lv_tick_get();
+#endif
 #ifdef SOLIS_BETA
         // Leave the SBS and port sampling schedule intact. No MAC access
         // during DF operations, on the SBS tick or on the balance icon tick.
@@ -1233,112 +1258,7 @@ void TMR2_GLOBAL_IRQHandler(void)
  * USB 底层驱动函数
  * ============================================================ */
 
-void usb_clock48m_select(usb_clk48_s clk_s)
-{
-    crm_clocks_freq_type clocks_struct;
-
-    if(clk_s == USB_CLK_HICK)
-    {
-        crm_usb_clock_source_select(CRM_USB_CLOCK_SOURCE_HICK);
-        crm_periph_clock_enable(CRM_ACC_PERIPH_CLOCK, TRUE);
-        acc_write_c1(7980);
-        acc_write_c2(8000);
-        acc_write_c3(8020);
-
-#if (USB_ID == 0)
-        acc_sof_select(ACC_SOF_OTG1);
-#else
-        acc_sof_select(ACC_SOF_OTG2);
-#endif
-        acc_calibration_mode_enable(ACC_CAL_HICKTRIM, TRUE);
-    }
-    else
-    {
-        crm_clocks_freq_get(&clocks_struct);
-        switch(clocks_struct.sclk_freq)
-        {
-            case 48000000:   crm_usb_clock_div_set(CRM_USB_DIV_1);   break;
-            case 72000000:   crm_usb_clock_div_set(CRM_USB_DIV_1_5); break;
-            case 96000000:   crm_usb_clock_div_set(CRM_USB_DIV_2);   break;
-            case 120000000:  crm_usb_clock_div_set(CRM_USB_DIV_2_5); break;
-            case 144000000:  crm_usb_clock_div_set(CRM_USB_DIV_3);   break;
-            case 168000000:  crm_usb_clock_div_set(CRM_USB_DIV_3_5); break;
-            case 192000000:  crm_usb_clock_div_set(CRM_USB_DIV_4);   break;
-            case 216000000:  crm_usb_clock_div_set(CRM_USB_DIV_4_5); break;
-            case 240000000:  crm_usb_clock_div_set(CRM_USB_DIV_5);   break;
-            case 264000000:  crm_usb_clock_div_set(CRM_USB_DIV_5_5); break;
-            case 288000000:  crm_usb_clock_div_set(CRM_USB_DIV_6);   break;
-            default: break;
-        }
-    }
-}
-
-void usb_gpio_config(void)
-{
-    gpio_init_type gpio_init_struct;
-    crm_periph_clock_enable(OTG_PIN_GPIO_CLOCK, TRUE);
-    gpio_default_para_init(&gpio_init_struct);
-
-    gpio_init_struct.gpio_drive_strength = GPIO_DRIVE_STRENGTH_STRONGER;
-    gpio_init_struct.gpio_out_type  = GPIO_OUTPUT_PUSH_PULL;
-    gpio_init_struct.gpio_mode = GPIO_MODE_MUX;
-    gpio_init_struct.gpio_pull = GPIO_PULL_NONE;
-
-    gpio_init_struct.gpio_pins = OTG_PIN_DP | OTG_PIN_DM;
-    gpio_init(OTG_PIN_GPIO, &gpio_init_struct);
-    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_DP_SOURCE, OTG_PIN_MUX);
-    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_DM_SOURCE, OTG_PIN_MUX);
-
-#ifdef USB_SOF_OUTPUT_ENABLE
-    crm_periph_clock_enable(OTG_PIN_SOF_GPIO_CLOCK, TRUE);
-    gpio_init_struct.gpio_pins = OTG_PIN_SOF;
-    gpio_init(OTG_PIN_SOF_GPIO, &gpio_init_struct);
-    gpio_pin_mux_config(OTG_PIN_SOF_GPIO, OTG_PIN_SOF_SOURCE, OTG_PIN_MUX);
-#endif
-
-#ifndef USB_VBUS_IGNORE
-    gpio_init_struct.gpio_pins = OTG_PIN_VBUS;
-    gpio_init_struct.gpio_pull = GPIO_PULL_UP;
-    gpio_pin_mux_config(OTG_PIN_GPIO, OTG_PIN_VBUS_SOURCE, OTG_PIN_MUX);
-    gpio_init(OTG_PIN_GPIO, &gpio_init_struct);
-#endif
-}
-
-#ifdef USB_LOW_POWER_WAKUP
-void usb_low_power_wakeup_config(void)
-{
-    exint_init_type exint_init_struct;
-    crm_periph_clock_enable(CRM_SCFG_PERIPH_CLOCK, TRUE);
-    exint_default_para_init(&exint_init_struct);
-
-    exint_init_struct.line_enable = TRUE;
-    exint_init_struct.line_mode = EXINT_LINE_INTERRUPT;
-    exint_init_struct.line_select = OTG_WKUP_EXINT_LINE;
-    exint_init_struct.line_polarity = EXINT_TRIGGER_RISING_EDGE;
-    exint_init(&exint_init_struct);
-    nvic_irq_enable(OTG_WKUP_IRQ, 0, 0);
-}
-
-void OTG_WKUP_HANDLER(void)
-{
-    exint_flag_clear(OTG_WKUP_EXINT_LINE);
-}
-#endif
-
-void OTG_IRQ_HANDLER(void)
-{
-    usbd_irq_handler(&otg_core_struct);
-}
-
-void usb_delay_ms(uint32_t ms)
-{
-    delay_ms(ms);
-}
-
-void usb_delay_us(uint32_t us)
-{
-    delay_us(us);
-}
+#include "../platform/usb_board.inc"
 
 /* 刷新 DC 输入警告标签语言 */
 void refresh_label_vin_tishi_lang(void)

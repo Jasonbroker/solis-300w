@@ -9,14 +9,14 @@
 static int open_board(libusb_device *dev,libusb_device_handle **out,char serial[64]){
     struct libusb_device_descriptor d;
     if(libusb_get_device_descriptor(dev,&d) || d.idVendor!=0x2e3c ||
-       d.idProduct!=0x5760 || d.bcdDevice!=0x0300)return 0;
+       d.idProduct!=0x5760 || (d.bcdDevice!=0x0300 && d.bcdDevice!=0x0301))return 0;
     struct libusb_config_descriptor *cfg;
     if(libusb_get_active_config_descriptor(dev,&cfg))return 0;
     int ok=cfg->bNumInterfaces==1 && cfg->interface[0].num_altsetting==1;
     if(ok){
         const struct libusb_interface_descriptor *i=cfg->interface[0].altsetting;
         ok=i->bInterfaceNumber==0 && i->bNumEndpoints==0 && i->bInterfaceClass==0xff &&
-           i->bInterfaceSubClass==0x53 && i->bInterfaceProtocol==1;
+           i->bInterfaceSubClass==0x53 && i->bInterfaceProtocol==(d.bcdDevice==0x0301 ? 2 : 1);
     }
     libusb_free_config_descriptor(cfg);
     if(!ok)return 0;
@@ -31,7 +31,7 @@ static int open_board(libusb_device *dev,libusb_device_handle **out,char serial[
         return 0;
     }
     *out=h;
-    return 1;
+    return d.bcdDevice==0x0301 ? 2 : 1;
 }
 int main(int argc,char **argv){
     int enter=argc==3 && !strcmp(argv[1],"--enter") && strlen(argv[2])==12;
@@ -48,11 +48,12 @@ int main(int argc,char **argv){
     ssize_t count=libusb_get_device_list(NULL,&devices);
     if(count<0){libusb_exit(NULL);return 1;}
     libusb_device_handle *board=NULL;
-    int code=1;
+    int code=1,protocol=0;
     for(ssize_t i=0;i<count;i++){
         char serial[64]={0};
         libusb_device_handle *h;
-        if(!open_board(devices[i],&h,serial))continue;
+        int found=open_board(devices[i],&h,serial);
+        if(!found)continue;
         printf("Solis 3 USB  %s\n",serial);
         if((enter || hold || restore) && strcmp(argv[2],serial)){libusb_close(h);continue;}
         if(board){
@@ -60,13 +61,20 @@ int main(int argc,char **argv){
             fprintf(stderr,"Ambiguous USB target.\n");goto done;
         }
         board=h;
+        protocol=found;
     }
     if(!board){fprintf(stderr,"No matching Solis 3 USB device.\n");goto done;}
+    if(protocol==2 && enter){
+        fprintf(stderr,"Use loader/send.py for a development application.\n");
+        goto done;
+    }
     uint8_t reply[12];
     int n=libusb_control_transfer(board,0xc0,0x51,0x534c,0,reply,sizeof reply,1500);
-    if(n!=sizeof reply || memcmp(reply,"SOLIS3\1",7)){
+    if(n!=sizeof reply || memcmp(reply,"SOLIS3",6) ||
+       (protocol==1 ? reply[6]!=1 : (reply[6]!=2 && reply[6]!=3))){
         fprintf(stderr,"Invalid USB reply (%d).\n",n);goto done;
     }
+    if(protocol==2)printf("BL2 slot %c\n",reply[6]==2?'A':'B');
     if(reply[10]==1)printf("Temporary awake: %u min\n",reply[11]);
     if(hold || restore){
         if(reply[10]!=1){fprintf(stderr,"No awake support on this firmware.\n");goto done;}
