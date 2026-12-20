@@ -116,6 +116,10 @@ INA226 ina226_dev;
  * APP_BASE_OLDIAP, 给仍刷老IAP固件的板子出兼容APP */
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
+#ifndef SOLIS_BOOT_TRACE
+#include "panel_handoff.h"
+#define SLOT_PANEL_HANDOFF 1
+#endif
 static bool trial_boot;
 #define APP_VTOR_OFFSET (slot_base(SOLIS_DEV_SLOT)+HEADER-0x08000000u)
 #elif defined(APP_BASE_OLDIAP)
@@ -153,6 +157,9 @@ int main(void)
 
     /* 清CRM复位标志(读后清除, 防下次上电误判) */
     crm_flag_clear(CRM_ALL_RESET_FLAG);
+#ifdef SLOT_PANEL_HANDOFF
+    slot_panel_begin();
+#endif
 
     /* 加载系统配置(语言/休眠/UI/亮度/LED模式等)提前到LED初始化之前:
      * 319行的LED初始占空比需要读取g_sys_config.led_mode, 关闭模式上电即保持灭灯 */
@@ -162,10 +169,12 @@ int main(void)
     // LVGL心跳
     BOOT_STEP(4);
     TMR2_TIMX_init(1);
+#ifndef SLOT_PANEL_HANDOFF
     // 10kHz PWM
     TMR1_PWM_Init(10000);
 
     TMR1_SetCh1Duty(0);  /* 背光初始关闭: 等待UI首帧渲染完成再点亮(避免花屏), 首帧后由GUI任务开启 */
+#endif
     /* LED初始占空比: 关闭模式(led_mode==2)直接灭, 其余模式50%亮作上电指示
      * (呼吸灯任务启动后按g_sys_config.led_mode接管, sys_config_load已在前面完成) */
     TMR1_SetCh2Duty(g_sys_config.led_mode == 2 ? 0 : 50);
@@ -422,18 +431,22 @@ void task_lvgl_gui_func(void *pvParameters)
     lv_obj_invalidate(guider_ui.screen_C);
 
 
-    uint8_t bk_lighted = 0;  /* 背光点亮标志: 首帧渲染完成后才点亮背光 */
+    uint8_t bk_lighted = 0;  /* 首帧亮度调整完成 */
     static uint16_t s_pwoff_cnt = 0;  /* KEY1长按计数(5ms/次,600次=3秒) */
     static lv_obj_t * s_pwoff_lbl = NULL;  /* 关机倒计时提示标签(顶层, 倒计时可见可取消) */
     static uint8_t s_pwoff_disp_sec = 0xFF;  /* 提示标签当前显示的剩余秒数(变化才刷新文本) */
 
     while(1)
     {
-        /* 首帧渲染完成(背光未点亮): 点亮背光 */
+        /* 普通应用首次点亮背光，BL2 分区应用从启动亮度过渡到用户亮度。 */
         if(!bk_lighted && g_lcd_first_flush_done)
         {
+#ifdef SLOT_PANEL_HANDOFF
+            bk_lighted = slot_panel_first_frame(lv_tick_get(), bg_selector_get_brightness());
+#else
             bk_lighted = 1;
             TMR1_SetCh1Duty(bg_selector_get_brightness());
+#endif
         }
         /* KEY1长按关机检测: 按住3秒触发, 双击/触摸活动都会重置计数 */
         extern volatile uint8_t touch_int_flag;

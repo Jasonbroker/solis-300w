@@ -88,7 +88,7 @@ if args.dev_slot:
         flags.append('-DSOLIS_BOOT_TRACE=1')
         sources.append(Path('loader/trace_boot.c'))
     else:
-        sources.append(Path('loader/inherit_clock.c'))
+        sources.extend([Path('loader/inherit_clock.c'),Path('loader/panel_handoff.c')])
 else:
     linker_script(template,out/'app.ld')
 if beta:
@@ -131,7 +131,8 @@ if args.dev_slot:
     # The diagnostic trace build reproduces the original startup. All other
     # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
     slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit']
-    if not args.trace_boot:slot_flags.append('-Wl,--wrap=wk_system_clock_config')
+    if not args.trace_boot:
+        slot_flags.extend(['-Wl,--wrap=wk_system_clock_config','-Wl,--wrap=LCD_Init'])
 subprocess.run([cc,*cpu,*slot_flags,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
                 '--specs=nosys.specs',*objects,library,'-lm','-o',elf],check=True)
 subprocess.run([prefix+'size',elf],check=True)
@@ -161,6 +162,8 @@ if args.dev_slot:
         if names & {'SystemInit','wk_system_clock_config','crm_reset','trace_boot'} or not {
             '__wrap_SystemInit','__wrap_wk_system_clock_config'}<=names:
             raise RuntimeError('Unexpected BL2 clock startup')
+        if not {'__wrap_LCD_Init','slot_panel_begin','slot_panel_first_frame','LCD_GPIO_Init'}<=names:
+            raise RuntimeError('Missing BL2 display handoff')
     import json
     if 'developer_request' not in symbols or bytes.fromhex('00e03908') in (out/'app.bin').read_bytes():
         raise RuntimeError('Unsafe loader target or legacy flag address')

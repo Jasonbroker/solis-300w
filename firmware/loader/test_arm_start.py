@@ -24,7 +24,7 @@ def symbols(path):
                 if s.name and (s.name != 'start' or s['st_info']['type'] == 'STT_FUNC')}
 
 
-def trace(slot,loader=out):
+def trace(slot,loader=out,before_jump=None):
     boot = symbols(loader/'boot.elf')
     app = symbols(out/'AB'[slot]/'app.elf')
     base = (0x08040000, 0x08200000)[slot]
@@ -44,6 +44,10 @@ def trace(slot,loader=out):
     cpu.mem_write(0x20050000, struct.pack('<3I',0,slot,0))
     cpu.emu_start(boot['choose_image']|1, 0x08000100, timeout=12000000)
     assert cpu.reg_read(UC_ARM_REG_PC)==0x08000100 and cpu.reg_read(UC_ARM_REG_R0)==slot
+    cpu.mem_map(0x40023000,0x2000)
+    if before_jump:
+        before_jump(cpu,boot)
+        cpu.reg_write(UC_ARM_REG_R0,slot)
     init = app['__wrap_SystemInit'] & ~1
     cpu.emu_start(boot['start']|1, init, timeout=2000000)
     vtor, = struct.unpack('<I', cpu.mem_read(0xe000ed08,4))
@@ -51,7 +55,6 @@ def trace(slot,loader=out):
     assert cpu.reg_read(UC_ARM_REG_SP)==app['_estack']
     # Feed the P02 clock configuration to the real application startup.
     # Model the HICK PLL as stable. Actual analogue stability needs a board.
-    cpu.mem_map(0x40023000,0x2000)
     crm=struct.pack('<3I',3|(3<<24),1|(144<<6)|(2<<16),10|(4<<10)|(4<<13))
     cpu.mem_write(0x40023800,crm)
     end=app['crm_flag_clear']&~1
@@ -61,6 +64,7 @@ def trace(slot,loader=out):
     assert struct.unpack('<I',cpu.mem_read(app['system_core_clock'],4))[0]==288000000
     assert struct.unpack('<I',cpu.mem_read(0xe000ed08,4))[0]==vtor
     print('slot', 'AB'[slot], 'VTOR', hex(vtor), 'reached main with inherited 288 MHz')
+    return cpu,app
 
 
 if __name__=='__main__':

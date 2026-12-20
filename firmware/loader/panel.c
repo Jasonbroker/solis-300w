@@ -1,5 +1,6 @@
 // Use the V7 power library's synchronous LCD path. No LVGL or scheduler.
 #include "screen.h"
+#include "panel_handoff.h"
 #include "lcd_ili9488.h"
 
 extern uint8_t TMR1_PWM_Init(uint32_t frequency);
@@ -14,7 +15,7 @@ void vTaskDelay(uint32_t ticks){
 }
 
 void panel_begin(void){
-    TMR1_PWM_Init(10000);
+    TMR1_PWM_Init(PANEL_PWM_HZ);
     TMR1_SetCh1Duty(0);
     LCD_Init();
     // The library also supports asynchronous flush in the application.
@@ -22,7 +23,7 @@ void panel_begin(void){
     NVIC_DisableIRQ(DMA1_Channel3_IRQn);
 }
 
-void panel_light(void){ TMR1_SetCh1Duty(65); }
+void panel_light(void){ TMR1_SetCh1Duty(SPLASH_BRIGHTNESS); }
 
 void panel_send(unsigned y, unsigned rows, uint16_t *rgb565){
     LCD_Address_Set(0,y,479,y+rows-1);
@@ -32,12 +33,12 @@ void panel_send(unsigned y, unsigned rows, uint16_t *rgb565){
 // An application reached via BL2 does not get a hardware peripheral reset.
 // Release only what the splash and the external NOR driver actually used.
 void panel_release(void){
-    TMR1_SetCh1Duty(0);
+    // Keep PA8 PWM running while the child initializes its data and BSS.
+    // The final synchronous LCD transfer already left CS and reset high.
     dma_channel_enable(DMA1_CHANNEL3,FALSE);
     dma_flag_clear(DMA1_GL3_FLAG);
     spi_enable(SPI1,FALSE);
     spi_enable(SPI2,FALSE);
     spi_i2s_reset(SPI1);
     spi_i2s_reset(SPI2);
-    tmr_reset(TMR1);
 }
