@@ -16,7 +16,15 @@ enum startup_event {
     GUI_VOLTAGE, GUI_CAPACITY, GUI_NONZERO_SOC, GUI_NONZERO_FLOW,
     STARTUP_COUNT
 };
-enum { STARTUP_BYTES=64, STAMP_PAGES=1+STARTUP_COUNT/4, STARTUP_PAGES=STAMP_PAGES+6 };
+#ifdef SOLIS_SW1_PROBE
+enum { PROBE_PAGES=3 };
+uint8_t sw1_probe_port(void);
+void sw1_probe_timeout(unsigned bus, unsigned pins);
+const volatile uint32_t *sw1_probe_page(unsigned index);
+#else
+enum { PROBE_PAGES=0 };
+#endif
+enum { STARTUP_BYTES=64, STAMP_PAGES=1+STARTUP_COUNT/4, STARTUP_PAGES=STAMP_PAGES+6+PROBE_PAGES };
 enum sw1_step { SW1_INIT, SW1_PORT, SW1_SYSTEM, SW1_ADC, SW1_STATUS };
 void startup_sw1(enum sw1_step step, uint8_t result);
 void startup_begin(void);

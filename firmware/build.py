@@ -18,7 +18,10 @@ parser.add_argument('--power', choices=['vendor','beta'], default='vendor')
 parser.add_argument('--core-dist', type=Path, help='Verified private build/dist package, beta only')
 parser.add_argument('--dev-slot', choices=['A','B'], help='BL2 development app only, see loader/build_loader.py')
 parser.add_argument('--trace-boot',action='store_true',help='Isolated slot B diagnostic build with startup stage labels')
+parser.add_argument('--sw1-probe',action='store_true',help='Next BL only: bounded SW1 port-read timing comparison')
 args = parser.parse_args()
+if args.sw1_probe and (not args.dev_slot or args.trace_boot):
+    parser.error('The SW1 probe requires a dedicated Next BL slot build')
 if args.trace_boot and (args.dev_slot!='B' or args.dev):
     parser.error('Boot diagnostics require a dedicated BL2 B application')
 if args.dev_slot and args.power!='beta':
@@ -82,6 +85,9 @@ template=startup/'linker/AT32F435xM_FLASH.ld'
 if args.dev_slot:
     linker_script(template,out/'app.ld',origin=origin,length=0x19bc00)
     sources.extend([Path('loader/state.c'), Path('src/startup_stats.c')])
+    if args.sw1_probe:
+        flags.append('-DSOLIS_SW1_PROBE=1')
+        sources.append(Path('src/sw1_probe.c'))
     if args.trace_boot:
         from loader.trace_boot import generate
         generate(out)
@@ -132,6 +138,8 @@ if args.dev_slot:
     # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
     slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit',
                 '-Wl,--wrap=i2c_wait_end','-Wl,--wrap=i2c_err_irq_handler']
+    if args.sw1_probe:
+        slot_flags.append('-Wl,--wrap=gpio_bits_set')
     if not args.trace_boot:
         slot_flags.extend(['-Wl,--wrap=wk_system_clock_config','-Wl,--wrap=LCD_Init'])
 subprocess.run([cc,*cpu,*slot_flags,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',

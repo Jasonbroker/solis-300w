@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_PC
+from unicorn.arm_const import UC_ARM_REG_R3
 import startup
 import test_arm_start as arm
 from test_panel import execute, put, word, EXIT
@@ -66,6 +67,66 @@ def test_fault(cpu, app, call, h, port, rx):
     print('SW1 raw IRQ flags, short error path, full NACK/partial/BQ wait and completed reads OK')
 
 
+def test_sw1_probe(cpu, app, call, port):
+    pa, pb = 0x40020000, 0x40020400
+    stock, slow = 0x80504c4e, 0x80504cef
+    def snapshot(index):
+        return struct.unpack('<16I', cpu.mem_read(call('startup_page', index), 64))
+
+    # test_fault left the SW1 timeout armed. Only PA1 output open drain
+    # qualifies; an unrelated GPIO must still receive exactly its own write.
+    put(cpu, pa, 4)
+    put(cpu, pa+4, 2)
+    put(cpu, pa+16, 1)
+    writes = []
+    def release(u, pc, size, data):
+        writes.append((u.reg_read(UC_ARM_REG_R0),u.reg_read(UC_ARM_REG_R1)))
+        put(u, DWT+4, (word(u, DWT+4)+200)&0xffffffff)
+        put(u, pa+16, 3)
+    addr = app['gpio_bits_set'] & ~1
+    handler = cpu.hook_add(UC_HOOK_CODE, release, begin=addr, end=addr)
+    for gpio, mask in ((pa, 2), (pb, 1)):
+        cpu.reg_write(UC_ARM_REG_R1, mask)
+        call('__wrap_gpio_bits_set', gpio)
+        assert word(cpu, gpio+24) == mask
+    cpu.hook_del(handler)
+    assert writes == [(pa,2), (pb,1)]
+    assert snapshot(16)[6:10] == (1,200,0,1), snapshot(16)
+    # Stuck line, stopped DWT. The probe must have an independent loop limit.
+    put(cpu, pa+16, 1)
+    cpu.reg_write(UC_ARM_REG_R1, 1)
+    call('sw1_probe_timeout',0)
+    cpu.reg_write(UC_ARM_REG_R1, 2)
+    call('__wrap_gpio_bits_set',pa)
+    assert snapshot(16)[13] == 1
+
+    put(cpu, pa+16, 3)
+    put(cpu, port, 0xf01)
+    put(cpu, port+16, stock)
+    seen = []
+    def read(u, pc, size, data):
+        assert (u.reg_read(UC_ARM_REG_R0), u.reg_read(UC_ARM_REG_R1),
+                u.reg_read(UC_ARM_REG_R3)) == (0x78, 0x1c, 2)
+        assert word(u,port) == 0xf01
+        seen.append(word(u,port+16))
+        if result == 18:  # driver recovered the peripheral itself
+            put(u, port+16, stock)
+        u.reg_write(UC_ARM_REG_R0, result)
+        u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+    addr = app['I2C2_ReadBytes'] & ~1
+    handler = cpu.hook_add(UC_HOOK_CODE, read, begin=addr, end=addr)
+    for n in range(400):
+        result = (0,18,17,0)[n%4]
+        put(cpu,port+24,0x8000 if n==16 else 0)
+        assert call('sw1_probe_port') == result
+        expected = slow if n < 384 and (n//8)%6 in (2,3) and n!=16 else stock
+        assert len(seen)==n+1 and seen[-1]==expected, (n,seen[-1])
+        assert word(cpu,port+16)==stock and word(cpu,port)==0xf01
+    cpu.hook_del(handler)
+    assert snapshot(15) == (384,1,0,0) + (64,32,32,0)*2 + (63,32,32,1), snapshot(15)
+    print('SW1 stock/control/long-low, busy skip, stop at 384, return codes and bounded SDA observations OK')
+
+
 def run(slot, loader):
     cpu, app = arm.trace(slot, loader)
     for base in (DWT, RTC & ~4095, TMR2):
@@ -106,7 +167,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -147,8 +208,10 @@ def run(slot, loader):
             put(cpu, app['xTickCount'], 10000)
             assert call('__wrap_i2c_wait_end', h) == 0
             assert word(cpu, call('startup_page', 10)) == 3
-            if pages == 15:
+            if pages >= 15:
                 test_fault(cpu, app, call, h, port, rx)
+            if pages == 18:
+                test_sw1_probe(cpu, app, call, port)
 
         class USB:
             def ctrl_transfer(self, typ, cmd, value, index, size, timeout):
@@ -164,8 +227,11 @@ def run(slot, loader):
         assert '首页剩余容量' in buf.getvalue() and '6010' not in buf.getvalue()
         assert '6000.0' in buf.getvalue() and '首页总压' not in buf.getvalue()
         if pages >= 13:
-            if pages == 15:
+            if pages >= 15:
                 assert 'BUSERR=1 ARLOST=1' in buf.getvalue() and '提前结束 1' in buf.getvalue()
+            if pages == 18:
+                assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
+                assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
             assert '等待 3  超时 2' in buf.getvalue()
             assert 'STS=00008004' in buf.getvalue() and 'DMA 剩余 1' in buf.getvalue()
             assert '循环内累计 1.0 ms' in buf.getvalue()

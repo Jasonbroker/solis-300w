@@ -1,5 +1,7 @@
 #pragma once
-#ifdef SOLIS_BETA
+#ifdef SOLIS_SW1_PROBE
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+45"
+#elif defined(SOLIS_BETA)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+44"
 #else
 #define SOLIS_APP_VERSION "v0.2.2"

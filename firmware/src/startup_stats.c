@@ -78,6 +78,10 @@ static i2c_status_type wait_sw_rx(i2c_handle_type *h,uint32_t timeout,volatile u
             !h->dma_rx_channel->dtcnt &&
             (sts & (I2C_BUSYF_FLAG|I2C_STOPF_FLAG|I2C_ACKFAIL_FLAG))==I2C_BUSYF_FLAG;
         if(stuck && failed){
+#ifdef SOLIS_SW1_PROBE
+            if(h->i2cx==I2C2)sw1_probe_timeout(0,GPIOA->idt&3);
+            else sw1_probe_timeout(1,((GPIOB->idt>>13)&1)|((GPIOB->idt>>3)&2));
+#endif
             p[15]++;
             return I2C_ERR_TIMEOUT;
         }
@@ -223,7 +227,12 @@ uint8_t *startup_page(unsigned page)
         reply[15]=0;
     }else if(page>=STAMP_PAGES){
         unsigned i=page-STAMP_PAGES;
-        volatile uint32_t *src=i<3?buses[i]:i==3?gui:sw_rx[i-4];
+        const volatile uint32_t *src;
+#ifdef SOLIS_SW1_PROBE
+        if(i>=6)src=sw1_probe_page(i-6);
+        else
+#endif
+        src=i<3?buses[i]:i==3?gui:sw_rx[i-4];
         for(unsigned j=0;j<WORDS;j++)reply[j]=src[j];
         if(i==3)reply[15]=0x31414e49; // INA1
     }else{

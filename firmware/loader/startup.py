@@ -80,7 +80,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -128,6 +128,21 @@ def bus_report(dev, hz, pages):
                 print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
                       f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
                 print('  累计', counts)
+    if pages == STAMP_PAGES+9:
+        p = page(6)
+        print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')
+        for i, name in enumerate(('原时序', '重启外设同速', '延长 SCL 低电平')):
+            ok, timeout, other, skipped = p[4+4*i:8+4*i]
+            total = ok+timeout+other
+            rate = f'{100*ok/total:.1f}%' if total else '尚无样本'
+            print(f'  {name}  成功 {ok}/{total} ({rate})  超时 {timeout}  其他 {other}  跳过 {skipped}')
+        for port in (1, 2):
+            p = page(6+port)
+            print(f'USB{port} 提前结束时 SCL/SDA 00/10/01/11 各 {"/".join(map(str,p[:4]))} 次')
+            best = f'{p[7]*1e6/hz:.2f} µs' if p[6] else '尚无样本'
+            print(f'  恢复时 SDA 释放至数字高电平（含程序开销）最快 {best}，'
+                  f'≤0.5/1/2/4/>4 µs 分桶 {"/".join(map(str,p[8:13]))}，'
+                  f'未见高电平 {p[13]}，跳过 {p[4]}，计时异常 {p[5]}')
 
 
 def read_report(dev):
