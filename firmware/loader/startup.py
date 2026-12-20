@@ -149,6 +149,12 @@ def bus_report(dev, hz, pages):
 
 def trace_report(page, hz):
     stats = page(6)
+    control = stats[9] == 0x32323056
+    if control:
+        print('v0.2.2 原厂库对照，保留原时序和完整 SDK 等待')
+        for i in range(2):
+            other, ones, good_ones = stats[10+3*i:13+3*i]
+            print(f'USB{i+1} 端口 DMA 完成后读失败 {other+ones} 次，其中 FF FF {ones} 次，成功且 FF FF {good_ones} 次')
     print(f'USB1/2 端口时序 {stats[0]}/{stats[1]}，各 384 轮，恢复前忙 {stats[2]}')
     age = f'{(stats[7]-stats[6]) & 0xffffffff} ms' if stats[5] else '尚无有效读数'
     print(f'USB1 ADC 共 {stats[3]} 轮，IC 接收等待 {stats[4]} 次，正温度有效 {stats[5]} 次，'
@@ -156,6 +162,8 @@ def trace_report(page, hz):
     groups = page(7) + page(8)
     print('0x1C 端口读，名义 SCL 低/高时长（µs），边沿为数字采样，* 表示 DMA 剩余已为零')
     for i, name in enumerate(('5/5', '15/5', '5/15', '15/15', '27/5', '27/27', 'USB2 5/5')):
+        if control and i not in (0, 6):
+            continue
         ok, timeout, other, skipped = groups[i*4:i*4+4]
         print(f'  {name} 成功 {ok}/{ok+timeout+other}，超时 {timeout}，其他 {other}，跳过 {skipped}')
         for result in range(2):

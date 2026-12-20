@@ -100,7 +100,12 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_capture(h);
 #endif
+#ifdef SOLIS_V022_CONTROL
+    // A control measurement must keep the full SDK wait, including ARLOST.
+    i2c_status_type result=__real_i2c_wait_end(h,timeout);
+#else
     i2c_status_type result=rx_log?wait_sw_rx(h,timeout,rx_log):__real_i2c_wait_end(h,timeout);
+#endif
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_result(h,result);
 #endif
@@ -247,7 +252,9 @@ uint8_t *startup_page(unsigned page)
 #endif
         src=i<3?buses[i]:i==3?gui:sw_rx[i-4];
         for(unsigned j=0;j<WORDS;j++)reply[j]=src[j];
+#ifndef SOLIS_V022_CONTROL
         if(i==3)reply[15]=0x31414e49; // INA1
+#endif
     }else{
         for(unsigned i=0;i<4;i++){
             const volatile stamp *s=&logbook[4*(page-1)+i];

@@ -4,6 +4,7 @@ import hashlib
 import os
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from build_loader import ROOT, OUT, run, crypto
 import send
@@ -12,6 +13,21 @@ import enter
 os.chdir(ROOT)
 if not __debug__: raise RuntimeError('Requires asserts')
 mono=crypto()
+control = '--v022-control' in sys.argv
+boot = OUT/'boot.bin'
+if control:
+    # Simulate both directions with the control pair and installed P02.
+    # The first-A manifest below is an isolated test fixture only.
+    import build_loader
+    index=sys.argv.index('--v022-control')
+    boot=Path(sys.argv[index+1])/'boot.bin'
+    del sys.argv[index:index+2]
+    OUT=Path('build/v022-control')
+    pub=(OUT/'signer.pub').read_bytes()
+    assert len(pub)==32 and pub in boot.read_bytes()
+    build_loader.OUT=OUT
+    build_loader.first_manifest((OUT/'slot-A.sdev').read_bytes())
+    (OUT/'signer.h').write_text('static const unsigned char signer[32]={'+','.join(map(str,pub))+'};\n')
 test=OUT/'tests'
 test.mkdir(exist_ok=True)
 cc=['clang','-std=c11','-O2','-fPIC','-Wall','-Wextra','-Werror','-Iloader/test','-Iloader',
@@ -197,8 +213,7 @@ class TestLoader(unittest.TestCase):
 
     def test_developer_vectors_and_entry(self):
         import json, struct, subprocess
-        inputs=json.loads((OUT/'A/inputs.json').read_text())
-        prefix=inputs['cc'][:-3]
+        prefix='arm-none-eabi-' if control else json.loads((OUT/'A/inputs.json').read_text())['cc'][:-3]
         for target in ('A','B'):
             entry=subprocess.check_output([prefix+'objdump','-d',
                 '--disassemble=firmware_upgrade_trigger',OUT/target/'app.elf'],text=True)
@@ -218,6 +233,16 @@ class TestLoader(unittest.TestCase):
                     owner=line.split('<')[1][:-2]
                 if line.endswith('<factory_bl_restart>'):
                     callers.append(owner)
+            if control:
+                self.assertEqual(callers,[])
+                self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/target/'app.bin').read_bytes())
+                for bus in (2,3):
+                    for fn,wrapped in [(f'I2C{bus}_ReadBytes','i2c_wait_end'),
+                                       (f'I2C{bus}_ERR_IRQHandler','i2c_err_irq_handler')]:
+                        asm=subprocess.check_output([prefix+'objdump','-d','--disassemble='+fn,
+                                                     OUT/target/'app.elf'],text=True)
+                        self.assertIn('<__wrap_'+wrapped+'>',asm)
+                continue
             self.assertEqual(callers,['restart_confirm'])
             factory=subprocess.check_output([prefix+'objdump','-d',
                 '--disassemble=factory_bl_restart',OUT/target/'app.elf'],text=True)
@@ -225,8 +250,8 @@ class TestLoader(unittest.TestCase):
             self.assertIn('flash_sector_erase',factory)
             self.assertNotIn('developer_request',factory)
             self.assertEqual((OUT/target/'app.bin').read_bytes().count(struct.pack('<I',0x0839e000)),1)
-        self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/'boot.bin').read_bytes())
-        v=struct.unpack_from('<131I',(OUT/'boot.bin').read_bytes())
+        self.assertNotIn(struct.pack('<I',0x0839e000),boot.read_bytes())
+        v=struct.unpack_from('<131I',boot.read_bytes())
         self.assertEqual({i for i,x in enumerate(v) if x and x!=v[2]}, {0,1,15,83})
 
     def test_factory_preflight_is_opt_in(self):
@@ -234,7 +259,7 @@ class TestLoader(unittest.TestCase):
         import flash
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        bl=(OUT/'boot.bin').read_bytes().ljust(0x20000,b'\xff')
+        bl=boot.read_bytes().ljust(0x20000,b'\xff')
         with TemporaryDirectory() as tmp:
             path=Path(tmp)/'offline.bl2'
             for binary in (a,b,bl+b,bl+a[:-4],bl+a):
@@ -253,7 +278,7 @@ class TestLoader(unittest.TestCase):
         import flash
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        payload=(OUT/'boot.bin').read_bytes()+b'SOLIS-BL2-P02-V7'
+        payload=boot.read_bytes()+b'SOLIS-BL2-P02-V7'
         data=payload+hashlib.sha256(payload).digest()
         sha=hashlib.sha256(data).hexdigest()
         with TemporaryDirectory() as tmp:

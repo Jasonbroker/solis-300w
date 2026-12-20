@@ -1,0 +1,200 @@
+--- a/src/solis.h
++++ b/src/solis.h
+@@ -2 +2,5 @@
+-#define SOLIS_VERSION "v0.2.2"
++#if SOLIS_DEV_SLOT == 0
++#define SOLIS_VERSION "v0.2.2+47 Next BL-A"
++#else
++#define SOLIS_VERSION "v0.2.2+47 Next BL-B"
++#endif
+--- a/src/bg_selector.c
++++ b/src/bg_selector.c
+@@ -805,5 +805,3 @@
+-/* 跳转标志B地址(跟IAP约定一致, 独立2KB扇区) */
+-#define IAP_JUMP_FLAG_ADDR   0x0839E000
+-#define IAP_JUMP_FLAG        0x4A554150
+-
+-/* 触发固件升级: 清跳转标志B后复位; IAP看标志B, 清了留IAP, 没清跳APP */
++#include "loader.h"
++#include "xt30.h"
++bool solis_dev_ready;
+@@ -812,9 +810,3 @@
+-    /* 清标志B: 整扇区擦成0xFFFFFFFF */
+-    flash_unlock();
+-    flash_sector_erase(IAP_JUMP_FLAG_ADDR);
+-    flash_lock();
+-
+-    /* 延时1s让UI把升级提示显示出来 */
+-    vTaskDelay(pdMS_TO_TICKS(1000));
+-
+-    NVIC_SystemReset();
++    if(solis_dev_ready && upgrade_idle(solis_restart_state,xt30_internal()) && developer_request())
++        NVIC_SystemReset();
++    if(upgrade_status)lv_label_set_text(upgrade_status,"Next BL busy");
+--- a/src/main.c
++++ b/src/main.c
+@@ -1,0 +2,3 @@
++#include "startup_stats.h"
++#include "loader.h"
++#include "panel_handoff.h"
+@@ -46,0 +50 @@
++#include "xt30.h"
+@@ -105,8 +109,3 @@
+-/* APP链接基址: 默认0x08020000(新IAP布局, IAP占前128KB); 定义APP_BASE_OLDIAP则链接0x08006000
+- * (老IAP布局, IAP仅占前24KB)。oldIAP工程(APP_300W_SW3606X3_oldIAP.uvprojx)的Define里定义
+- * APP_BASE_OLDIAP, 给仍刷老IAP固件的板子出兼容APP */
+-#ifdef APP_BASE_OLDIAP
+-#define APP_VTOR_OFFSET              0x6000   /* 老 IAP 布局: APP 位于 0x08006000 */
+-#else
+-#define APP_VTOR_OFFSET              0x20000  /* 新 IAP 布局: APP 位于 0x08020000 */
+-#endif
++#define APP_VTOR_OFFSET (slot_base(SOLIS_DEV_SLOT)+HEADER-0x08000000u)
++static bool trial_boot;
++restart_state_t solis_restart_state;
+@@ -141,0 +141 @@
++    slot_panel_begin();
+@@ -149,4 +149 @@
+-    // 10kHz PWM
+-    TMR1_PWM_Init(10000);
+-
+-    TMR1_SetCh1Duty(0);  /* 背光初始关闭: 等待UI首帧渲染完成再点亮(避免花屏), 首帧后由GUI任务开启 */
++    /* The panel handoff initialises PWM. */
+@@ -161,0 +159,2 @@
++    boot_state boot;
++    if(state_load(&boot))trial_boot=boot.phase==TRIAL && boot.slot!=SOLIS_DEV_SLOT;
+@@ -249,0 +249 @@
++    startup_begin();
+@@ -315 +315,2 @@
+-    solis_soc(soc_get_percent());
++    unsigned pct=soc_get_percent();
++    solis_soc(pct);
+@@ -342,0 +344,7 @@
++    if(lv_scr_act()==guider_ui.screen_C){
++        if(measured && g_bq_cell_mv[0]>0)startup_mark(GUI_CELLS);
++        if(mv && mv!=UINT16_MAX)startup_mark(GUI_VOLTAGE);
++        if(strcmp(lv_label_get_text(g_scui.cap_val[1]),"--"))startup_mark(GUI_CAPACITY);
++        if(pct>0 && pct<=100)startup_mark(GUI_NONZERO_SOC);
++        if(ma && mv && mv!=UINT16_MAX)startup_mark(GUI_NONZERO_FLOW);
++    }
+@@ -358,0 +367 @@
++    startup_mark(GUI_BEGIN);
+@@ -365,0 +375 @@
++    startup_mark(GUI_BUILT);
+@@ -378,0 +389 @@
++        startup_gui_begin();
+@@ -381,2 +392,2 @@
+-            bk_lighted = 1;
+-            TMR1_SetCh1Duty(bg_selector_get_brightness());
++            startup_mark(GUI_FLUSHED);
++            bk_lighted = slot_panel_first_frame(lv_tick_get(), bg_selector_get_brightness());
+@@ -524,2 +535,14 @@
+-                bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
+-                          !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
++                solis_restart_state=restart_state(g_dc_output_on || g_dc_in_on, g_mppt_in_on,
++                                                 s_pwoff_cnt!=0,plug,dir[2]);
++                bool idle=lv_scr_act()==guider_ui.screen_C &&
++                          upgrade_idle(solis_restart_state,xt30_internal());
++                // Confirm only after the GUI and the I2C task have both run.
++                static bool storage, tested;
++                if(!storage)storage=developer_storage_ready();
++                if(storage && !tested && lv_tick_get()>=5000 && g_hw2_hb_tick &&
++                   lv_tick_elaps(g_hw2_hb_tick)<1000){
++                    tested=true;
++                    solis_dev_ready=developer_confirm();
++                }
++                if(trial_boot && !solis_dev_ready && lv_tick_get()>=15000)
++                    NVIC_SystemReset();
+@@ -695,0 +719 @@
++        startup_gui_end();
+@@ -789 +813,3 @@
+-    sw6306_init(&SW6306_Dev1);
++    startup_mark(SW1_BEGIN);
++    startup_sw1(SW1_INIT,sw6306_init(&SW6306_Dev1));
++    startup_mark(SW1_END);
+@@ -799,0 +826 @@
++    startup_mark(BQ_DETECT_END);
+@@ -848 +875 @@
+-            sw6306_read_port_status(&SW6306_Dev1);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
++            startup_sw1(SW1_PORT,sw_trace_port(0));   /* 先读0x1C+0x1D,更新port_state供adc使用 */
+@@ -861,3 +888,6 @@
+-            sw6306_read_system_status(&SW6306_Dev1);  /* 再读0x18+0x19,更新sys_state供adc使用 */
+-            sw6306_read_adc(&SW6306_Dev1);
+-            sw6306_read_status_all(&SW6306_Dev1);     /* 读0x0E~0x15状态寄存器 */
++            startup_sw1(SW1_SYSTEM,sw6306_read_system_status(&SW6306_Dev1));  /* 再读0x18+0x19,更新sys_state供adc使用 */
++            startup_mark(SW1_ADC_BEGIN);
++            startup_sw1(SW1_ADC,sw6306_read_adc(&SW6306_Dev1));
++            startup_mark(SW1_ADC_END);
++            if(SW6306_Dev1.data.adc_data[4]>0)startup_mark(SW1_IC_VALID);
++            startup_sw1(SW1_STATUS,sw6306_read_status_all(&SW6306_Dev1));     /* 读0x0E~0x15状态寄存器 */
+@@ -889 +919,3 @@
+-                    bq40z80_poll();     /* 其MAC块读与bq_config的DF读写序列互斥,
++                    startup_mark(SBS_BEGIN);
++                    bq40z80_poll();
++                    startup_mark(SBS_END);     /* 其MAC块读与bq_config的DF读写序列互斥,
+@@ -897 +929,2 @@
+-        balance_icon_poll();   /* UI均衡图标数据轮询 */
++        balance_icon_poll();
++        g_hw2_hb_tick=lv_tick_get();   /* UI均衡图标数据轮询 */
+@@ -920,0 +954 @@
++    startup_mark(SW2_BEGIN);
+@@ -921,0 +956 @@
++    startup_mark(SW2_END);
+@@ -965 +1000 @@
+-        sw6306_read_port_status(&SW6306_Dev2);
++        sw_trace_port(1);
+@@ -1080,0 +1116 @@
++    startup_mark(AUX_BEGIN);
+@@ -1087,2 +1123,4 @@
+-        if(battery_get_total_voltage_mv() >= 5000) break;
+-    }
++        startup_mark(AUX_SAMPLE);
++        if(battery_get_total_voltage_mv() >= 5000){startup_mark(AUX_VOLTAGE); break;}
++    }
++    startup_mark(AUX_WAIT_END);
+@@ -1089,0 +1128 @@
++    startup_mark(SOC_INIT_END);
+@@ -1098,0 +1138 @@
++    startup_mark(FAN_TEST_END);
+@@ -1137,0 +1178 @@
++        startup_mark(AUX_LOOP_END);
+--- a/build.py
++++ b/build.py
+@@ -16,0 +17 @@
++parser.add_argument('--slot',choices='AB',required=True)
+@@ -17,0 +19,2 @@
++slot=int(args.slot=='B')
++origin=(0x08200000 if slot else 0x08040000)+1024
+@@ -20 +23 @@
+-out = Path('build') / ('dev' if args.dev else 'release')
++out = Path('build/loader') / args.slot
+@@ -45,0 +49 @@
++flags += ['-Iloader',f'-DSOLIS_DEV_SLOT={slot}', '-DSOLIS_SW1_TRACE=1','-DSOLIS_V022_CONTROL=1']
+@@ -61 +65,3 @@
+-linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld')
++sources += [Path('loader')/f for f in ('state.c','inherit_clock.c','panel_handoff.c')]
++sources += [Path('src/startup_stats.c'), Path('src/sw1_trace.c')]
++linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld',origin=origin,length=0x19bc00)
+@@ -62 +70 @@
+-power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
++shutil.copyfile('build/release/power.a',out/'power.a')
+@@ -69,0 +76,7 @@
++    if src.name=='system_at32f435_437.c':
++        import re
++        code,count=re.subn(rb'(#define VECT_TAB_OFFSET[ \t]+)0x0\b',
++                           lambda m:m.group(1)+hex(origin-0x08000000).encode(),src.read_bytes())
++        if count!=1: raise RuntimeError('Unexpected SDK vector offset')
++        src=out/src.name
++        src.write_bytes(code)
+@@ -82 +95,3 @@
+-subprocess.run([cc,*cpu,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
++slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit','-Wl,--wrap=wk_system_clock_config',
++            '-Wl,--wrap=LCD_Init','-Wl,--wrap=i2c_wait_end','-Wl,--wrap=i2c_err_irq_handler']
++subprocess.run([cc,*cpu,*slot_flags,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
+@@ -86 +101 @@
+-subprocess.run([sys.executable,'platform/verify.py',out],check=True)
++subprocess.run([sys.executable,'platform/verify.py',out,args.slot],check=True)
+@@ -98,3 +113 @@
+-dest = Path('SOLIS3-DEV.BIN' if args.dev else 'SOLIS3.BIN')
+-shutil.copyfile(out/'app.bin',dest)
+-print('Verified',dest)
++print('Verified v0.2.2 Next BL control',args.slot)

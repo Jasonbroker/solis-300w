@@ -17,7 +17,7 @@ from test_panel import execute, put, word, EXIT
 RTC, DWT, TMR2, SYSTICK = 0x40002800, 0xe0001000, 0x40000000, 0xe000e010
 
 
-def test_fault(cpu, app, call, h, port, rx):
+def test_fault(cpu, app, call, h, port, rx, control=False):
     # V7 +43 RX snapshot. Inject each raw IRQ flag prior to the SDK clear.
     put(cpu, h+8, 1)
     put(cpu, h+16, 0)
@@ -56,15 +56,17 @@ def test_fault(cpu, app, call, h, port, rx):
         assert cpu.reg_read(UC_ARM_REG_PC) == EXIT
         assert cpu.reg_read(UC_ARM_REG_R0) == (error if done else 18)
         return sum(n+1 for n in calls)
-    assert run() == 0x8000, calls
+    assert run() == (0xc001 if control else 0x8000), calls
+    if control:
+        assert calls == [0xc000], calls  # one full SDK wait
     for kw in [dict(error=0), dict(error=17), dict(status=0x8021), dict(status=0x8011),
                dict(remaining=1), dict(dma=1), dict(status=1), dict(address=0x416)]:
         assert run(**kw) == 0xc001, kw
     run(done=1, error=0)
     run(done=1, error=19)
     cpu.hook_del(hook)
-    assert struct.unpack('<4I', cpu.mem_read(call('startup_page', 13)+48, 16)) == (1, 8, 1, 1)
-    print('SW1 raw IRQ flags, short error path, full NACK/partial/BQ wait and completed reads OK')
+    assert struct.unpack('<4I', cpu.mem_read(call('startup_page', 13)+48, 16)) == (1, 8, 1, int(not control))
+    print('SW1 raw IRQ flags, ARLOST, NACK/partial/BQ wait and completed reads OK')
 
 
 def test_sw1_probe(cpu, app, call, port):
@@ -127,7 +129,7 @@ def test_sw1_probe(cpu, app, call, port):
     print('SW1 stock/control/long-low, busy skip, stop at 384, return codes and bounded SDA observations OK')
 
 
-def test_trace(cpu, app, call, h, port, rx):
+def test_trace(cpu, app, call, h, port, rx, control=False):
     pa = 0x40020010
     clocks = (0x80504c4e,0x80504cef,0x8050ef4e,0x8050efef,0xf0302bef,0xf030efef)
     def page(index):
@@ -153,6 +155,8 @@ def test_trace(cpu, app, call, h, port, rx):
         assert (u.reg_read(UC_ARM_REG_R0),u.reg_read(UC_ARM_REG_R1),u.reg_read(UC_ARM_REG_R3))==(0x78,0x1c,2)
         seen.append(word(u,port+16))
         if n in (0,1):
+            put(u,h+4,h+120)
+            put(u,h+120,0xffff if n else 0)
             put(u,h+8,0x20002)
             put(u,rx+4,2)
             put(u,h+16,0)
@@ -178,12 +182,16 @@ def test_trace(cpu, app, call, h, port, rx):
         put(cpu,port+24,0x8000 if n==8 else 0)
         assert call('sw_trace_port',0)==result and not edges
         k=(n//8)%12
-        group=min(k,11-k) if n<384 and n!=8 else 0
+        group=min(k,11-k) if not control and n<384 and n!=8 else 0
         assert (len(seen),seen[-1],word(cpu,port+16))==(n+1,clocks[group],clocks[0])
     cpu.hook_del(sampler)
     cpu.hook_del(handler)
     assert page(15)[:3]==(384,0,0)
-    assert page(16)+page(17)[:8]==(32,16,16,0)+(31,16,16,1)+(32,16,16,0)*4
+    if control:
+        assert page(16)+page(17)[:8]==(191,96,96,1)+(0,)*20
+        assert page(15)[9:13]==(0x32323056,0,1,0)
+    else:
+        assert page(16)+page(17)[:8]==(32,16,16,0)+(31,16,16,1)+(32,16,16,0)*4
     for i, expected in enumerate([7,5]):
         p=page(18+i)
         assert p[0]>=12 and p[1]==100 and p[-1]&7==expected, p
@@ -199,11 +207,12 @@ def test_trace(cpu, app, call, h, port, rx):
             call('sw_trace_result',h)
         call('sw_trace_adc',0)
     assert page(15)[3:8]==(4,3,1,10000,10000), page(15)
-    print('SW1 six timing groups, busy skip, restore, DMA+STOP/error tails and IC freshness OK')
+    print('SW1', 'fixed timing' if control else 'six timing groups', 'busy skip, DMA+STOP/error tails and IC freshness OK')
 
 
 def run(slot, loader):
     cpu, app = arm.trace(slot, loader)
+    control = b'v0.2.2+47 Next BL-' in (arm.out/'AB'[slot]/'app.bin').read_bytes()
     for base in (DWT, RTC & ~4095, TMR2):
         cpu.mem_map(base, 4096)
 
@@ -284,11 +293,11 @@ def run(slot, loader):
             assert call('__wrap_i2c_wait_end', h) == 0
             assert word(cpu, call('startup_page', 10)) == 3
             if pages >= 15:
-                test_fault(cpu, app, call, h, port, rx)
+                test_fault(cpu, app, call, h, port, rx, control)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
             if pages == 32:
-                test_trace(cpu, app, call, h, port, rx)
+                test_trace(cpu, app, call, h, port, rx, control)
 
         class USB:
             def ctrl_transfer(self, typ, cmd, value, index, size, timeout):
@@ -305,7 +314,11 @@ def run(slot, loader):
         assert '6000.0' in buf.getvalue() and '首页总压' not in buf.getvalue()
         if pages >= 13:
             if pages >= 15:
-                assert 'BUSERR=1 ARLOST=1' in buf.getvalue() and '提前结束 1' in buf.getvalue()
+                assert 'BUSERR=1 ARLOST=1' in buf.getvalue()
+                assert f'提前结束 {int(not control)}' in buf.getvalue()
+                if control:
+                    assert '原厂库对照' in buf.getvalue() and '其中 FF FF 1 次' in buf.getvalue()
+                    assert '15/5 成功' not in buf.getvalue()
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()

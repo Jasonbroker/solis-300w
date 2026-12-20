@@ -42,14 +42,20 @@ uint8_t sw_trace_port(unsigned bus)
     SW6306_DeviceTypeDef *dev=bus ? &SW6306_Dev2 : &SW6306_Dev1;
     unsigned n=stats[0][bus];
     if(n>=ROUNDS || (!bus && stats[0][2]))return sw6306_read_port_status(dev);
+#ifdef SOLIS_V022_CONTROL
+    // Baseline for v0.2.2. Never reconfigure or re-enable either peripheral.
+    stats[0][9]=0x32323056; // V022
+    unsigned g=bus?GROUPS:0;
+#else
     // Reversed blocks of eight, 64 samples per SW1 group. SW2 is passive.
     unsigned k=(n/8)%(2*GROUPS);
     unsigned g=bus?GROUPS:(k<GROUPS?k:2*GROUPS-1-k);
+#endif
     volatile uint32_t *p=stats[1+g/4]+(g%4)*4;
     bool ok=dev->dev_addr==0x78 && (bus ? dev->i2c_read==I2C3_ReadBytes :
         dev->i2c_read==I2C2_ReadBytes && I2C2->clkctrl==clocks[0] &&
         (I2C2->ctrl1&1) && !(I2C2->sts&I2C_BUSYF_FLAG) && (GPIOA->idt&3)==3);
-    bool adjust=ok && !bus && g!=0;
+    bool adjust=ok && g!=0 && g!=GROUPS;
     if(adjust)clock_set(clocks[g]);
     work[bus].armed=ok?g+1:0;
     uint8_t r=sw6306_read_port_status(dev);
@@ -131,6 +137,16 @@ void sw_trace_result(i2c_handle_type *h,i2c_status_type r)
         }
     }
     capture *w=&work[bus];
+#ifdef SOLIS_V022_CONTROL
+    // Content is diagnostic only. Count complete two-byte port buffers
+    // before the driver's bus recovery. Do not consume failed reads.
+    if(w->armed && h->psize==2 && !h->pcount && !h->dma_rx_channel->dtcnt && h->pbuff){
+        bool ones=h->pbuff[0]==0xff && h->pbuff[1]==0xff;
+        unsigned at=10+3*bus;
+        if(r!=I2C_OK)stats[0][at+ones]++;
+        else if(ones)stats[0][at+2]++;
+    }
+#endif
     if(!w->armed || w->count<EDGES || !(w->edges[(w->count-1)%EDGES]&4))return;
     volatile uint32_t *p=stats[3+2*(w->armed-1)+(r!=I2C_OK)];
     unsigned gap=0;
