@@ -20,6 +20,14 @@ void settings_btn_cb(lv_event_t*e){bg_selector_open_menu();}
 #include "usb_upgrade.h"
 #include <assert.h>
 static void check_link(void){
+ for(unsigned flags=0;flags<128;flags++)for(unsigned dir=0;dir<3;dir++){
+  uint8_t plug[4]={flags&1,flags&2,flags&4,flags&8};
+  bool dc=flags&16,mppt=flags&32,poweroff=flags&64;
+  bool old=dir!=0 && !dc && !mppt && !poweroff && !plug[0] && !plug[1] &&
+           !plug[3] && (!plug[2] || dir==1);
+  assert((restart_state(dc,mppt,poweroff,plug,dir)==REBOOT_IDLE)==old);
+  if(flags==8 && dir==1)assert(restart_state(dc,mppt,poweroff,plug,dir)==REBOOT_XT30);
+ }
  for(int i=0;i<256;i++){
   unsigned b=(i>>3)&7,g=i&7;
   assert(usb_upgrade_enabled(i)==(i>=192 && b!=7 && g!=7));

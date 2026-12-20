@@ -726,7 +726,7 @@ static void close_dialog_cb(lv_event_t *e){
 #include "xt30_settings.inc"
 
 /* ---------- 固件升级触发 ---------- */
-bool solis_restart_idle;
+restart_state_t solis_restart_state;
 // V7 factory IAP recognises its erased flag sector. Keep this operation
 // isolated from the Next BL journal and from the slot USB command handler.
 static __attribute__((noinline)) void factory_bl_restart(void){
@@ -1226,22 +1226,22 @@ static void check_developer(void){
     if(ertc_bpr_data_read(ERTC_DT20)!=1234)abort();
     ertc_bpr_data_write(ERTC_DT20,0);
 #endif
-    solis_restart_idle=true;
+    solis_restart_state=REBOOT_IDLE;
     tap_at(420,105);if(!prompt)abort();
     snap("restart");tap_at(140,202);
     tap_at(420,164);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
-    tap_at(300,105);solis_restart_idle=false;tap_at(320,202);
+    tap_at(300,105);solis_restart_state=REBOOT_XT30;tap_at(320,202);
     snap("restart-busy");
     if(sim_resets!=resets)abort();
-    solis_restart_idle=true;tap_at(320,202);
+    solis_restart_state=REBOOT_IDLE;tap_at(320,202);
     if(sim_resets!=resets+1 || sim_requests!=requests)abort();
     dismiss();
     tap_at(310,164);
-    solis_restart_idle=false;tap_at(320,202);
+    solis_restart_state=REBOOT_XT30;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
-    solis_restart_idle=true;
+    solis_restart_state=REBOOT_IDLE;
 #ifdef SOLIS_DEV_SLOT
     solis_dev_ready=false;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
@@ -1267,9 +1267,9 @@ static void check_developer(void){
     tap_at(300,230);if(!prompt)abort();
     snap("factory");tap_at(140,202);
     if(prompt || sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    tap_at(420,230);solis_restart_idle=false;tap_at(320,202);
+    tap_at(420,230);solis_restart_state=REBOOT_XT30;tap_at(320,202);
     if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    solis_restart_idle=true;
+    solis_restart_state=REBOOT_IDLE;
 #ifdef SOLIS_DEV_SLOT
     solis_dev_ready=false;tap_at(320,202);
     if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();

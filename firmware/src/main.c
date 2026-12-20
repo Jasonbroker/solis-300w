@@ -465,6 +465,7 @@ void task_lvgl_gui_func(void *pvParameters)
 
     while(1)
     {
+        startup_gui_begin();
         /* 普通应用首次点亮背光，BL2 分区应用从启动亮度过渡到用户亮度。 */
         if(!bk_lighted && g_lcd_first_flush_done)
         {
@@ -610,11 +611,10 @@ void task_lvgl_gui_func(void *pvParameters)
 
                 float input,output;
                 port_totals(cw,dir,plug,&input,&output);
-                /* Keep the physical load test independent of the display role. */
-                bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
-                solis_restart_idle=usb_ok && !s_pwoff_cnt && !plug[0] && !plug[1] &&
-                                   !plug[3] && (!plug[2] || dir[2]==1);
-                bool idle=solis_restart_idle && lv_scr_act()==guider_ui.screen_C;
+                bool dc=g_dc_output_on || g_dc_in_on, mppt=g_mppt_in_on;
+                bool usb_ok=dir[2]!=0 && !dc && !mppt;
+                solis_restart_state=restart_state(dc,mppt,s_pwoff_cnt!=0,plug,dir[2]);
+                bool idle=solis_restart_state==REBOOT_IDLE && lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
                 // Confirm only after the GUI and the I2C task have both run.
                 static bool storage, tested;
@@ -801,6 +801,7 @@ void task_lvgl_gui_func(void *pvParameters)
          * 旧策略把它升级成整机重启(r12实测AL重启类), 得不偿失;
          * 无条件喂狗后, 看门狗只抓真正的系统冻结(GUI任务/调度器停摆) */
         wdt_counter_reload();
+        startup_gui_end();
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }

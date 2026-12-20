@@ -53,7 +53,24 @@ static inline unsigned awake_left(awake_lease_t *lease,uint32_t now){
 void solis_usb_init(void);
 void solis_usb_poll(bool can_attach,bool idle);
 
-extern bool solis_restart_idle;
+typedef enum {
+    REBOOT_PENDING, REBOOT_IDLE, REBOOT_DC, REBOOT_MPPT, REBOOT_POWER_OFF,
+    REBOOT_USB1, REBOOT_USB2, REBOOT_USB3, REBOOT_XT30
+} restart_state_t;
+
+// Preserve the physical interlock, including when XT30 meters a battery.
+static inline restart_state_t restart_state(bool dc,bool mppt,bool poweroff,
+                                            const uint8_t plug[4],uint8_t usb3_dir){
+    if(poweroff)return REBOOT_POWER_OFF;
+    if(dc)return REBOOT_DC;
+    if(mppt)return REBOOT_MPPT;
+    if(plug[0])return REBOOT_USB1;
+    if(plug[1])return REBOOT_USB2;
+    if(usb3_dir==0 || (plug[2] && usb3_dir!=1))return REBOOT_USB3;
+    if(plug[3])return REBOOT_XT30;
+    return REBOOT_IDLE;
+}
+extern restart_state_t solis_restart_state;
 #ifdef SOLIS_DEV_SLOT
 extern bool solis_dev_ready;
 #endif

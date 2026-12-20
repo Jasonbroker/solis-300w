@@ -130,7 +130,7 @@ slot_flags=[]
 if args.dev_slot:
     # The diagnostic trace build reproduces the original startup. All other
     # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
-    slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit']
+    slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit','-Wl,--wrap=i2c_wait_end']
     if not args.trace_boot:
         slot_flags.extend(['-Wl,--wrap=wk_system_clock_config','-Wl,--wrap=LCD_Init'])
 subprocess.run([cc,*cpu,*slot_flags,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',

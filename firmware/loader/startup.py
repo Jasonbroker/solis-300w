@@ -18,6 +18,7 @@ EVENTS = (
     'SOC 初始化完成', '风扇自检结束', '首轮辅助更新完成', '首页电芯',
     '首页总压', '首页剩余容量', '首页非零电量', '首页非零电流及有效总压',
 )
+STAMP_PAGES = 1+len(EVENTS)//4
 
 
 def rtc(raw):
@@ -79,16 +80,48 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[8] == 1+len(EVENTS)//4, 'Unsupported timing report')
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4),
+                 'Unsupported timing report')
     return values, (start+end)/2, end-start
+
+
+def bus_report(dev, hz):
+    def page(offset):
+        return struct.unpack('<16I', read_page(dev, STAMP_PAGES+offset))
+
+    def ms(cycles):
+        return cycles * 1000 / hz
+
+    print('前 10 秒内返回的 DMA 等待（含抢占和中断，跨任务不能相加）')
+    for i, name in enumerate(('触屏', 'USB1 / BQ', 'USB2')):
+        p = page(i)
+        print(f'I2C{i+1} {name}  等待 {p[0]}  超时 {p[1]}  其他错误 {p[2]}'
+              f'  累计 {ms(p[3]):.1f} ms  最长 {ms(p[4]):.1f} ms')
+        if not p[5]:
+            continue
+        mode = {4:'TX', 5:'RX'}.get((p[9]>>8)&255, '?')
+        flags = ('无', '已使能', '挂起', '已使能并挂起')
+        irq = '/'.join(flags[(p[13]>>shift)&3] for shift in (0, 2, 4))
+        print(f'  首次超时 RTOS {p[5]-1} ms  {mode}  等待 {ms(p[15]):.1f} ms'
+              f'  软件剩余 {p[9]>>16}  DMA 剩余 {p[11]}  错误 {p[9]&255}')
+        print(f'  STS={p[6]:08x} CTRL1={p[7]:08x} CTRL2={p[8]:08x}'
+              f' DMA_CTRL={p[10]:08x} DMA_STS={p[12]:08x}')
+        print(f'  STOP 标志/使能 {(p[6]>>5)&1}/{(p[7]>>5)&1}'
+              f'  SCL/SDA {p[14]&1}/{(p[14]>>1)&1}  事件/错误/DMA 中断 {irq}'
+              f'  PRIMASK={(p[13]>>8)&1} BASEPRI={p[13]>>16}')
+    count, total, peak, end = page(3)[:4]
+    print(f'GUI 截至 {end} ms 完成 {count} 轮，循环内累计 {ms(total):.1f} ms，'
+          f'最长 {ms(peak):.1f} ms（不含轮间主动延时）')
 
 
 def read_report(dev):
     info, begin, overhead = header(dev)
     rows = []
-    for page in range(1, info[8]):
+    for page in range(1, STAMP_PAGES):
         rows.extend(struct.iter_unpack('<4I', read_page(dev, page)))
     report(info, rows)
+    if info[8] > STAMP_PAGES:
+        bus_report(dev, info[2])
     # Estimate the running frequency independently of both firmware timers.
     time.sleep(1)
     again, end, delay = header(dev)

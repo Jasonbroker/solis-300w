@@ -16,10 +16,12 @@ enum startup_event {
     GUI_VOLTAGE, GUI_CAPACITY, GUI_NONZERO_SOC, GUI_NONZERO_FLOW,
     STARTUP_COUNT
 };
-enum { STARTUP_BYTES=64, STARTUP_PAGES=1+STARTUP_COUNT/4 };
+enum { STARTUP_BYTES=64, STAMP_PAGES=1+STARTUP_COUNT/4, STARTUP_PAGES=STAMP_PAGES+4 };
 enum sw1_step { SW1_INIT, SW1_PORT, SW1_SYSTEM, SW1_ADC, SW1_STATUS };
 void startup_sw1(enum sw1_step step, uint8_t result);
 void startup_begin(void);
+void startup_gui_begin(void);
+void startup_gui_end(void);
 bool startup_pending(enum startup_event event);
 void startup_mark(enum startup_event event);
 uint8_t *startup_page(unsigned page);
@@ -27,5 +29,7 @@ uint8_t *startup_page(unsigned page);
 // Keep the driver call and all timing/side effects in the regular firmware.
 #define startup_sw1(step, result) ((void)(result))
 #define startup_begin() ((void)0)
+#define startup_gui_begin() ((void)0)
+#define startup_gui_end() ((void)0)
 #define startup_mark(event) ((void)0)
 #endif

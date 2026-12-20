@@ -23,16 +23,24 @@ static bool restart_allowed(void){
 #ifdef SOLIS_DEV_SLOT
     if(!solis_dev_ready)return false;
 #endif
-    return solis_restart_idle;
+    return solis_restart_state==REBOOT_IDLE;
 }
 
 static const char *restart_error(void){
 #ifdef SOLIS_DEV_SLOT
     if(!solis_dev_ready)return solis_tr("应用尚未确认","應用程式尚未確認","App not confirmed");
-    if(solis_restart_idle)return solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed");
+    if(solis_restart_state==REBOOT_IDLE)return solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed");
 #endif
-    return solis_tr("请先断开负载并关闭 DC 和 MPPT","請先斷開負載並關閉 DC 和 MPPT",
-                    "Remove loads, turn off DC and MPPT");
+    switch(solis_restart_state){
+    case REBOOT_DC:return solis_tr("请先关闭 DC","請先關閉 DC","Turn off DC first");
+    case REBOOT_MPPT:return solis_tr("请先关闭 MPPT","請先關閉 MPPT","Turn off MPPT first");
+    case REBOOT_POWER_OFF:return solis_tr("正在关机","正在關機","Shutting down");
+    case REBOOT_USB1:return solis_tr("USB1 正在使用","USB1 正在使用","USB1 is active");
+    case REBOOT_USB2:return solis_tr("USB2 正在使用","USB2 正在使用","USB2 is active");
+    case REBOOT_USB3:return solis_tr("USB3 状态不允许重启","USB3 狀態不允許重啟","Check USB3 power direction");
+    case REBOOT_XT30:return solis_tr("XT30 电流超过 50 mA","XT30 電流超過 50 mA","XT30 current exceeds 50 mA");
+    default:return solis_tr("正在检查端口","正在檢查連接埠","Checking ports");
+    }
 }
 
 typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY } restart_target_t;

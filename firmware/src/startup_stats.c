@@ -1,6 +1,7 @@
 #if defined(SOLIS_DEV_SLOT) && !defined(SOLIS_SIM)
 #include "startup_stats.h"
 #include "at32f435_437_board.h"
+#include "i2c_application.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "lvgl.h"
@@ -15,6 +16,72 @@ static uint32_t reference;
 // The first four passes share I2C2 with the pack before its first SBS poll.
 // Preserve the return codes without an extra transaction or any retries.
 static volatile uint32_t sw1_init, passes, codes[4];
+
+// Pages 9..11 contain the first timeout *before* the library resets the bus.
+// Single writer per controller. No transaction data, pointers or register writes.
+// A wait can be preempted, so durations are wall cycles, not exclusive CPU time.
+enum { WINDOW_MS=10000, WORDS=STARTUP_BYTES/4 };
+static volatile uint32_t buses[3][WORDS], gui[WORDS];
+static uint32_t gui_start;
+
+static unsigned irq_state(unsigned n)
+{
+    unsigned bit=1u<<(n%32);
+    return !!(NVIC->ISER[n/32]&bit) | (!!(NVIC->ISPR[n/32]&bit)<<1);
+}
+
+extern i2c_status_type __real_i2c_wait_end(i2c_handle_type *,uint32_t);
+i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
+{
+    uint32_t start=DWT->CYCCNT;
+    i2c_status_type result=__real_i2c_wait_end(h,timeout);
+    uint32_t elapsed=DWT->CYCCNT-start;
+    uint32_t now=xTaskGetTickCount();
+    if(now>=pdMS_TO_TICKS(WINDOW_MS))return result;
+    i2c_type *port=h->i2cx;
+    unsigned i=port==I2C1?0:port==I2C2?1:2;
+    volatile uint32_t *p=buses[i];
+    p[0]++;
+    p[3]+=elapsed;
+    if(elapsed>p[4])p[4]=elapsed;
+    if(result==I2C_ERR_TIMEOUT){
+        p[1]++;
+        if(!p[5]){
+            bool rx=h->mode==I2C_DMA_MA_RX;
+            dma_channel_type *ch=rx?h->dma_rx_channel:h->dma_tx_channel;
+            p[6]=port->sts;
+            p[7]=port->ctrl1;
+            p[8]=port->ctrl2;
+            p[9]=((uint32_t)h->pcount<<16)|(h->mode<<8)|h->error_code;
+            p[10]=ch->ctrl;
+            p[11]=ch->dtcnt;
+            p[12]=(i==2?DMA2:DMA1)->sts;
+            unsigned evt=i==0?I2C1_EVT_IRQn:i==1?I2C2_EVT_IRQn:I2C3_EVT_IRQn;
+            unsigned dma=i==0?DMA1_Channel6_IRQn:i==1?DMA1_Channel4_IRQn:DMA2_Channel1_IRQn;
+            p[13]=irq_state(evt)|(irq_state(evt+1)<<2)|(irq_state(dma+rx)<<4)
+                 |(__get_PRIMASK()<<8)|(__get_BASEPRI()<<16);
+            uint32_t pins=i==1?GPIOA->idt:GPIOB->idt;
+            p[14]=i==0?(pins>>6)&3:i==1?pins&3:((pins>>13)&1)|((pins>>3)&2);
+            p[15]=elapsed;
+            p[5]=now+1;
+        }
+    }else if(result!=I2C_OK)p[2]++;
+    return result;
+}
+
+void startup_gui_begin(void){gui_start=DWT->CYCCNT;}
+void startup_gui_end(void)
+{
+    uint32_t delta=DWT->CYCCNT-gui_start;
+    uint32_t now=xTaskGetTickCount();
+    if(now>=pdMS_TO_TICKS(WINDOW_MS))return;
+    gui[0]++;
+    gui[1]+=delta;
+    if(delta>gui[2])gui[2]=delta;
+    gui[3]=now;
+    gui[4]=WINDOW_MS;
+}
+
 void startup_sw1(enum sw1_step step, uint8_t result)
 {
     if(step==SW1_INIT){sw1_init=result;return;}
@@ -81,6 +148,10 @@ uint8_t *startup_page(unsigned page)
         reply[10]=passes;
         for(unsigned i=0;i<4;i++)reply[11+i]=i<passes?codes[i]:0;
         reply[15]=0;
+    }else if(page>=STAMP_PAGES){
+        unsigned i=page-STAMP_PAGES;
+        volatile uint32_t *src=i==3?gui:buses[i];
+        for(unsigned j=0;j<WORDS;j++)reply[j]=src[j];
     }else{
         for(unsigned i=0;i<4;i++){
             const volatile stamp *s=&logbook[4*(page-1)+i];

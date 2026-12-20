@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 from unicorn import UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_PC
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_PC
 import startup
 import test_arm_start as arm
 from test_panel import execute, put, word, EXIT
@@ -55,9 +55,41 @@ def run(slot, loader):
         call('startup_mark', 29)
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
-        assert call('startup_page', 9) == 0
+        pages = word(cpu, call('startup_page')+32)
+        assert pages in (9,13) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
+
+        if pages == 13:
+            # Run the actual wait with no completion IRQ and one byte left.
+            # It must return 18 and preserve the registers for normal recovery.
+            cpu.mem_map(0x40005000, 4096)
+            cpu.mem_map(0x40020000, 8192)
+            cpu.mem_map(0x40026000, 4096)
+            put(cpu, app['xTickCount'], 6100)
+            h, port, rx = 0x2005d000, 0x40005800, 0x40026458
+            cpu.mem_write(h, struct.pack('<8I', port,0,0x10002,5,0,0,rx-20,rx))
+            put(cpu, port+24, 0x8004)
+            put(cpu, rx+4, 1)
+            put(cpu, 0x40020010, 3)
+            cpu.reg_write(UC_ARM_REG_R1, 5)
+            assert call('__wrap_i2c_wait_end', h) == 18
+            assert word(cpu, port+24) == 0x8004 and word(cpu, rx+4) == 1
+            put(cpu, port+24, 0)
+            put(cpu, rx+4, 0)
+            cpu.reg_write(UC_ARM_REG_R1, 5)
+            assert call('__wrap_i2c_wait_end', h) == 18
+            put(cpu, h+16, 1)
+            assert call('__wrap_i2c_wait_end', h) == 0
+            assert word(cpu, call('startup_page', 9)) == 0
+            assert word(cpu, call('startup_page', 11)) == 0
+            call('startup_gui_begin')
+            put(cpu, DWT+4, hz*6+288000)
+            call('startup_gui_end')
+            put(cpu, DWT+4, hz*6-124)
+            put(cpu, app['xTickCount'], 10000)
+            assert call('__wrap_i2c_wait_end', h) == 0
+            assert word(cpu, call('startup_page', 10)) == 3
 
         class USB:
             def ctrl_transfer(self, typ, cmd, value, index, size, timeout):
@@ -72,6 +104,11 @@ def run(slot, loader):
         assert buf.getvalue().count('288.0 MHz') == 2, buf.getvalue()
         assert '首页剩余容量' in buf.getvalue() and '6010' not in buf.getvalue()
         assert '6000.0' in buf.getvalue() and '首页总压' not in buf.getvalue()
+        if pages == 13:
+            assert '等待 3  超时 2' in buf.getvalue()
+            assert 'STS=00008004' in buf.getvalue() and 'DMA 剩余 1' in buf.getvalue()
+            assert '循环内累计 1.0 ms' in buf.getvalue()
+            print('I2C2 timeout, preserved first snapshot, 10 s limit and GUI elapsed OK')
         print('Timing record, first event, RTC rollover, DWT wrap, read-only USB decode OK')
 
     # Execute the real task with a known time of first valid voltage. Zero
