@@ -22,7 +22,36 @@ static volatile uint32_t sw1_init, passes, codes[4];
 // A wait can be preempted, so durations are wall cycles, not exclusive CPU time.
 enum { WINDOW_MS=10000, WORDS=STARTUP_BYTES/4 };
 static volatile uint32_t buses[3][WORDS], gui[WORDS];
+// Pages 13,14: only SW6306 master reads. IRQ owns 0..11, task owns 12..15.
+static volatile uint32_t sw_rx[2][WORDS];
 static uint32_t gui_start;
+
+static volatile uint32_t *sw_report(i2c_handle_type *h)
+{
+    if(h->mode!=I2C_DMA_MA_RX || (h->i2cx->ctrl2 & 0x3ffu)!=0x78u)return NULL;
+    return h->i2cx==I2C2?sw_rx[0]:h->i2cx==I2C3?sw_rx[1]:NULL;
+}
+
+// Capture the cause before the SDK acknowledges it and collapses it to 19.
+// No bus access, flag clearing, RTOS calls or transfer completion in this hook.
+extern void __real_i2c_err_irq_handler(i2c_handle_type *);
+void __wrap_i2c_err_irq_handler(i2c_handle_type *h)
+{
+    uint32_t sts=h->i2cx->sts;
+    volatile uint32_t *p=sw_report(h);
+    if(p){
+        if(!p[0]){
+            p[1]=sts;
+            p[2]=h->i2cx->ctrl2;
+            p[3]=h->i2cx->clkctrl;
+            p[4]=((uint32_t)h->pcount<<16)|h->dma_rx_channel->dtcnt;
+            p[5]=h->i2cx==I2C2?GPIOA->idt&3:((GPIOB->idt>>13)&1)|((GPIOB->idt>>3)&2);
+        }
+        for(unsigned i=0;i<6;i++)if(sts & (I2C_BUSERR_FLAG<<i))p[6+i]++;
+        p[0]++;
+    }
+    __real_i2c_err_irq_handler(h);
+}
 
 static unsigned irq_state(unsigned n)
 {
@@ -31,11 +60,38 @@ static unsigned irq_state(unsigned n)
 }
 
 extern i2c_status_type __real_i2c_wait_end(i2c_handle_type *,uint32_t);
+// A failed SW6306 receive can have no STOP after the final DMA byte. The
+// SDK then spins through 0x100000 polls although the IRQ already failed it.
+// Keep the full poll budget for healthy, partial, NACK and non-SW transfers.
+// On two consecutive failed checks, return the same timeout to the stock
+// cleanup path. Never consume the bytes or retry a command here.
+static i2c_status_type wait_sw_rx(i2c_handle_type *h,uint32_t timeout,volatile uint32_t *p)
+{
+    bool failed=false;
+    for(;;){
+        uint32_t slice=timeout<0x3fffu?timeout:0x3fffu;
+        i2c_status_type r=__real_i2c_wait_end(h,slice);
+        if(r!=I2C_ERR_TIMEOUT || timeout==slice)return r;
+        timeout-=slice+1;
+        uint32_t sts=h->i2cx->sts;
+        bool stuck=h->error_code==I2C_ERR_INTERRUPT && !h->pcount &&
+            !h->dma_rx_channel->dtcnt &&
+            (sts & (I2C_BUSYF_FLAG|I2C_STOPF_FLAG|I2C_ACKFAIL_FLAG))==I2C_BUSYF_FLAG;
+        if(stuck && failed){
+            p[15]++;
+            return I2C_ERR_TIMEOUT;
+        }
+        failed=stuck;
+    }
+}
+
 i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 {
     uint32_t start=DWT->CYCCNT;
-    i2c_status_type result=__real_i2c_wait_end(h,timeout);
+    volatile uint32_t *rx_log=sw_report(h);
+    i2c_status_type result=rx_log?wait_sw_rx(h,timeout,rx_log):__real_i2c_wait_end(h,timeout);
     uint32_t elapsed=DWT->CYCCNT-start;
+    if(rx_log)rx_log[result==I2C_OK?12:result==I2C_ERR_TIMEOUT?13:14]++;
     uint32_t now=xTaskGetTickCount();
     if(now>=pdMS_TO_TICKS(WINDOW_MS))return result;
     i2c_type *port=h->i2cx;
@@ -167,7 +223,7 @@ uint8_t *startup_page(unsigned page)
         reply[15]=0;
     }else if(page>=STAMP_PAGES){
         unsigned i=page-STAMP_PAGES;
-        volatile uint32_t *src=i==3?gui:buses[i];
+        volatile uint32_t *src=i<3?buses[i]:i==3?gui:sw_rx[i-4];
         for(unsigned j=0;j<WORDS;j++)reply[j]=src[j];
         if(i==3)reply[15]=0x31414e49; // INA1
     }else{

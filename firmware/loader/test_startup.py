@@ -16,6 +16,56 @@ from test_panel import execute, put, word, EXIT
 RTC, DWT, TMR2, SYSTICK = 0x40002800, 0xe0001000, 0x40000000, 0xe000e010
 
 
+def test_fault(cpu, app, call, h, port, rx):
+    # V7 +43 RX snapshot. Inject each raw IRQ flag prior to the SDK clear.
+    put(cpu, h+8, 1)
+    put(cpu, h+16, 0)
+    put(cpu, port+4, 0x02010478)
+    put(cpu, port+16, 0x80504c4e)
+    put(cpu, 0x40020010, 1)
+    for bit in range(8, 14):
+        put(cpu, port+24, 0x8001 | 1 << bit)
+        put(cpu, h+20, 0)
+        call('__wrap_i2c_err_irq_handler', h)
+        assert word(cpu, h+20) == 19
+        assert word(cpu, port+28) == 1 << bit
+    put(cpu, port+24, 0x8001)
+    page = call('startup_page', 13)
+    assert struct.unpack('<12I', cpu.mem_read(page, 48)) == (
+        6, 0x8101, 0x02010478, 0x80504c4e, 0, 1, 1, 1, 1, 1, 1, 1)
+    # Count the calls to the linked SDK. Three complete chunks plus one
+    # final poll distinguish a real early return from a spent timeout.
+    wait = app['i2c_wait_end'] & ~1
+    cpu.ctl_flush_tb()  # SDK wait previously ran without the entry hook.
+    calls = []
+    hook = cpu.hook_add(UC_HOOK_CODE, lambda u,*_:calls.append(u.reg_read(UC_ARM_REG_R1)),
+                        begin=wait, end=wait)
+    def run(address=0x478, status=0x8001, error=19, remaining=0, dma=0, done=0):
+        put(cpu, port+4, 0x02010000 | address)
+        put(cpu, port+24, status)
+        put(cpu, h+8, 1 | remaining << 16)
+        put(cpu, h+16, done)
+        put(cpu, h+20, error)
+        put(cpu, rx+4, dma)
+        calls.clear()
+        cpu.reg_write(UC_ARM_REG_R0, h)
+        cpu.reg_write(UC_ARM_REG_R1, 0xc000)
+        cpu.reg_write(UC_ARM_REG_LR, EXIT | 1)
+        cpu.emu_start(app['__wrap_i2c_wait_end']|1, EXIT, count=1000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == EXIT
+        assert cpu.reg_read(UC_ARM_REG_R0) == (error if done else 18)
+        return sum(n+1 for n in calls)
+    assert run() == 0x8000, calls
+    for kw in [dict(error=0), dict(error=17), dict(status=0x8021), dict(status=0x8011),
+               dict(remaining=1), dict(dma=1), dict(status=1), dict(address=0x416)]:
+        assert run(**kw) == 0xc001, kw
+    run(done=1, error=0)
+    run(done=1, error=19)
+    cpu.hook_del(hook)
+    assert struct.unpack('<4I', cpu.mem_read(call('startup_page', 13)+48, 16)) == (1, 8, 1, 1)
+    print('SW1 raw IRQ flags, short error path, full NACK/partial/BQ wait and completed reads OK')
+
+
 def run(slot, loader):
     cpu, app = arm.trace(slot, loader)
     for base in (DWT, RTC & ~4095, TMR2):
@@ -56,11 +106,11 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13) and call('startup_page', pages) == 0
+        assert pages in (9,13,15) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
-        if pages == 13:
+        if pages >= 13:
             # Run the actual wait with no completion IRQ and one byte left.
             # It must return 18 and preserve the registers for normal recovery.
             cpu.mem_map(0x40005000, 4096)
@@ -97,6 +147,8 @@ def run(slot, loader):
             put(cpu, app['xTickCount'], 10000)
             assert call('__wrap_i2c_wait_end', h) == 0
             assert word(cpu, call('startup_page', 10)) == 3
+            if pages == 15:
+                test_fault(cpu, app, call, h, port, rx)
 
         class USB:
             def ctrl_transfer(self, typ, cmd, value, index, size, timeout):
@@ -111,7 +163,9 @@ def run(slot, loader):
         assert buf.getvalue().count('288.0 MHz') == 2, buf.getvalue()
         assert '首页剩余容量' in buf.getvalue() and '6010' not in buf.getvalue()
         assert '6000.0' in buf.getvalue() and '首页总压' not in buf.getvalue()
-        if pages == 13:
+        if pages >= 13:
+            if pages == 15:
+                assert 'BUSERR=1 ARLOST=1' in buf.getvalue() and '提前结束 1' in buf.getvalue()
             assert '等待 3  超时 2' in buf.getvalue()
             assert 'STS=00008004' in buf.getvalue() and 'DMA 剩余 1' in buf.getvalue()
             assert '循环内累计 1.0 ms' in buf.getvalue()

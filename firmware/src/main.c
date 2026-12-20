@@ -323,7 +323,7 @@ void task_breath_led_func(void *pvParameters)
 }
 
 /* LVGL GUI任务 */
-/* KEY1长按3秒触发关机: 关输出断电, 之后MCU死循环, GUI不再刷新 */
+/* 双击 KEY1 后倒计时结束，执行原有断电顺序。 */
 static void system_power_off(void)
 {
     DC_Dst_Trigger_Disable();   /* 关闭DC输出触发(GPIO直接拉低, 不依赖I2C) */
@@ -367,12 +367,12 @@ static void screen_c_battery_refresh(void)
             snprintf(cbuf, sizeof(cbuf), "%umAh", (unsigned)rem);
         else
             snprintf(cbuf, sizeof(cbuf), "--");
-        lv_label_set_text(g_scui.cap_val[1], cbuf);
+        home_text(g_scui.cap_val[1], cbuf);
     }
     snprintf(cbuf, sizeof(cbuf), "%u", (unsigned)soc_get_cycle_count());
-    lv_label_set_text(g_scui.cap_val[2], cbuf);
+    home_text(g_scui.cap_val[2], cbuf);
     snprintf(cbuf, sizeof(cbuf), "%d%%", soc_get_soh());
-    lv_label_set_text(g_scui.cap_val[3], cbuf);
+    home_text(g_scui.cap_val[3], cbuf);
     uint16_t mv=soc_get_ina226_voltage_mv();
     bool measured=bq40z80_is_online();
     int32_t ma=measured?g_bq_cur_ma:battery_get_total_current_ma();
@@ -391,7 +391,7 @@ static void screen_c_battery_refresh(void)
                ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
                soc_get_soh(),ntc,ic,g_adc_sample_data.core_temp,fan_state);
     pack_voltage_text(cbuf,sizeof cbuf,mv);
-    lv_label_set_text(g_scui.cap_val[5], cbuf);
+    home_text(g_scui.cap_val[5], cbuf);
     solis_home_cells(ma);
 #ifdef SOLIS_DEV_SLOT
     if(lv_scr_act()==guider_ui.screen_C){
@@ -460,7 +460,8 @@ void task_lvgl_gui_func(void *pvParameters)
 
 
     uint8_t bk_lighted = 0;  /* 首帧亮度调整完成 */
-    static uint16_t s_pwoff_cnt = 0;  /* KEY1长按计数(5ms/次,600次=3秒) */
+    bool poweroff_pending = false;
+    TickType_t poweroff_start = 0;
     static lv_obj_t * s_pwoff_lbl = NULL;  /* 关机倒计时提示标签(顶层, 倒计时可见可取消) */
     static uint8_t s_pwoff_disp_sec = 0xFF;  /* 提示标签当前显示的剩余秒数(变化才刷新文本) */
 
@@ -478,12 +479,13 @@ void task_lvgl_gui_func(void *pvParameters)
             TMR1_SetCh1Duty(bg_selector_get_brightness());
 #endif
         }
-        /* KEY1长按关机检测: 按住3秒触发, 双击/触摸活动都会重置计数 */
+        /* 5 ms 是任务主动休眠时间，不包含渲染和抢占。按 RTOS 实际经过时间倒计时。 */
         extern volatile uint8_t touch_int_flag;
         if(g_key_event != KEY_EVENT_NONE)
         {
             /* 双击开始关机倒计时，其他按键事件取消。 */
-            s_pwoff_cnt = (g_key_event == KEY1_EVENT_DOUBLE_CLICK) ? 1 : 0;
+            poweroff_pending = g_key_event == KEY1_EVENT_DOUBLE_CLICK;
+            poweroff_start = xTaskGetTickCount();
             g_key_event = KEY_EVENT_NONE;
             sleep_ctrl_on_activity();
         }
@@ -493,17 +495,15 @@ void task_lvgl_gui_func(void *pvParameters)
          * "双击KEY1后3秒倒计时关机"期间触摸屏幕无法取消,3秒后必然断电关机
          * 补充判断FT6236_Instance.Touch_Count: 手指按住/点击屏幕期间>0,且与本检测
          * 同在GUI任务内(每30ms刷新,无跨任务竞争),可靠恢复触摸取消保护 */
-        if(touch_int_flag || FT6236_Instance.Touch_Count > 0) s_pwoff_cnt = 0;
-        if(s_pwoff_cnt > 0 && ++s_pwoff_cnt >= 600)
-        {
-            system_power_off();  /* 5ms*600=3秒,执行关机(不可恢复) */
-        }
+        if(touch_int_flag || FT6236_Instance.Touch_Count > 0) poweroff_pending = false;
 
         /* 关机倒计时提示: 顶部显示"3秒断电 点屏取消"并每秒递减, 取消时删除
          * (让倒计时对用户可见, 避免"莫名其妙黑屏关机") */
-        if(s_pwoff_cnt > 0)
+        if(poweroff_pending)
         {
-            uint8_t left_sec = (uint8_t)(3 - (s_pwoff_cnt - 1) / 200);
+            TickType_t elapsed = xTaskGetTickCount() - poweroff_start;
+            if(elapsed >= pdMS_TO_TICKS(3000)) system_power_off();
+            uint8_t left_sec = 3 - elapsed / pdMS_TO_TICKS(1000);
             if(s_pwoff_lbl == NULL)
             {
                 s_pwoff_lbl = lv_label_create(lv_layer_top());
@@ -614,7 +614,7 @@ void task_lvgl_gui_func(void *pvParameters)
                 port_totals(cw,dir,plug,&input,&output);
                 bool dc=g_dc_output_on || g_dc_in_on, mppt=g_mppt_in_on;
                 bool usb_ok=dir[2]!=0 && !dc && !mppt;
-                solis_restart_state=restart_state(dc,mppt,s_pwoff_cnt!=0,plug,dir[2]);
+                solis_restart_state=restart_state(dc,mppt,poweroff_pending,plug,dir[2]);
                 bool idle=upgrade_idle(solis_restart_state,xt30_internal()) &&
                           lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
@@ -639,22 +639,22 @@ void task_lvgl_gui_func(void *pvParameters)
                     if(plug[ri]) {
                         if(cv[ri] < 10.0f) snprintf(cbuf, sizeof(cbuf), "%.2fV", cv[ri]);
                         else               snprintf(cbuf, sizeof(cbuf), "%.1fV", cv[ri]);
-                        lv_label_set_text(g_scui.ch_v[ri], cbuf);
+                        home_text(g_scui.ch_v[ri], cbuf);
                         if(cc[ri] < 10.0f) snprintf(cbuf, sizeof(cbuf), "%.2fA", cc[ri]);
                         else               snprintf(cbuf, sizeof(cbuf), "%.1fA", cc[ri]);
-                        lv_label_set_text(g_scui.ch_i[ri], cbuf);
+                        home_text(g_scui.ch_i[ri], cbuf);
                         if(cw[ri] < 100.0f) snprintf(cbuf, sizeof(cbuf), "%.1fW", cw[ri]);
                         else                snprintf(cbuf, sizeof(cbuf), "%.0fW", cw[ri]);
-                        lv_label_set_text(g_scui.ch_p[ri], cbuf);
+                        home_text(g_scui.ch_p[ri], cbuf);
                     } else {
-                        lv_label_set_text(g_scui.ch_v[ri], "--.-V");
-                        lv_label_set_text(g_scui.ch_i[ri], "--.-A");
-                        lv_label_set_text(g_scui.ch_p[ri], "--.-W");
+                        home_text(g_scui.ch_v[ri], "--.-V");
+                        home_text(g_scui.ch_i[ri], "--.-A");
+                        home_text(g_scui.ch_p[ri], "--.-W");
                     }
                     /* Current can be detected before the controller reports a direction. */
                     if(dir[ri] > 2) dir[ri] = 2;
                     solis_port(ri,dir[ri],plug[ri] & 1);
-                    lv_label_set_text(g_scui.ch_dir[ri], plug[ri] && dir[ri]==2 ? "LIVE" : dir_text[dir[ri]]);
+                    home_text(g_scui.ch_dir[ri], plug[ri] && dir[ri]==2 ? "LIVE" : dir_text[dir[ri]]);
                     /* 协议文本: 未插强制None(SW6306拔线后协议指示寄存器可能保持旧值, 芯片不清则UI一直显示旧协议) */
                     if(ri < 3) {
                         if(!plug[ri] || fci[ri] > 15) fci[ri] = 0;
@@ -663,9 +663,9 @@ void task_lvgl_gui_func(void *pvParameters)
                             if(g_mppt_in_on)protocol="MPPT";
                             else if(g_dc_in_on||g_dc_output_on)protocol="DC";
                         }
-                        lv_label_set_text(g_scui.ch_pill[ri],protocol);
+                        home_text(g_scui.ch_pill[ri],protocol);
                     } else {
-                        lv_label_set_text(g_scui.ch_pill[ri], "XT30");
+                        home_text(g_scui.ch_pill[ri], "XT30");
                     }
 
                 }
@@ -771,12 +771,7 @@ void task_lvgl_gui_func(void *pvParameters)
                 sleep_ctrl_on_activity();
             }
 
-            if(g_key_event != KEY_EVENT_NONE)
-            {
-                g_key_event = KEY_EVENT_NONE;
-                sleep_ctrl_on_activity();
-            }
-
+            /* 渲染期间到达的按键留给下一轮统一处理，避免吞掉取消事件。 */
             voltage_chart_refresh();
             lv_timer_handler();
         }

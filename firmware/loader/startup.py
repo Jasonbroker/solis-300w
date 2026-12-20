@@ -80,12 +80,12 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
 
-def bus_report(dev, hz):
+def bus_report(dev, hz, pages):
     def page(offset):
         return struct.unpack('<16I', read_page(dev, STAMP_PAGES+offset))
 
@@ -117,6 +117,17 @@ def bus_report(dev, hz):
         print(f'INA226 开机至今有效 {gui[5]} 次，最后一次在 {gui[6]} ms，最长间隔 {gui[7]} ms，'
               f'超过 500 ms / 3000 ms 各 {gui[8]} / {gui[13]} 次，'
               f'读取失败 {gui[9]}，超范围 {gui[10]}，显示沿用 {gui[11]}，显示过期 {gui[12]}')
+    if pages >= STAMP_PAGES+6:
+        for port in (1, 2):
+            p = page(3+port)
+            print(f'USB{port} SW6306 开机至今 RX 等待成功 {p[12]}，超时 {p[13]}'
+                  f'（含提前结束 {p[15]}），其他错误 {p[14]}，错误中断 {p[0]}')
+            if p[0]:
+                names = ('BUSERR', 'ARLOST', 'OUF', 'PECERR', 'TMOUT', 'ALERTF')
+                counts = ' '.join(f'{name}={p[6+i]}' for i, name in enumerate(names))
+                print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
+                      f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
+                print('  累计', counts)
 
 
 def read_report(dev):
@@ -126,7 +137,7 @@ def read_report(dev):
         rows.extend(struct.iter_unpack('<4I', read_page(dev, page)))
     report(info, rows)
     if info[8] > STAMP_PAGES:
-        bus_report(dev, info[2])
+        bus_report(dev, info[2], info[8])
     # Estimate the running frequency independently of both firmware timers.
     time.sleep(1)
     again, end, delay = header(dev)

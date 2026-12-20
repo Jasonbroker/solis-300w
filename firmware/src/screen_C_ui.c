@@ -332,10 +332,11 @@ static void show_cells(lv_obj_t *const value[6],
         bool high=valid>=2 && max>min && mv[i]==max;
         bool low=valid>=2 && max>min && mv[i]==min;
         int role=high?GREEN:low?DANGER:compact?SUB:INK;
-        lv_obj_set_style_text_color(value[i],sol(role),0);
+        if(lv_obj_get_style_text_color(value[i],0).full!=sol(role).full)
+            lv_obj_set_style_text_color(value[i],sol(role),0);
         char buf[16]="--";
         if(mv[i]>0)snprintf(buf,sizeof(buf),"%d.%03dV",mv[i]/1000,mv[i]%1000);
-        lv_label_set_text(value[i],buf);
+        home_text(value[i],buf);
     }
     if(!compact)return;
 #if BQ_DETAILS
@@ -628,19 +629,23 @@ xt30_sample_t solis_xt30_card(void){
  home_xt30_mv=s.mv;
  int d=s.ma>50?1:s.ma< -50?0:2;
  solis_port(3,d,s.valid);
- lv_label_set_text(g_scui.ch_dir[3],!s.valid?"N/A":d==1?"CHG":d==0?"DIS":"IDLE");
- lv_label_set_text(g_scui.ch_pill[3],"XT30");
+ home_text(g_scui.ch_dir[3],!s.valid?"N/A":d==1?"CHG":d==0?"DIS":"IDLE");
+ home_text(g_scui.ch_pill[3],"XT30");
  if(!s.valid){
-  lv_label_set_text(g_scui.ch_p[3],"--");
+  home_text(g_scui.ch_p[3],"--");
   return s;
  }
  unsigned ma=s.ma<0?-s.ma:s.ma;
  unsigned w10=((unsigned)s.mv*ma+50000)/100000;
- if(w10>=1000)lv_label_set_text_fmt(g_scui.ch_p[3],"%uW",(w10+5)/10);
- else lv_label_set_text_fmt(g_scui.ch_p[3],"%u.%uW",w10/10,w10%10);
+ char buf[20];
+ if(w10>=1000)snprintf(buf,sizeof buf,"%uW",(w10+5)/10);
+ else snprintf(buf,sizeof buf,"%u.%uW",w10/10,w10%10);
+ home_text(g_scui.ch_p[3],buf);
  unsigned dv=(s.mv+50)/100,ca=(ma+5)/10;
- lv_label_set_text_fmt(g_scui.ch_v[3],"%u.%uV",dv/10,dv%10);
- lv_label_set_text_fmt(g_scui.ch_i[3],"%u.%02uA",ca/100,ca%100);
+ snprintf(buf,sizeof buf,"%u.%uV",dv/10,dv%10);
+ home_text(g_scui.ch_v[3],buf);
+ snprintf(buf,sizeof buf,"%u.%02uA",ca/100,ca%100);
+ home_text(g_scui.ch_i[3],buf);
  return s;
 }
 static bool fan_running;
@@ -655,20 +660,23 @@ static void paint_status(void){
 }
 
 static void sensor_text(lv_obj_t *label,const char *source,int degrees){
- if(degrees>0 && degrees<200)lv_label_set_text_fmt(label,"%s %d°",source,degrees);
- else lv_label_set_text_fmt(label,"%s NA",source);
+ char buf[20];
+ if(degrees>0 && degrees<200)snprintf(buf,sizeof buf,"%s %d°",source,degrees);
+ else snprintf(buf,sizeof buf,"%s NA",source);
+ home_text(label,buf);
 }
 
 void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan){
  char buf[40];
  bool active=valid && (watts>0.1f || watts< -0.1f);
+ int old_role=net_role;
  net_role=!active?SUB:watts>0?AMBER:GREEN;
  pack_missing=xt30_internal() && !measured && !valid;
- lv_label_set_text(net_source,measured?LV_SYMBOL_BATTERY_2:xt30_internal()?"XT30":"EST");
- lv_label_set_text(net_dir,!active?"":watts>0?"IN":"OUT");
+ home_text(net_source,measured?LV_SYMBOL_BATTERY_2:xt30_internal()?"XT30":"EST");
+ home_text(net_dir,!active?"":watts>0?"IN":"OUT");
  if(!valid)strcpy(buf,"--");
  else snprintf(buf,sizeof(buf),"%.1fW",watts<0?-watts:watts);
- lv_label_set_text(net,buf);
+ home_text(net,buf);
 #if BQ_DETAILS
  eta_minutes=minutes;
 #else
@@ -683,7 +691,7 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
   lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
   strcpy(buf,!valid?"--":active?(watts>0?"CHARGING":"DISCHARGING"):charge==100?"FULL":"IDLE");
  }
- lv_label_set_text(g_scui.cap_val[4],buf);
+ home_text(g_scui.cap_val[4],buf);
  if(timed)lv_obj_set_x(eta_clock,229-lv_txt_get_width(buf,strlen(buf),&home_OPPO_12,0,LV_TEXT_FLAG_NONE));
  // Same wiring as the sensor detail page: Q1A=NTC6 ... Q3B=NTC1.
  for(int i=0;i<3;i++){
@@ -692,17 +700,19 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
    int t=ntc[5-2*i-k];
    if(t>0 && t<2000){
     if(t>pair)pair=t;
-    lv_label_set_text_fmt(q_temp[i][k],"%d.%d",t/10,t%10);
-   }else lv_label_set_text(q_temp[i][k],"NA");
+    snprintf(buf,sizeof buf,"%d.%d",t/10,t%10);
+    home_text(q_temp[i][k],buf);
+   }else home_text(q_temp[i][k],"NA");
   }
   sensor_text(port_temp[i],"IC",ic[i]);
   sensor_text(port_mos[i],"MOS",pair/10);
  }
  // XT30 has no dedicated NTC. Identify this board reading explicitly.
  sensor_text(port_temp[3],"MCU",core_tenths/10);
+ home_text(fan_label,fan?"ON":"OFF");
+ bool changed=fan_running!=fan || old_role!=net_role;
  fan_running=fan;
- lv_label_set_text(fan_label,fan?"ON":"OFF");
- paint_status();
+ if(changed)paint_status();
 }
 
 static lv_obj_t *totals[2],*traces[2],*rec_dot;
@@ -732,7 +742,7 @@ void solis_totals(float input,float output){
 #ifdef SOLIS_SIM
   assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
 #endif
-  lv_label_set_text(totals[i],buf);
+  home_text(totals[i],buf);
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
   history[i][59]=v;
  }

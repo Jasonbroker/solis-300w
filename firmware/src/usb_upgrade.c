@@ -3,6 +3,8 @@
 #include "usb_core.h"
 #include "cdc_msc_desc.h"
 #include "usb_upgrade.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
 #include "startup_stats.h"
@@ -133,7 +135,9 @@ static void stop_countdown(lv_event_t *e){(void)e;cancelled=true;}
 
 // Called every 50 ms with fresh port state. Only USB3 input or idle is allowed.
 void solis_usb_poll(bool can_attach,bool idle){
-    sample_time=lv_tick_get();
+    // USB leases, request expiry and the cancel window are in real milliseconds.
+    _Static_assert(configTICK_RATE_HZ == 1000, "USB timing requires millisecond ticks");
+    sample_time=xTaskGetTickCount();
     bool enabled=usb_upgrade_enabled(g_sys_config.reserved_bri[0]) && can_attach;
     if(enabled!=attached){
         attached=enabled;
@@ -172,7 +176,7 @@ void solis_usb_poll(bool can_attach,bool idle){
     link.ready=false;
     if(!notice){
         sleep_ctrl_on_activity();
-        started=lv_tick_get();
+        started=sample_time;
         notice=lv_btn_create(lv_layer_top());
         lv_obj_set_size(notice,454,70);
         lv_obj_center(notice);
@@ -183,7 +187,7 @@ void solis_usb_poll(bool can_attach,bool idle){
         lv_obj_set_style_text_color(label,sol(WHITE),0);
         lv_obj_center(label);
     }
-    uint32_t ms=lv_tick_elaps(started);
+    uint32_t ms=sample_time-started;
     if(ms<3000){
 #ifdef SOLIS_DEV_SLOT
         lv_label_set_text_fmt(lv_obj_get_child(notice,0),"Next BL   %d s    /    Tap to cancel",3-(int)(ms/1000));

@@ -1,6 +1,6 @@
 #pragma once
 #ifdef SOLIS_BETA
-#define SOLIS_APP_VERSION "v0.3.0-beta.2+43"
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+44"
 #else
 #define SOLIS_APP_VERSION "v0.2.2"
 #endif
@@ -14,6 +14,13 @@
 #define SOLIS_VERSION SOLIS_APP_VERSION
 #endif
 #include "lvgl.h"
+#include <string.h>
+
+// LVGL 8 frees the previous string and invalidates even identical text.
+static inline void home_text(lv_obj_t *label,const char *text){
+    const char *old=lv_label_get_text(label);
+    if(!old || strcmp(old,text))lv_label_set_text(label,text);
+}
 
 // Only development builds expose the panel calibration tools.
 #ifndef SOLIS_DEV_MODE
