@@ -241,6 +241,7 @@ extern volatile uint8_t g_bq_cb_active;
 static lv_obj_t *cell_strip, *cell_value[6], *spread_mark;
 static lv_obj_t *fallback, *bq_status, *health_label, *cycles, *estimated;
 static int32_t pack_ma;
+static uint16_t home_xt30_mv;
 static bool pack_missing;
 static unsigned charge=101;
 #if defined(SOLIS_BETA) || defined(SOLIS_SIM)
@@ -263,7 +264,7 @@ static void home_battery(bool online,int valid,int min,int max){
         bq_text(bal_text,SUB,g_sys_config.bq_connected?"BQ offline":"BQ off");
         bq_text(cycles,INK,lv_label_get_text(g_scui.cap_val[2]));
         unsigned n=g_sys_config.cell_count;
-        unsigned mv=xt30_internal()?xt30_sample().mv:soc_get_ina226_voltage_mv();
+        unsigned mv=xt30_internal()?home_xt30_mv:soc_get_ina226_voltage_mv();
         if(n>=2&&n<=7&&mv&&mv<65535){
             mv=(mv+n/2)/n;
             snprintf(buf,sizeof buf,"%u.%03uV",mv/1000,mv%1000);
@@ -622,15 +623,16 @@ void solis_port(int i,int d,int plug){
  if(direction[i]==d && connected[i]==plug)return;
  direction[i]=d;connected[i]=plug;paint_port(i);
 }
-void solis_xt30_card(void){
- xt30_sample_t s=xt30_sample();
+xt30_sample_t solis_xt30_card(void){
+ xt30_sample_t s=xt30_display_sample();
+ home_xt30_mv=s.mv;
  int d=s.ma>50?1:s.ma< -50?0:2;
  solis_port(3,d,s.valid);
  lv_label_set_text(g_scui.ch_dir[3],!s.valid?"N/A":d==1?"CHG":d==0?"DIS":"IDLE");
  lv_label_set_text(g_scui.ch_pill[3],"XT30");
  if(!s.valid){
   lv_label_set_text(g_scui.ch_p[3],"--");
-  return;
+  return s;
  }
  unsigned ma=s.ma<0?-s.ma:s.ma;
  unsigned w10=((unsigned)s.mv*ma+50000)/100000;
@@ -639,6 +641,7 @@ void solis_xt30_card(void){
  unsigned dv=(s.mv+50)/100,ca=(ma+5)/10;
  lv_label_set_text_fmt(g_scui.ch_v[3],"%u.%uV",dv/10,dv%10);
  lv_label_set_text_fmt(g_scui.ch_i[3],"%u.%02uA",ca/100,ca%100);
+ return s;
 }
 static bool fan_running;
 static lv_obj_t *net,*net_dir,*net_source,*eta_clock,*q_temp[3][2],*fan_label,*fan_mark;

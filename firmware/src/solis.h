@@ -1,6 +1,6 @@
 #pragma once
 #ifdef SOLIS_BETA
-#define SOLIS_APP_VERSION "v0.3.0-beta.2+42"
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+43"
 #else
 #define SOLIS_APP_VERSION "v0.2.2"
 #endif
@@ -26,7 +26,6 @@ enum { PAPER, PANEL, INK, SUB, LINE, GREEN, AMBER, SOFT, ACTION, WARN, WHITE, DA
 lv_color_t sol(int role);
 void solis_soc(unsigned n);
 void solis_port(int i,int d,int plug);
-void solis_xt30_card(void);
 void solis_details(lv_event_t *e);
 void solis_chart(lv_event_t *e);
 void settings_btn_cb(lv_event_t *e);

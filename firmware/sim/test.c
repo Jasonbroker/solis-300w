@@ -25,7 +25,14 @@ static void check_link(void){
   bool dc=flags&16,mppt=flags&32,poweroff=flags&64;
   bool old=dir!=0 && !dc && !mppt && !poweroff && !plug[0] && !plug[1] &&
            !plug[3] && (!plug[2] || dir==1);
-  assert((restart_state(dc,mppt,poweroff,plug,dir)==REBOOT_IDLE)==old);
+  restart_state_t reason=restart_state(dc,mppt,poweroff,plug,dir);
+  assert((reason==REBOOT_IDLE)==old && upgrade_idle(reason,false)==old);
+#ifdef SOLIS_DEV_SLOT
+  assert(upgrade_idle(reason,true)==(dir!=0 && !dc && !mppt && !poweroff &&
+         !plug[0] && !plug[1] && (!plug[2] || dir==1)));
+#else
+  assert(upgrade_idle(reason,true)==old);
+#endif
   if(flags==8 && dir==1)assert(restart_state(dc,mppt,poweroff,plug,dir)==REBOOT_XT30);
  }
  for(int i=0;i<256;i++){
@@ -105,9 +112,19 @@ static void test_xt30(void){
     solis_xt30_card();
     assert(!strcmp(lv_label_get_text(g_scui.ch_dir[3]),"DIS"));
     assert(!strcmp(lv_label_get_text(g_scui.ch_p[3]),"52.0W"));
-    lv_tick_inc(501);solis_xt30_card();
+    lv_tick_inc(501);
+    assert(!xt30_sample().valid && solis_xt30_card().mv==23640);
+    assert(!strcmp(lv_label_get_text(g_scui.ch_p[3]),"52.0W"));
+    lv_tick_inc(1800);
+    assert(solis_xt30_card().valid && !xt30_sample().valid);
+    xt30_publish(11770000,360000);
+    assert(solis_xt30_card().mv==11770);
+    assert(!strcmp(lv_label_get_text(g_scui.ch_p[3]),"4.2W"));
+    lv_tick_inc(3000);assert(solis_xt30_card().valid);
+    lv_tick_inc(1);solis_xt30_card();
     assert(!xt30_sample().valid && !strcmp(lv_label_get_text(g_scui.ch_dir[3]),"N/A"));
-    xt30_publish(0,500000);assert(!xt30_sample().valid);
+    xt30_publish(11770000,360000);
+    xt30_publish(0,500000);assert(!xt30_sample().valid && !solis_xt30_card().valid);
     // 3.6 A for 500 ms = 500 uAh, even while a USB converter is active.
     SW6306_Dev1.data.sys_state.discharge=1;
     SW6306_Dev1.data.adc_data[3]=3.1f;

@@ -22,6 +22,9 @@ typedef struct {
 } xt30_sample_t;
 void xt30_publish(int32_t uv,int32_t ua);
 xt30_sample_t xt30_sample(void);
+// Display only. Never feed a held reading into integration or power control.
+xt30_sample_t xt30_display_sample(void);
+xt30_sample_t solis_xt30_card(void);
 
 static inline int32_t xt30_pack_ma(xt30_sample_t s,bool bq,int32_t bq_ma){
     return bq?bq_ma:s.ma;

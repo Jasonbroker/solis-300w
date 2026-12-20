@@ -70,6 +70,23 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 }
 
 void startup_gui_begin(void){gui_start=DWT->CYCCNT;}
+// Spare words on page 12. Unlike GUI timing, these counters cover the
+// entire run. INA owns 5..10 and 13, the display task owns 11..12.
+void startup_ina_sample(uint32_t now,bool valid)
+{
+    if(!valid){gui[10]++;return;}
+    if(gui[5]){
+        uint32_t dt=now-gui[6];
+        if(dt>gui[7])gui[7]=dt;
+        if(dt>pdMS_TO_TICKS(500))gui[8]++;
+        if(dt>pdMS_TO_TICKS(3000))gui[13]++;
+    }
+    gui[6]=now;
+    gui[5]++;
+}
+void startup_ina_error(void){gui[9]++;}
+void startup_ina_display(bool held){gui[held?11:12]++;}
+
 void startup_gui_end(void)
 {
     uint32_t delta=DWT->CYCCNT-gui_start;
@@ -152,6 +169,7 @@ uint8_t *startup_page(unsigned page)
         unsigned i=page-STAMP_PAGES;
         volatile uint32_t *src=i==3?gui:buses[i];
         for(unsigned j=0;j<WORDS;j++)reply[j]=src[j];
+        if(i==3)reply[15]=0x31414e49; // INA1
     }else{
         for(unsigned i=0;i<4;i++){
             const volatile stamp *s=&logbook[4*(page-1)+i];

@@ -19,17 +19,21 @@ static void about_open(lv_event_t *e){
     key(box,12,100,348,46,lang_confirm(),SOFT,INK,close_dialog_cb,0);
 }
 
-static bool restart_allowed(void){
+typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY } restart_target_t;
+static bool restart_allowed(restart_target_t target){
 #ifdef SOLIS_DEV_SLOT
     if(!solis_dev_ready)return false;
 #endif
+    if(target==RESTART_NEXT)return upgrade_idle(solis_restart_state,xt30_internal());
     return solis_restart_state==REBOOT_IDLE;
 }
 
-static const char *restart_error(void){
+static const char *restart_error(restart_target_t target){
 #ifdef SOLIS_DEV_SLOT
     if(!solis_dev_ready)return solis_tr("应用尚未确认","應用程式尚未確認","App not confirmed");
-    if(solis_restart_state==REBOOT_IDLE)return solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed");
+    if(restart_allowed(target))return solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed");
+#else
+    (void)target;
 #endif
     switch(solis_restart_state){
     case REBOOT_DC:return solis_tr("请先关闭 DC","請先關閉 DC","Turn off DC first");
@@ -43,12 +47,10 @@ static const char *restart_error(void){
     }
 }
 
-typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY } restart_target_t;
-
 static void restart_confirm(lv_event_t *e){
     restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
-    if(!restart_allowed()){
-        lv_label_set_text(upgrade_status,restart_error());
+    if(!restart_allowed(target)){
+        lv_label_set_text(upgrade_status,restart_error(target));
         return;
     }
     lv_label_set_text(upgrade_status,solis_tr("正在重启","正在重新啟動","Restarting"));

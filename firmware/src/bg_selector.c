@@ -751,8 +751,8 @@ bool solis_dev_ready;
 
 // USB and the Next BL menu item only. Never fall back to the factory path.
 void firmware_upgrade_trigger(void){
-    if(!restart_allowed() || !developer_request()){
-        if(upgrade_status)lv_label_set_text(upgrade_status,restart_error());
+    if(!restart_allowed(RESTART_NEXT) || !developer_request()){
+        if(upgrade_status)lv_label_set_text(upgrade_status,restart_error(RESTART_NEXT));
         return;
     }
     NVIC_SystemReset();
@@ -1241,15 +1241,18 @@ static void check_developer(void){
     tap_at(310,164);
     solis_restart_state=REBOOT_XT30;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
-    solis_restart_state=REBOOT_IDLE;
 #ifdef SOLIS_DEV_SLOT
+    xt30_set_internal(true);
+    if(restart_allowed(RESTART_APP) || restart_allowed(RESTART_FACTORY))abort();
     solis_dev_ready=false;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
     solis_dev_ready=true;sim_request_ok=false;tap_at(320,202);
     if(sim_requests!=requests+1 || sim_resets!=resets+1)abort();
     sim_request_ok=true;tap_at(320,202);
     if(sim_requests!=requests+2 || sim_resets!=resets+2)abort();
+    xt30_set_internal(false);
 #else
+    solis_restart_state=REBOOT_IDLE;
     if(ertc_bpr_data_read(ERTC_DT20))abort();
     tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+2 ||

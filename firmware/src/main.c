@@ -377,7 +377,8 @@ static void screen_c_battery_refresh(void)
     bool measured=bq40z80_is_online();
     int32_t ma=measured?g_bq_cur_ma:battery_get_total_current_ma();
     if(xt30_internal()){
-        xt30_sample_t s=xt30_sample();
+        // Use the same timestamp and validity for XT30, pack voltage and watts.
+        xt30_sample_t s=solis_xt30_card();
         mv=s.mv;
         ma=xt30_pack_ma(s,measured,ma);
     }
@@ -614,7 +615,8 @@ void task_lvgl_gui_func(void *pvParameters)
                 bool dc=g_dc_output_on || g_dc_in_on, mppt=g_mppt_in_on;
                 bool usb_ok=dir[2]!=0 && !dc && !mppt;
                 solis_restart_state=restart_state(dc,mppt,s_pwoff_cnt!=0,plug,dir[2]);
-                bool idle=solis_restart_state==REBOOT_IDLE && lv_scr_act()==guider_ui.screen_C;
+                bool idle=upgrade_idle(solis_restart_state,xt30_internal()) &&
+                          lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
                 // Confirm only after the GUI and the I2C task have both run.
                 static bool storage, tested;
@@ -631,10 +633,7 @@ void task_lvgl_gui_func(void *pvParameters)
                 solis_port_sample(cw,plug);
                 solis_totals(input,output);
                 for(ri = 0; ri < 4; ri++) {
-                    if(ri==3 && xt30_internal()){
-                        solis_xt30_card();
-                        continue;
-                    }
+                    if(ri==3 && xt30_internal())continue;
                     char cbuf[16];
                     /* 功率大字/V/I小字: 未插通道显示"--.-"占位 */
                     if(plug[ri]) {
@@ -679,7 +678,7 @@ void task_lvgl_gui_func(void *pvParameters)
             char tbuf[16];
             /* 电池电压 */
             if(guider_ui.screen_A_label_MBAT_V != NULL) {
-                pack_voltage_text(tbuf,sizeof tbuf,xt30_internal()?xt30_sample().mv:soc_get_ina226_voltage_mv());
+                pack_voltage_text(tbuf,sizeof tbuf,xt30_internal()?xt30_display_sample().mv:soc_get_ina226_voltage_mv());
                 lv_label_set_text(guider_ui.screen_A_label_MBAT_V, tbuf);
             }
             /* MCU 内核温度 */
@@ -1197,7 +1196,7 @@ void task_i2c_sw_func(void *pvParameters)
                 if(ina226_dev.Result.BusVoltage_uV>=5000000 && ina226_dev.Result.BusVoltage_uV<=36000000)
                     startup_mark(INA_VOLTAGE);
 #endif
-            }
+            }else startup_ina_error();
         } else {
             static uint8_t ina_retry = 0;
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }

@@ -86,6 +86,13 @@ def run(slot, loader):
             call('startup_gui_begin')
             put(cpu, DWT+4, hz*6+288000)
             call('startup_gui_end')
+            if 'startup_ina_sample' in app:
+                for stamp in (0xfffffff0, 484, 2900, 6001):
+                    cpu.reg_write(UC_ARM_REG_R1, 1)
+                    call('startup_ina_sample', stamp)
+                call('startup_ina_error')
+                call('startup_ina_display', 1)
+                call('startup_ina_display', 0)
             put(cpu, DWT+4, hz*6-124)
             put(cpu, app['xTickCount'], 10000)
             assert call('__wrap_i2c_wait_end', h) == 0
@@ -108,6 +115,9 @@ def run(slot, loader):
             assert '等待 3  超时 2' in buf.getvalue()
             assert 'STS=00008004' in buf.getvalue() and 'DMA 剩余 1' in buf.getvalue()
             assert '循环内累计 1.0 ms' in buf.getvalue()
+            if 'startup_ina_sample' in app:
+                assert '最长间隔 3101 ms' in buf.getvalue() and '各 2 / 1 次' in buf.getvalue()
+                assert '读取失败 1，超范围 0，显示沿用 1，显示过期 1' in buf.getvalue()
             print('I2C2 timeout, preserved first snapshot, 10 s limit and GUI elapsed OK')
         print('Timing record, first event, RTC rollover, DWT wrap, read-only USB decode OK')
 

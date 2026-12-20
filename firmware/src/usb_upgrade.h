@@ -70,6 +70,16 @@ static inline restart_state_t restart_state(bool dc,bool mppt,bool poweroff,
     if(plug[3])return REBOOT_XT30;
     return REBOOT_IDLE;
 }
+// Only Next BL on a provisioned board may treat an explicitly configured
+// XT30 battery like the rear pack. XT30 is checked after every other interlock.
+static inline bool upgrade_idle(restart_state_t state,bool internal){
+#ifdef SOLIS_DEV_SLOT
+    if(internal && state==REBOOT_XT30)return true;
+#else
+    (void)internal;
+#endif
+    return state==REBOOT_IDLE;
+}
 extern restart_state_t solis_restart_state;
 #ifdef SOLIS_DEV_SLOT
 extern bool solis_dev_ready;

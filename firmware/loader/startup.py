@@ -109,9 +109,14 @@ def bus_report(dev, hz):
         print(f'  STOP 标志/使能 {(p[6]>>5)&1}/{(p[7]>>5)&1}'
               f'  SCL/SDA {p[14]&1}/{(p[14]>>1)&1}  事件/错误/DMA 中断 {irq}'
               f'  PRIMASK={(p[13]>>8)&1} BASEPRI={p[13]>>16}')
-    count, total, peak, end = page(3)[:4]
+    gui = page(3)
+    count, total, peak, end = gui[:4]
     print(f'GUI 截至 {end} ms 完成 {count} 轮，循环内累计 {ms(total):.1f} ms，'
           f'最长 {ms(peak):.1f} ms（不含轮间主动延时）')
+    if gui[15] == 0x31414e49:
+        print(f'INA226 开机至今有效 {gui[5]} 次，最后一次在 {gui[6]} ms，最长间隔 {gui[7]} ms，'
+              f'超过 500 ms / 3000 ms 各 {gui[8]} / {gui[13]} 次，'
+              f'读取失败 {gui[9]}，超范围 {gui[10]}，显示沿用 {gui[11]}，显示过期 {gui[12]}')
 
 
 def read_report(dev):

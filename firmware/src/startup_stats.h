@@ -22,6 +22,11 @@ void startup_sw1(enum sw1_step step, uint8_t result);
 void startup_begin(void);
 void startup_gui_begin(void);
 void startup_gui_end(void);
+#ifndef SOLIS_SIM
+void startup_ina_sample(uint32_t now,bool valid);
+void startup_ina_error(void);
+void startup_ina_display(bool held);
+#endif
 bool startup_pending(enum startup_event event);
 void startup_mark(enum startup_event event);
 uint8_t *startup_page(unsigned page);
@@ -32,4 +37,9 @@ uint8_t *startup_page(unsigned page);
 #define startup_gui_begin() ((void)0)
 #define startup_gui_end() ((void)0)
 #define startup_mark(event) ((void)0)
+#endif
+#if !defined(SOLIS_DEV_SLOT) || defined(SOLIS_SIM)
+#define startup_ina_sample(now,valid) ((void)0)
+#define startup_ina_error() ((void)0)
+#define startup_ina_display(held) ((void)0)
 #endif
