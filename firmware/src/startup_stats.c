@@ -20,7 +20,7 @@ static uint32_t reference;
 // The first four passes share I2C2 with the pack before its first SBS poll.
 // Preserve the return codes without an extra transaction or any retries.
 static volatile uint32_t sw1_init, passes, codes[4];
-#ifdef SOLIS_SW1_SAMPLE
+#if defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
 void sw_sample_rx(i2c_handle_type *h, i2c_status_type result);
 #endif
 
@@ -111,7 +111,7 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 #endif
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_result(h,result);
-#elif defined(SOLIS_SW1_SAMPLE)
+#elif defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
     if(rx_log==sw_rx[0])sw_sample_rx(h,result);
 #endif
     uint32_t elapsed=DWT->CYCCNT-start;
@@ -251,7 +251,7 @@ uint8_t *startup_page(unsigned page)
     }else if(page>=STAMP_PAGES){
         unsigned i=page-STAMP_PAGES;
         const volatile uint32_t *src;
-#if defined(SOLIS_SW1_PROBE) || defined(SOLIS_SW1_TRACE) || defined(SOLIS_SW1_SAMPLE)
+#if defined(SOLIS_SW1_PROBE) || defined(SOLIS_SW1_TRACE) || defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
         if(i>=6)src=sw1_probe_page(i-6);
         else
 #endif

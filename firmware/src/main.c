@@ -1,5 +1,8 @@
 #include "solis.h"
 #include "startup_stats.h"
+#ifdef SOLIS_SCHEDULED
+#include "port_sample.h"
+#endif
 #ifdef SOLIS_BOOT_TRACE
 extern void trace_boot(unsigned stage);
 #define BOOT_STEP(n) trace_boot(n)
@@ -814,8 +817,10 @@ void task_i2c_hw1_func(void *pvParameters)
 
 /* 硬件I2C2任务: SW6306设备1 */
 /* shared with task_i2c_hw2 sw6306 stall handling + stage timing */
+#ifndef SOLIS_SCHEDULED
 static uint8_t  s_sw_last_ps = 0xFFU;  /* 上次端口状态字节(0x1D): 翻转=插拔事件(检测变化不依赖位的语义方向, 避开"未插=1/插入=0"语义混乱) */
 
+#endif
 /* 读取指定MAC子命令的32位状态值, 返回格式: [count][MAC命令2B][数据4B] */
 static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
 {
@@ -849,11 +854,12 @@ volatile uint8_t g_bq_cb_active = 0;   /* 1=BQ cell balancing(OperationStatus[CB
 static bool balance_icon_poll(void)
 {
     /* UI均衡图标: 轻量OperationStatus轮询(~500ms); 离线时零总线访问并清平衡标志 */
+#ifndef SOLIS_SCHEDULED
     static uint8_t div = 0;
-    div++;
-    if(div >= 10U)
+    if(++div < 10U)return false;
+    div=0;
+#endif
     {
-        div = 0;
         bqcfg_status_t st = bq_config_get_status();
         if(g_bq40z80_online == 0U)
         {
@@ -874,6 +880,20 @@ static bool balance_icon_poll(void)
         }
     }
     return false;
+}
+
+/* The caller must exclude DataFlash transactions during the SBS MAC read. */
+static void poll_sbs(void)
+{
+    startup_mark(SBS_BEGIN);
+    bq40z80_poll();
+    startup_mark(SBS_END);
+#ifdef SOLIS_DEV_SLOT
+    if(startup_pending(SBS_CAPACITY)){
+        unsigned full=soc_get_full_capacity_mah();
+        if(full && full!=UINT16_MAX)startup_mark(SBS_CAPACITY);
+    }
+#endif
 }
 
 void task_i2c_hw2_func(void *pvParameters)
@@ -908,9 +928,13 @@ void task_i2c_hw2_func(void *pvParameters)
     }
     startup_mark(BQ_DETECT_END);
 
+#ifdef SOLIS_SCHEDULED
+    port_clock_t clock=port_clock_init(xTaskGetTickCount());
+#else
     uint8_t bq_poll_cnt = 0;
 
     uint8_t bq_retry_cnt = 0;     /* BQ离线重试计数(每25次x200ms=5秒轻探一次SOC, 其余时间对BQ零读取) */
+#endif
     while(1)
     {
         if(g_sw6306_config_dirty & 0x01) {
@@ -954,6 +978,9 @@ void task_i2c_hw2_func(void *pvParameters)
         }
 
         {
+#ifdef SOLIS_SCHEDULED
+            port_sample(&clock,0,false);
+#else
             /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
              * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
 #ifdef SOLIS_SW1_SAMPLE
@@ -989,48 +1016,67 @@ void task_i2c_hw2_func(void *pvParameters)
 #ifdef SOLIS_SW1_SAMPLE
             sw_sample_end();
 #endif
+#endif
 
+#ifdef SOLIS_SCHEDULED
+        bool gauge_busy=false;
+#endif
         /* BQ连接开关运行时切换请求(UI开关回调置值): 1=立即探测上线 2=立即离线 */
         if(g_bq_detect_req != 0U)
         {
             if(g_bq_detect_req == 1U) { bq40z80_detect(); }
             else                      { bq40z80_set_offline(); }
             g_bq_detect_req = 0U;
+#ifdef SOLIS_SCHEDULED
+            gauge_busy=true;
+            clock.detect=clock.slot+REPROBE_SLOTS;
+            clock.sbs=clock.slot+1;
+#endif
         }
 
-        /* BQ40Z80轮询节拍: 每4次(200ms)读一次SBS, 更新全局g_soc供UI显示;
-         * 开关关闭(bq_connected=0)时整段跳过, 对BQ零访问(I2C2完全让给SW6306) */
+        /* BQ 关闭时不访问总线。离线时每 5 秒轻探一次。 */
         if(g_sys_config.bq_connected)
         {
+#ifdef SOLIS_SCHEDULED
+            if(!gauge_busy && !bq_config_df_busy()){
+                if(!bq40z80_is_online()){
+                    if(poll_due(clock.slot,&clock.detect,REPROBE_SLOTS)){
+                        bq40z80_detect();
+                        clock.sbs=clock.slot+1;
+                        gauge_busy=true;
+                    }
+                }else if(poll_due(clock.slot,&clock.sbs,SBS_SLOTS)){
+                    poll_sbs();
+                    if(!bq40z80_is_online())clock.detect=clock.slot+REPROBE_SLOTS;
+                    gauge_busy=true;
+                }
+            }
+#else
             if(++bq_poll_cnt >= 4)
             {
                 bq_poll_cnt = 0;
-
                 if(!bq40z80_is_online())
                 {
-                    /* 离线低频重连: 其余时间对BQ零读取(总线让给SW6306), 仅每25次(5秒)轻探一次SOC
-                     * 自动感知BQ复位恢复/电池包后插入(检测成功即恢复SBS, 单次探测NACK很快) */
                     if(++bq_retry_cnt >= 25) { bq_retry_cnt = 0; bq40z80_detect(); }
                 }
-                else if(!bq_config_df_busy())
-                {
-                    startup_mark(SBS_BEGIN);
-                    bq40z80_poll();     /* 其MAC块读与bq_config的DF读写序列互斥,
-                                           配置状态机进行中时必须跳过 */
-                    startup_mark(SBS_END);
-#ifdef SOLIS_DEV_SLOT
-                    if(startup_pending(SBS_CAPACITY)){
-                        unsigned full=soc_get_full_capacity_mah();
-                        if(full && full!=UINT16_MAX)startup_mark(SBS_CAPACITY);
-                    }
-#endif
-                }
+                else if(!bq_config_df_busy())poll_sbs();
             }
-
+#endif
             /* BQ40Z80参数配置状态机: 处理UI发起的DataFlash读写/校准/解锁等操作 */
             bq_config_poll();
         }
+#ifdef SOLIS_SCHEDULED
+        bool balance_busy=false;
+        if(!g_sys_config.bq_connected || !bq40z80_is_online())g_bq_cb_active=0;
+        else if(!gauge_busy && poll_due(clock.slot,&clock.balance,BALANCE_SLOTS))
+            balance_busy=balance_icon_poll();
+        bool view_slot=!gauge_busy && !balance_busy && poll_due(clock.slot,&clock.view,VIEW_SLOTS);
+#else
         bool balance_busy=balance_icon_poll();
+#ifdef SOLIS_BETA
+        bool view_slot=!balance_busy && bq_poll_cnt%2==1;
+#endif
+#endif
 #ifdef SOLIS_DEV_SLOT
         g_hw2_hb_tick=lv_tick_get();
 #endif
@@ -1039,14 +1085,18 @@ void task_i2c_hw2_func(void *pvParameters)
         // during DF operations, on the SBS tick or on the balance icon tick.
         bool connected=g_sys_config.bq_connected && bq40z80_is_online();
         bqcfg_status_t state=bq_config_get_status();
-        bq_view_poll(connected,!balance_busy && bq_poll_cnt%2==1 && !bq_config_df_busy() &&
+        bq_view_poll(connected,view_slot && !bq_config_df_busy() &&
                      state!=BQCFG_ST_UNLOCKING && state!=BQCFG_ST_WRITING);
 #else
         (void)balance_busy;
 #endif
         }
 
+#ifdef SOLIS_SCHEDULED
+        port_wait(&clock,0);
+#else
         vTaskDelay(pdMS_TO_TICKS(50));
+#endif
     }
 }
 
@@ -1072,7 +1122,11 @@ void task_i2c_hw3_func(void *pvParameters)
     startup_mark(SW2_END);
     xTaskResumeAll();
 
+#ifdef SOLIS_SCHEDULED
+    port_clock_t clock=port_clock_init(xTaskGetTickCount());
+#else
     uint8_t status_cnt = 0;
+#endif
     while(1)
     {
         if(g_sw6306_config_dirty & 0x02) {
@@ -1113,6 +1167,10 @@ void task_i2c_hw3_func(void *pvParameters)
             g_small_current_req2 = 0xFF;
         }
 
+#ifdef SOLIS_SCHEDULED
+        port_sample(&clock,1,false);
+        port_wait(&clock,1);
+#else
 #ifdef SOLIS_SW1_TRACE
         sw_trace_port(1);
 #else
@@ -1138,6 +1196,7 @@ void task_i2c_hw3_func(void *pvParameters)
             status_cnt = 0;
         }
         vTaskDelay(pdMS_TO_TICKS(50));
+#endif
     }
 }
 
@@ -1177,7 +1236,11 @@ void task_i2c_sw_func(void *pvParameters)
 //    sw6306_set_default_protocol(&SW6306_Dev3);
     xTaskResumeAll();
 
+#ifdef SOLIS_SCHEDULED
+    port_clock_t clock=port_clock_init(xTaskGetTickCount());
+#else
     uint8_t status_cnt = 0;
+#endif
     while(1)
     {
         if(g_sw6306_config_dirty & 0x04) {
@@ -1197,21 +1260,34 @@ void task_i2c_sw_func(void *pvParameters)
         dc_ctrl_poll();
         input_ctrl_poll();
 
-        /* 软件I2C读时加临界区,使用FreeRTOS临界区(不关USB OTG中断) */
-        /* 软件I2C读INA226时序敏感, 期间关TMR2中断(不关USB OTG, 不影响LVGL) */
-        /* INA226测量节拍: 每50ms采集一次; 为电池监控/SOC算法提供数据 */
+        /* XT30 采样独立于 SW6306。仅在未初始化时走低频重试。 */
         if(ina226_dev.Config.mInitialized) {
-            if(INA226_MeasureAll(&ina226_dev)==INA226_OK){
-                xt30_publish(ina226_dev.Result.BusVoltage_uV,ina226_dev.Result.Current_uA);
-#ifdef SOLIS_DEV_SLOT
-                if(ina226_dev.Result.BusVoltage_uV>=5000000 && ina226_dev.Result.BusVoltage_uV<=36000000)
-                    startup_mark(INA_VOLTAGE);
+#ifdef SOLIS_SCHEDULED
+            if(poll_due(clock.slot,&clock.ina,POWER_SLOTS)){
 #endif
-            }else startup_ina_error();
+                if(INA226_MeasureAll(&ina226_dev)==INA226_OK){
+                    xt30_publish(ina226_dev.Result.BusVoltage_uV,ina226_dev.Result.Current_uA);
+#ifdef SOLIS_DEV_SLOT
+                    if(ina226_dev.Result.BusVoltage_uV>=5000000 && ina226_dev.Result.BusVoltage_uV<=36000000)
+                        startup_mark(INA_VOLTAGE);
+#endif
+                }else startup_ina_error();
+#ifdef SOLIS_SCHEDULED
+            }
+#endif
         } else {
+#ifdef SOLIS_SCHEDULED
+            if(poll_due(clock.slot,&clock.ina_retry,REPROBE_SLOTS))
+                INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20);
+#else
             static uint8_t ina_retry = 0;
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
+#endif
         }
+#ifdef SOLIS_SCHEDULED
+        port_sample(&clock,2,g_dc_in_on || g_dc_output_on || g_mppt_in_on);
+        port_wait(&clock,2);
+#else
         sw6306_read_port_status(&SW6306_Dev3);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
         {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1/2逻辑, 三通道行为一致便于对照测试) */
             static uint8_t s_dev3_last_ps = 0xFFU;
@@ -1232,8 +1308,8 @@ void task_i2c_sw_func(void *pvParameters)
         {
             status_cnt = 0;
         }
-
         vTaskDelay(pdMS_TO_TICKS(50));
+#endif
     }
 }
 

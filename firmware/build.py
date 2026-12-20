@@ -22,8 +22,11 @@ parser.add_argument('--sw1-probe',action='store_true',help='Next BL only: bounde
 parser.add_argument('--sw1-trace',action='store_true',help='Next BL only: compare SW1 timing and sample the end of both port reads')
 parser.add_argument('--sw1-gap',action='store_true',help='Next BL only: isolate SW1 register-to-read timing')
 parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compare SW1 timing across acquisition rounds')
+parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
 probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap,args.sw1_sample))
+if args.scheduled and (not args.dev_slot or args.power!='beta' or probes or args.trace_boot):
+    parser.error('Scheduled sampling requires Next BL Beta without timing experiments')
 if probes and (not args.dev_slot or args.trace_boot or probes>1):
     parser.error('The SW1 probe requires a dedicated Next BL slot build')
 if args.trace_boot and (args.dev_slot!='B' or args.dev):
@@ -112,7 +115,11 @@ else:
 if beta:
     sources.append(Path('src/bq_view.c'))
     from power_dependency import beta_library
-    library = beta_library(package or root/'deps/power-core', mdk.parent/'api', prefix)
+    variant='power-core-scheduled' if args.scheduled else 'power-core'
+    library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled)
+    if args.scheduled:
+        flags.append('-DSOLIS_SCHEDULED=1')
+        sources.append(Path('src/port_sample.c'))
     flags.append('-DSOLIS_BETA=1')
 else:
     power_archive(mdk/'power_mgr.lib', out, prefix+'ar')

@@ -1,0 +1,144 @@
+// Scheduled Beta. All calls are made from the existing I2C owner tasks.
+#include "port_sample.h"
+#include "startup_stats.h"
+#include "at32f435_437_board.h"
+#include "i2c_application.h"
+#include "SW6306.h"
+#include "i2c.h"
+#include "FreeRTOS.h"
+#include "task.h"
+
+_Static_assert(configTICK_RATE_HZ==1000 && sizeof(TickType_t)==4,"50 ms clock requires 32-bit ms ticks");
+// Grouped ADC v1. Bits 0..2 request electrical, die and external temperature.
+// Even mask zero runs the V7 binding check. No conversion on an empty mask.
+extern uint8_t solis_sw6306_sample(SW6306_DeviceTypeDef *,uint8_t);
+
+enum { ROUNDS, SKIPS, PORT_ERR, SYS_ERR, POWER, POWER_OK, IC, IC_OK, IC_LAST,
+       IC_MAX, NTC, NTC_OK, PROTO, PROTO_OK, NOW, IC_FIRST };
+static volatile uint32_t stats[4][16];
+_Static_assert(PROBE_PAGES==4 && STARTUP_BYTES==sizeof stats[0],"schedule pages");
+const volatile uint32_t *sw1_probe_page(unsigned i){return stats[i];}
+
+// Preserve +49's post-experiment 27/5 timing, without a sweep or any
+// register-to-read delay. Only USB1 telemetry owns this callback.
+static bool suspend_clock;
+static uint8_t *pending;
+static bool complete;
+
+// As in +49, an early STOP with bytes still pending is not fresh ADC data.
+void sw_sample_rx(i2c_handle_type *h,i2c_status_type result)
+{
+    if(pending && h->pbuff==pending && h->psize==2 && result==I2C_OK &&
+       !h->pcount && !h->dma_rx_channel->dtcnt)complete=true;
+}
+
+static void set_clock(uint32_t clk)
+{
+    i2c_enable(I2C2,FALSE);
+    I2C2->clkctrl=clk;
+    i2c_enable(I2C2,TRUE);
+}
+
+static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    const uint32_t stock=0x80504c4e;
+    bool telemetry=((reg==0x1c || reg==0x18 || reg==0x31) && len==2) ||
+                   (reg==0x0e && len==8) || ((reg==0x1a || reg==0x99) && len==1);
+    if(addr!=0x78 || !telemetry)return I2C2_ReadBytes(addr,reg,buf,len);
+    bool change=!suspend_clock && I2C2->clkctrl==stock && (I2C2->ctrl1&1) &&
+                !(I2C2->sts&I2C_BUSYF_FLAG) && (GPIOA->idt&3)==3;
+    if(change)set_clock(0xf0302bef);
+    complete=false;
+    pending=reg==0x31?buf:NULL;
+    uint8_t result=I2C2_ReadBytes(addr,reg,buf,len);
+    if(pending && result==I2C_OK && !complete){
+        stats[3][4]++;
+        result=I2C_ERR_INTERRUPT;
+    }
+    pending=NULL;
+    if(change && I2C2->clkctrl!=stock){
+        for(unsigned i=0;i<2048 && (I2C2->sts&I2C_BUSYF_FLAG);i++){}
+        if(I2C2->sts&I2C_BUSYF_FLAG)suspend_clock=true;
+        set_clock(stock);
+    }
+    return result;
+}
+
+void port_sample(port_clock_t *c,unsigned bus,bool control_active)
+{
+    SW6306_DeviceTypeDef *dev=bus==0?&SW6306_Dev1:bus==1?&SW6306_Dev2:&SW6306_Dev3;
+    bool swap=bus==0 && dev->dev_addr==0x78 && dev->i2c_read==I2C2_ReadBytes;
+    if(swap)dev->i2c_read=read_sw1;
+    uint8_t port=sw6306_read_port_status(dev);
+    if(!port){
+        uint8_t state=*(const unsigned char *)&dev->data.port_state;
+        if(!c->have_port || c->port!=state){
+            dev->data.adc_data[0]=dev->data.adc_data[1]=dev->data.adc_data[3]=0.0f;
+            dev->data.fc_info.fast_charge_ind=0;
+            if(c->have_port || c->slot)c->power=c->protocol=c->slot;
+            c->port=state;
+            c->have_port=true;
+        }
+    }
+    uint8_t system=sw6306_read_system_status(dev);
+    uint8_t due=0;
+    if(poll_due(c->slot,&c->power,POWER_SLOTS) || control_active)due|=POWER_DUE;
+    if(poll_due(c->slot,&c->ic,TEMP_SLOTS))due|=IC_DUE;
+    if(poll_due(c->slot,&c->ntc,TEMP_SLOTS))due|=NTC_DUE;
+    if(!bus && due)startup_mark(SW1_ADC_BEGIN);
+    uint8_t failed=solis_sw6306_sample(dev,due);
+    if(!bus && due)startup_mark(SW1_ADC_END);
+    if(due&IC_DUE){
+        if((failed&IC_DUE) && !c->retried){
+            c->retried=true;
+            c->ic=c->slot+1;
+        }else c->retried=false;
+    }
+    bool protocol=poll_due(c->slot,&c->protocol,PROTOCOL_SLOTS);
+    uint8_t status=protocol?sw6306_read_status_all(dev):0;
+    if(swap)dev->i2c_read=I2C2_ReadBytes;
+    if(!bus){
+        startup_sw1(SW1_PORT,port);
+        startup_sw1(SW1_SYSTEM,system);
+        startup_sw1(SW1_ADC,due?failed:0xff);
+        startup_sw1(SW1_STATUS,protocol?status:0xff);
+        if((due&IC_DUE) && !(failed&IC_DUE))startup_mark(SW1_IC_VALID);
+    }
+    volatile uint32_t *s=stats[bus];
+    uint32_t now=xTaskGetTickCount();
+    s[PORT_ERR]+=!!port;
+    s[SYS_ERR]+=!!system;
+    if(due&POWER_DUE){s[POWER]++;s[POWER_OK]+=!(failed&POWER_DUE);}
+    if(due&IC_DUE){
+        s[IC]++;
+        if(!(failed&IC_DUE)){
+            if(!s[IC_OK])s[IC_FIRST]=now;
+            else if(now-s[IC_LAST]>s[IC_MAX])s[IC_MAX]=now-s[IC_LAST];
+            s[IC_OK]++;
+            s[IC_LAST]=now;
+        }
+    }
+    if(due&NTC_DUE){s[NTC]++;s[NTC_OK]+=!(failed&NTC_DUE);}
+    if(protocol){s[PROTO]++;s[PROTO_OK]+=!status;}
+    s[NOW]=now;
+    s[ROUNDS]++;
+    stats[3][bus]=c->slot;
+    if(!bus)stats[3][3]=suspend_clock;
+}
+
+void port_wait(port_clock_t *c,unsigned bus)
+{
+    uint32_t last=c->slot;
+
+    uint32_t wait=poll_advance(c,xTaskGetTickCount());
+    while(wait){
+        vTaskDelay(wait);
+        int32_t left=(int32_t)(c->start-xTaskGetTickCount());
+        wait=left>0?(uint32_t)left:0;
+    }
+    // Another ready task may have occupied whole slots while we slept.
+    uint32_t late=(xTaskGetTickCount()-c->start)/POLL_MS;
+    c->start+=late*POLL_MS;
+    c->slot+=late;
+    stats[bus][SKIPS]+=c->slot-last-1;
+}

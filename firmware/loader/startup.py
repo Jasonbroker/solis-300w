@@ -37,6 +37,8 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
+        if header[8] == 19:
+            print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
     origin = rtc(calendar) if reference else None
@@ -80,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 23, 32),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 32),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -132,6 +134,19 @@ def bus_report(dev, hz, pages):
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
+    if pages == 19:
+        clocks = page(9)
+        for bus in range(3):
+            p = page(6+bus)
+            print(f'USB{bus+1} 50 ms 调度截至 {p[14]} ms，共 {p[0]} 轮，错过 {p[1]} 拍，'
+                  f'端口/系统读取失败 {p[2]}/{p[3]} 次')
+            print(f'  成功/尝试  电气量 {p[5]}/{p[4]}  IC {p[7]}/{p[6]}  '
+                  f'NTC {p[11]}/{p[10]}  协议 {p[13]}/{p[12]}')
+            if p[7]:
+                age = (p[14]-p[8]) & 0xffffffff
+                last = f'距更新 {age} ms' if age < 0x80000000 else '本轮刚更新'
+                print(f'  IC 首次有效 {p[15]} ms，{last}，最长更新间隔 {p[9]} ms')
+        print(f'USB1 暂停时序切换 {clocks[3]}，ADC 未收齐 {clocks[4]} 次')
     if pages == STAMP_PAGES+9:
         p = page(6)
         print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')
