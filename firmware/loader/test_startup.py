@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_PC
-from unicorn.arm_const import UC_ARM_REG_R3
+from unicorn.arm_const import UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP
 import startup
 import test_arm_start as arm
 from test_panel import execute, put, word, EXIT
@@ -129,9 +129,47 @@ def test_sw1_probe(cpu, app, call, port):
     print('SW1 stock/control/long-low, busy skip, stop at 384, return codes and bounded SDA observations OK')
 
 
+def test_gap(cpu, app, call, port):
+    # Execute the wrapper and the real command write, including a DWT wrap.
+    original_dwt=word(cpu,DWT+4)
+    def tick(u,*args):
+        put(u,DWT+4,(word(u,DWT+4)+288)&0xffffffff)
+    hook=cpu.hook_add(UC_HOOK_MEM_READ,tick,begin=DWT+4,end=DWT+4)
+    save=cpu.context_save()
+    def transmit(base=port,addr=0x78,start=0x2400,tc=True):
+        cpu.context_restore(save)
+        put(cpu,base+24,0x8040 if tc else 0x8000)
+        put(cpu,base+4,0)
+        put(cpu,DWT+4,0xfffff000)
+        sp=cpu.reg_read(UC_ARM_REG_SP)-8
+        cpu.reg_write(UC_ARM_REG_SP,sp)
+        put(cpu,sp,start)
+        cpu.reg_write(UC_ARM_REG_R1,addr)
+        cpu.reg_write(UC_ARM_REG_R2,2)
+        cpu.reg_write(UC_ARM_REG_R3,0x02000000)
+        call('__wrap_i2c_transmit_set',base)
+        assert word(cpu,base+4)==(0x02020000 | addr | start)
+        return (word(cpu,DWT+4)-0xfffff000)&0xffffffff
+    assert transmit(addr=0x16)==0  # BQ
+    assert transmit(start=0x2000)==0  # write
+    assert transmit(base=0x40005c00)==0  # USB2
+    assert transmit(tc=False)==0
+    assert 240*288<=transmit()<=243*288
+    cpu.hook_del(hook)
+    cpu.context_restore(save)
+    put(cpu,DWT+4,original_dwt)
+    p=struct.unpack('<16I',cpu.mem_read(call('startup_page',15),64))
+    assert p[9:13]==(0x38344753,1,0,1),p
+    print('Repeated START gap on SW1 RX only, no change for BQ, TX or USB2')
+
+
 def test_trace(cpu, app, call, h, port, rx, control=False):
     pa = 0x40020010
     clocks = (0x80504c4e,0x80504cef,0x8050ef4e,0x8050efef,0xf0302bef,0xf030efef)
+    gap = '__wrap_i2c_transmit_set' in app
+    if gap:
+        test_gap(cpu, app, call, port)
+        clocks=(clocks[0],)*3+(clocks[4],)*3
     def page(index):
         return struct.unpack('<16I', cpu.mem_read(call('startup_page',index),64))
 
@@ -192,6 +230,8 @@ def test_trace(cpu, app, call, h, port, rx, control=False):
         assert page(15)[9:13]==(0x32323056,0,1,0)
     else:
         assert page(16)+page(17)[:8]==(32,16,16,0)+(31,16,16,1)+(32,16,16,0)*4
+        if gap:
+            assert page(15)[13:]==(0,1,0)
     for i, expected in enumerate([7,5]):
         p=page(18+i)
         assert p[0]>=12 and p[1]==100 and p[-1]&7==expected, p

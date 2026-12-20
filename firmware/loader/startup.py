@@ -150,6 +150,10 @@ def bus_report(dev, hz, pages):
 def trace_report(page, hz):
     stats = page(6)
     control = stats[9] == 0x32323056
+    gap = stats[9] == 0x38344753
+    if gap:
+        print(f'SW1 重复 START 共 {stats[10]} 次，加入等待 {stats[12]} 次，计时超出窗口 {stats[11]} 次')
+        print(f'USB1 端口 DMA 完成后读失败 {stats[13]+stats[14]} 次，其中 FF FF {stats[14]} 次，成功且 FF FF {stats[15]} 次')
     if control:
         print('v0.2.2 原厂库对照，保留原时序和完整 SDK 等待')
         for i in range(2):
@@ -161,7 +165,11 @@ def trace_report(page, hz):
           f'截至 {stats[7]} ms 距上次更新 {age}，已完成的最长间隔 {stats[8]} ms')
     groups = page(7) + page(8)
     print('0x1C 端口读，名义 SCL 低/高时长（µs），边沿为数字采样，* 表示 DMA 剩余已为零')
-    for i, name in enumerate(('5/5', '15/5', '5/15', '15/15', '27/5', '27/27', 'USB2 5/5')):
+    names = ('5/5', '15/5', '5/15', '15/15', '27/5', '27/27', 'USB2 5/5')
+    if gap:
+        names = tuple(f'{low}/5 等待 {delay} µs' for low in (5,27) for delay in (0,50,240)) + ('USB2 5/5',)
+        print('各组进入读相位的次数',[(groups[28+i//2] >> (16*(i%2))) & 65535 for i in range(6)])
+    for i, name in enumerate(names):
         if control and i not in (0, 6):
             continue
         ok, timeout, other, skipped = groups[i*4:i*4+4]

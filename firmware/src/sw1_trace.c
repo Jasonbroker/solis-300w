@@ -12,7 +12,11 @@ enum { ROUNDS=384, GROUPS=6, EDGES=12, WORDS=STARTUP_BYTES/4 };
 // The first four settings only vary SCLL or SCLH. In the last pair the
 // prescaler also changes, with SCLD adjusted for similar setup time.
 static const uint32_t clocks[GROUPS]={
+#ifdef SOLIS_SW1_GAP
+    0x80504c4e, 0x80504c4e, 0x80504c4e, 0xf0302bef, 0xf0302bef, 0xf0302bef
+#else
     0x80504c4e, 0x80504cef, 0x8050ef4e, 0x8050efef, 0xf0302bef, 0xf030efef
+#endif
 };
 // Page 15: progress and ADC counts. Pages 16..17: per-group counts.
 // Remaining pages: one success and one failure per timing, including USB2.
@@ -24,6 +28,35 @@ typedef struct {
 } capture;
 static capture work[2]; // separate DMA owners can preempt one another
 static unsigned adc_next;
+
+#ifdef SOLIS_SW1_GAP
+// Only the I2C2 SW6306 receiver. The SDK has already sent the register,
+// waited for TDC, and prepared DMA. Keep the same repeated START and STOP.
+extern void __real_i2c_transmit_set(i2c_type *,uint16_t,uint8_t,
+                                    i2c_reload_stop_mode_type,i2c_start_mode_type);
+void __wrap_i2c_transmit_set(i2c_type *port,uint16_t addr,uint8_t bytes,
+                             i2c_reload_stop_mode_type mode,i2c_start_mode_type start)
+{
+    if(port==I2C2 && addr==0x78 && start==I2C_GEN_START_READ && bytes &&
+       mode==I2C_AUTO_STOP_MODE && (port->sts & I2C_TDC_FLAG)){
+        static const uint16_t us[GROUPS]={0,50,240,0,50,240};
+        unsigned armed=work[0].armed;
+        unsigned gap=armed ? us[armed-1] : 240;
+        stats[0][9]=0x38344753; // SG48
+        stats[0][10]++;
+        if(armed)stats[2][12+(armed-1)/2]+=1u<<(((armed-1)&1)*16);
+        if(gap){
+            uint32_t begin=DWT->CYCCNT, cycles=gap*288u;
+            // Interrupts stay enabled. A second bound covers a stopped DWT.
+            for(unsigned i=0;i<12000 && DWT->CYCCNT-begin<cycles;i++){}
+            uint32_t elapsed=DWT->CYCCNT-begin;
+            if(elapsed<cycles || elapsed>cycles+288*20)stats[0][11]++;
+            stats[0][12]++;
+        }
+    }
+    __real_i2c_transmit_set(port,addr,bytes,mode,start);
+}
+#endif
 
 const volatile uint32_t *sw1_probe_page(unsigned index)
 {
@@ -55,7 +88,11 @@ uint8_t sw_trace_port(unsigned bus)
     bool ok=dev->dev_addr==0x78 && (bus ? dev->i2c_read==I2C3_ReadBytes :
         dev->i2c_read==I2C2_ReadBytes && I2C2->clkctrl==clocks[0] &&
         (I2C2->ctrl1&1) && !(I2C2->sts&I2C_BUSYF_FLAG) && (GPIOA->idt&3)==3);
+#ifdef SOLIS_SW1_GAP
+    bool adjust=ok && !bus && clocks[g]!=clocks[0];
+#else
     bool adjust=ok && g!=0 && g!=GROUPS;
+#endif
     if(adjust)clock_set(clocks[g]);
     work[bus].armed=ok?g+1:0;
     uint8_t r=sw6306_read_port_status(dev);
@@ -137,6 +174,13 @@ void sw_trace_result(i2c_handle_type *h,i2c_status_type r)
         }
     }
     capture *w=&work[bus];
+#ifdef SOLIS_SW1_GAP
+    if(!bus && w->armed && h->psize==2 && !h->pcount && !h->dma_rx_channel->dtcnt && h->pbuff){
+        bool ones=h->pbuff[0]==0xff && h->pbuff[1]==0xff;
+        if(r!=I2C_OK)stats[0][13+ones]++;
+        else if(ones)stats[0][15]++;
+    }
+#endif
 #ifdef SOLIS_V022_CONTROL
     // Content is diagnostic only. Count complete two-byte port buffers
     // before the driver's bus recovery. Do not consume failed reads.
