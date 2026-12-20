@@ -4,6 +4,12 @@ int main(void){
     boot_key k={0};
     assert(key_step(&k,1649,false,false,false)==ANIMATING);
     assert(key_step(&k,1650,false,false,false)==START_APP);
+    // A software request enters the waiting page without an initial hold.
+    assert(key_step(&k,2200,false,true,false)==ANIMATING);
+    assert(key_step(&k,602200,true,true,false)==ANIMATING);
+    assert(key_step(&k,602225,true,true,false)==ANIMATING);
+    assert(key_step(&k,602300,false,true,false)==ANIMATING);
+    assert(key_step(&k,602325,false,true,false)==EXIT_USB);
     k=(boot_key){0};
     assert(key_step(&k,0,true,false,false)==ANIMATING);
     assert(key_step(&k,25,true,false,false)==ANIMATING);

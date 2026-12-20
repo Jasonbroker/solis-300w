@@ -17,10 +17,10 @@ screen_view monitor(const receiver *r, bool connected, uint32_t idle_ms, uint32_
             case RX_JOURNAL: v.phase=BAD_RECORD;break;
             default: v.phase=BAD_PACKET;break;
         }
-    }else if(r->manual && !r->offset)v.phase=connected?WAIT_IMAGE:WAIT_USB;
-    else if(idle_ms>=USB_TIMEOUT_MS)v.phase=TIMED_OUT;
-    else if(!r->offset || !connected || idle_ms>=2000){
-        v.phase=r->offset?STALLED:connected?WAIT_IMAGE:WAIT_USB;
+    }else if(!r->offset)v.phase=connected?WAIT_IMAGE:WAIT_USB;
+    else if(transfer_expired(r,idle_ms))v.phase=TIMED_OUT;
+    else if(!connected || idle_ms>=2000){
+        v.phase=STALLED;
         v.seconds=(USB_TIMEOUT_MS-idle_ms+999)/1000;
     }else{
         v.phase=WRITING;

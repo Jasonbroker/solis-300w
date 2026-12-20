@@ -4,10 +4,13 @@
 int main(void){
     receiver r={.state={.slot=1}};
     screen_view v=monitor(&r,false,0,0);
-    assert(v.phase==WAIT_USB && !v.connected && v.seconds==30 && v.current==1);
-    v=monitor(&r,true,29001,0);
-    assert(v.phase==WAIT_IMAGE && v.seconds==1);
-    receiver virgin={.manual=true,.first=true};
+    assert(v.phase==WAIT_USB && !v.connected && !v.seconds && v.current==1);
+    assert(!transfer_expired(&r,UINT32_MAX));
+    v=monitor(&r,true,30000,30000);
+    assert(v.phase==WAIT_IMAGE && !v.seconds);
+    assert(monitor(&r,false,600000,600000).phase==WAIT_USB);
+    assert(monitor(&r,true,600001,600001).phase==WAIT_IMAGE);
+    receiver virgin={.first=true};
     v=monitor(&virgin,true,500000,500000);
     assert(v.phase==WAIT_IMAGE && v.first && !v.seconds);
     virgin.length=993940;virgin.offset=virgin.buffered=1024;
@@ -22,6 +25,8 @@ int main(void){
            v.percent==68 && v.speed_kib==127 && v.connected);
     assert(monitor(&r,true,2000,5400).phase==STALLED);
     assert(monitor(&r,false,10,5400).phase==STALLED);
+    assert(!transfer_expired(&r,29999) && transfer_expired(&r,30000));
+    assert(monitor(&r,true,29999,35000).seconds==1);
     assert(monitor(&r,true,30000,35000).phase==TIMED_OUT);
     r.offset=971*1024;
     r.status=REJECTED;

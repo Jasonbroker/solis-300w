@@ -37,7 +37,7 @@ typedef struct {
     boot_state state;
     uint32_t offset, length, status, buffered;
     enum rx_error error;
-    bool manual, first; // restricted standalone provisioning, never selected by USB
+    bool first; // restricted standalone provisioning, never selected by USB
     void (*before_verify)(uint32_t length);
 } receiver;
 bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame);

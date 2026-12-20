@@ -184,7 +184,7 @@ static void verifying(uint32_t length){
     screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0,provisioning});
 }
 void usb_receive(boot_state s,bool manual,bool first){
-    receiver r={.state=s,.before_verify=verifying,.manual=manual,.first=first};
+    receiver r={.state=s,.before_verify=verifying,.first=first};
     target=first?0:s.slot^1;
     provisioning=first;
     physical=manual;
@@ -194,10 +194,9 @@ void usb_receive(boot_state s,bool manual,bool first){
     bool was_connected=false;
     for(;;){
         uint32_t now=ms;
-        // An idle physical session waits indefinitely. Once any bytes have
-        // been accepted only completion, protocol failure or timeout can end it.
-        if(state==REJECTED || ((!manual || r.offset) && now-last>=USB_TIMEOUT_MS))break;
-        if(manual && boot_exit_key(state!=WAITING || mailbox!=FREE || r.offset)){
+        // Preserve the physical-entry flag for provisioning, not for idle policy.
+        if(state==REJECTED || transfer_expired(&r,now-last))break;
+        if(boot_exit_key(state!=WAITING || mailbox!=FREE || r.offset)){
             __disable_irq();
             bool exit=state==WAITING && mailbox==FREE && !r.offset;
             if(exit)state=REJECTED;

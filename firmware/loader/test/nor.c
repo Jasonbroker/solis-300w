@@ -86,7 +86,7 @@ void disturb(int type){
 }
 
 int first_test(void){
-    r=(receiver){.manual=true,.first=true};
+    r=(receiver){.first=true};
     if(!state_load(&r.state) || !first_available(&r.state))return 0;
     running=-1;
     return 1;
