@@ -1,18 +1,17 @@
 #pragma once
 #ifdef SOLIS_BETA
-#ifdef SOLIS_DEV_SLOT
-#ifdef SOLIS_BOOT_TRACE
-#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-B TRACE"
-#elif SOLIS_DEV_SLOT==0
-#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-A"
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+38"
 #else
-#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-B"
+#define SOLIS_APP_VERSION "v0.2.2"
 #endif
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_BOOT_TRACE)
+#define SOLIS_VERSION SOLIS_APP_VERSION " Next BL-B TRACE"
+#elif defined(SOLIS_DEV_SLOT) && SOLIS_DEV_SLOT==0
+#define SOLIS_VERSION SOLIS_APP_VERSION " Next BL-A"
+#elif defined(SOLIS_DEV_SLOT)
+#define SOLIS_VERSION SOLIS_APP_VERSION " Next BL-B"
 #else
-#define SOLIS_VERSION "v0.3.0-beta.2+38"
-#endif
-#else
-#define SOLIS_VERSION "v0.2.2"
+#define SOLIS_VERSION SOLIS_APP_VERSION
 #endif
 #include "lvgl.h"
 

@@ -101,7 +101,7 @@ else:
     library = out/'power.a'
 write_icons(out/'home_icons.h')
 write_home_fonts(sdk/'LBDZ_APP_300W', out / 'home_fonts.h')
-subprocess.run(['python3','theme_font.py',out/'picker_font.h']+(['--next'] if args.dev_slot else []),check=True)
+subprocess.run(['python3','theme_font.py',out/'picker_font.h'],check=True)
 subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
 

@@ -40,10 +40,9 @@ def subset(font,chars,size,height,base,prefix,fallback):
     """
 
 dest=Path(sys.argv[1])
-if '--next' in sys.argv:
-    options=(Path(__file__).parent/'src/developer_settings.inc').read_text()
-    chars=sorted(set(chars) | set('设备裝置开发者选项開發者選項？') |
-                 {ch for ch in options if 0x4e00<=ord(ch)<=0x9fff})
+options=(Path(__file__).parent/'src/developer_settings.inc').read_text()
+chars=sorted(set(chars) | set('开发者选项開發者選項？') |
+             {ch for ch in options if 0x4e00<=ord(ch)<=0x9fff})
 dest.write_text(subset(font,chars,20,20,2,"picker","lv_font_SourceHanSerifSC_Regular_20"))
 source=(Path(__file__).parent/'src/bq_details.inc').read_text()
 detail_chars=sorted({ch for ch in source if 0x4e00<=ord(ch)<=0x9fff or ch=='，'})

@@ -47,7 +47,7 @@ static lv_obj_t * liion_uv_dd = NULL;
 static uint8_t g_life_under_vol_idx = 0;
 static uint8_t g_liion_under_vol_idx = 0;
 
-/* 风扇设置(已并入高级设置页) */
+/* 风扇设置 */
 static lv_obj_t * fan_label = NULL;
 static uint8_t g_fan_on_temp = 35; /* 默认35C */
 
@@ -75,22 +75,14 @@ static lv_obj_t *sample_text(lv_obj_t *parent,const char *text,const lv_font_t *
 }
 
 
-typedef enum {DISPLAY, THEMES, POWER, GAUGE, ADVANCED, LANGUAGE,
-#ifdef SOLIS_DEV_SLOT
-    DEVELOPER,
-#endif
-    PAGE_COUNT} page_t;
+typedef enum {DISPLAY, THEMES, POWER, GAUGE, FAN_SETTINGS, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
 static page_t page=PAGE_COUNT;
 static lv_obj_t *rail,*pane,*actions,*save_key,*nav[PAGE_COUNT],*prompt;
 static lv_obj_t *s_adv_fan_slider;
-#ifndef SOLIS_DEV_SLOT
-static lv_obj_t *usb_key,*usb_caption;
-static bool usb_draft;
-#endif
 static void show_page(page_t next);
 static void edit_cb(lv_event_t *e);
 static void rebuild(page_t next);
-static void upgrade_confirm_cancel_cb(lv_event_t *e);
+static void close_dialog_cb(lv_event_t *e);
 
 const char *solis_tr(const char *zh,const char *tw,const char *en){
     return language_get()==LANG_EN?en:language_get()==LANG_ZH_TW?tw:zh;
@@ -706,30 +698,8 @@ static void dismiss(void){
     prompt=NULL;
     upgrade_status=NULL;
 }
-#ifdef SOLIS_DEV_SLOT
 #include "developer_settings.inc"
-#else
-static void upgrade_confirm_ok_cb(lv_event_t *e);
-static void advanced_btn_cb(lv_event_t *e){
-    (void)e;
-    if(prompt)return;
-    lv_obj_t *box=dialog();
-    upgrade_status=caption(box,lang_upgrade_confirm(),0,0,INK);
-    lv_obj_align(upgrade_status,LV_ALIGN_TOP_MID,0,22);
-    const char *note=changed()?solis_tr("未保存的修改将丢失","未保存的變更將丟失","Unsaved changes will be lost")
-                              :"Solis " SOLIS_VERSION " / " APP_FW_VERSION;
-    lv_obj_align(caption(box,note,0,0,SUB),LV_ALIGN_TOP_MID,0,57);
-    key(box,12,100,171,46,lang_cancel(),SOFT,INK,upgrade_confirm_cancel_cb,0);
-    key(box,189,100,171,46,lang_confirm(),WARN,WHITE,upgrade_confirm_ok_cb,0);
-}
-static void upgrade_confirm_ok_cb(lv_event_t *e){
-    (void)e;
-    lv_label_set_text(upgrade_status,lang_upgrade_switching());
-    lv_refr_now(NULL);
-    firmware_upgrade_trigger();
-}
-#endif
-static void upgrade_confirm_cancel_cb(lv_event_t *e){
+static void close_dialog_cb(lv_event_t *e){
     (void)e;
     dismiss();
 }
@@ -757,59 +727,24 @@ static void adv_fan_step_cb(lv_event_t * e)
 }
 
 
-#ifndef SOLIS_DEV_SLOT
-static void show_usb_draft(void){
-    lv_label_set_text(usb_caption,usb_draft?"ON":"OFF");
-    lv_obj_set_style_bg_color(usb_key,sol(usb_draft?ACTION:SOFT),0);
-    lv_obj_set_style_text_color(usb_caption,sol(usb_draft?WHITE:INK),0);
-}
-static void toggle_usb(lv_event_t *e){
-    (void)e;
-    usb_draft=!usb_draft;
-    show_usb_draft();
-    edit_cb(e);
-}
-#endif
-static void advanced_page(void){
-#ifndef SOLIS_DEV_SLOT
-    usb_draft=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
-#endif
+static void fan_page(void){
     g_fan_on_temp=LV_MIN(90,LV_MAX(35,g_sys_config.fan_on_temp));
-    lv_obj_t *fan=sheet(0,85);
-    caption(fan,solis_tr("风扇启动温度","風扇啟動溫度","Fan start"),12,6,INK);
-    fan_label=caption(fan,"",0,0,ACCENT);
-    lv_obj_align(fan_label,LV_ALIGN_TOP_RIGHT,-14,6);
-    key(fan,10,37,42,39,"-",SOFT,INK,adv_fan_step_cb,-1);
-    key(fan,282,37,42,39,"+",SOFT,INK,adv_fan_step_cb,1);
-    s_adv_fan_slider=slider(fan,70,52,194,35,90,g_fan_on_temp,fan_slider_cb);
+    lv_obj_t *fan=sheet(0,252);
+    lv_obj_align(caption(fan,solis_tr("风扇启动温度","風扇啟動溫度","Fan start temperature"),
+                         0,0,SUB),LV_ALIGN_TOP_MID,0,25);
+    fan_label=sample_text(fan,"",&lv_font_montserrat_24,sol(ACCENT));
+    lv_obj_align(fan_label,LV_ALIGN_TOP_MID,0,88);
+    key(fan,20,74,62,56,"-",SOFT,INK,adv_fan_step_cb,-1);
+    key(fan,252,74,62,56,"+",SOFT,INK,adv_fan_step_cb,1);
+    s_adv_fan_slider=slider(fan,30,167,274,35,90,g_fan_on_temp,fan_slider_cb);
+    lv_obj_set_pos(sample_text(fan,"35 C",&lv_font_montserrat_14,sol(SUB)),20,201);
+    lv_obj_align(sample_text(fan,"90 C",&lv_font_montserrat_14,sol(SUB)),LV_ALIGN_TOP_RIGHT,-20,201);
     adv_fan_set(g_fan_on_temp);
-#ifdef SOLIS_DEV_SLOT
-    slot_device_info();
-#else
-    lv_obj_t *usb=sheet(91,76);
-    lv_obj_set_pos(sample_text(usb,"USB IAP",&lv_font_montserrat_16,sol(INK)),12,10);
-    caption(usb,solis_tr("仅限可信电脑","僅限可信電腦","Trusted PC only"),12,36,SUB);
-    usb_key=key(usb,234,16,88,44,"",SOFT,INK,toggle_usb,0);
-    usb_caption=lv_obj_get_child(usb_key,0);
-    lv_obj_set_style_text_font(usb_caption,&lv_font_montserrat_16,0);
-    show_usb_draft();
-    lv_obj_t *upgrade=key(pane,0,173,334,72,lang_firmware_upgrade(),PANEL,INK,advanced_btn_cb,0);
-    lv_obj_align(lv_obj_get_child(upgrade,0),LV_ALIGN_TOP_LEFT,12,8);
-    lv_obj_set_pos(sample_text(upgrade,"Solis " SOLIS_VERSION " / " APP_FW_VERSION,&lv_font_montserrat_14,sol(SUB)),12,42);
-    lv_obj_align(sample_text(upgrade,LV_SYMBOL_RIGHT,&lv_font_montserrat_14,sol(SUB)),LV_ALIGN_RIGHT_MID,-16,0);
-#endif
 }
-static void advanced_save_cb(lv_event_t * e)
+static void fan_save_cb(lv_event_t * e)
 {
     (void)e;
     uint8_t changed = 0;
-#ifndef SOLIS_DEV_SLOT
-    if(usb_upgrade_enabled(g_sys_config.reserved_bri[0])!=usb_draft){
-        solis_balance_t b=solis_get_balance();
-        g_sys_config.reserved_bri[0]=display_slot(b.blue,b.green,usb_draft);
-        changed=1;
-    }
-#endif
     /* 风扇启动温度: 保存时提交并启用风扇 */
     if(g_fan_on_temp != g_sys_config.fan_on_temp) {
         g_sys_config.fan_on_temp = g_fan_on_temp;
@@ -822,24 +757,23 @@ static void advanced_save_cb(lv_event_t * e)
     }
 }
 /* ---------- 固件升级触发 ---------- */
+bool solis_restart_idle;
 #ifdef SOLIS_DEV_SLOT
-#include "loader.h"
-bool solis_dev_ready, solis_dev_idle;
+bool solis_dev_ready;
 
 // Both the panel and the USB countdown end here. A failed request must
 // return to the running app, never fall back to the factory erase path.
 void firmware_upgrade_trigger(void)
 {
-    if(!slot_restart_allowed() || !developer_request()){
-        if(upgrade_status)lv_label_set_text(upgrade_status,slot_error());
+    if(!restart_allowed() || !developer_request()){
+        if(upgrade_status)lv_label_set_text(upgrade_status,restart_error());
         return;
     }
     NVIC_SystemReset();
 }
 #else
-/* 跳转标志B地址(跟IAP约定一致, 独立2KB扇区) */
+/* 仅供普通版原有 USB IAP 命令使用，面板的两种重启均不经过这里。 */
 #define IAP_JUMP_FLAG_ADDR   0x0839E000
-#define IAP_JUMP_FLAG        0x4A554150
 
 /* 触发固件升级: 清跳转标志B后复位; IAP看标志B, 清了留IAP, 没清跳APP */
 void firmware_upgrade_trigger(void)
@@ -1124,11 +1058,7 @@ static values_t values(void){
     case POWER:return (values_t){{lv_dropdown_get_selected(power_type_dd),lv_dropdown_get_selected(batt_type_dd),
         lv_dropdown_get_selected(cell_count_dd),lv_slider_get_value(batt_cap_slider),lv_dropdown_get_selected(life_uv_dd),
         lv_dropdown_get_selected(liion_uv_dd)}};
-#ifdef SOLIS_DEV_SLOT
-    case ADVANCED:return (values_t){{g_fan_on_temp}};
-#else
-    case ADVANCED:return (values_t){{usb_draft,g_fan_on_temp}};
-#endif
+    case FAN_SETTINGS:return (values_t){{g_fan_on_temp}};
     default:return (values_t){{0}};
     }
 }
@@ -1153,7 +1083,7 @@ static void save_cb(lv_event_t *e){
     if(!changed())return;
     if(page==POWER)power_type_save_cb(NULL);
     if(page==DISPLAY)bright_save_cb(NULL);
-    if(page==ADVANCED)advanced_save_cb(NULL);
+    if(page==FAN_SETTINGS)fan_save_cb(NULL);
     initial=values();
     edit_cb(e);
 }
@@ -1170,7 +1100,7 @@ static void show_page(page_t next){
         lv_obj_set_style_bg_color(nav[i],sol(i==page?ACTION:PANEL),0);
         lv_obj_set_style_text_color(lv_obj_get_child(nav[i],0),sol(i==page?WHITE:INK),0);
     }
-    bool edit=page==POWER || page==DISPLAY || page==ADVANCED;
+    bool edit=page==POWER || page==DISPLAY || page==FAN_SETTINGS;
     lv_obj_set_height(pane,edit?254:304);
     if(edit){
         lv_obj_clear_flag(actions,LV_OBJ_FLAG_HIDDEN);
@@ -1187,10 +1117,8 @@ static void show_page(page_t next){
     case POWER:power_page();break;
     case THEMES:themes_page();break;
     case GAUGE:solis_bq_mount(pane);break;
-    case ADVANCED:advanced_page();break;
-#ifdef SOLIS_DEV_SLOT
+    case FAN_SETTINGS:fan_page();break;
     case DEVELOPER:developer_page();break;
-#endif
     case LANGUAGE:language_page();break;
     default:break;
     }
@@ -1227,12 +1155,8 @@ static void back_cb(lv_event_t *e){
 static void open_settings(page_t first){
     const char *items[]={solis_tr("显示","顯示","Display"),solis_tr("主题","主題","Theme"),
         solis_tr("电源","電源","Power"),"BQ",
-#ifdef SOLIS_DEV_SLOT
-        solis_tr("设备","裝置","Device"),solis_tr("语言","語言","Language"),
+        solis_tr("风扇","風扇","Fan"),solis_tr("语言","語言","Language"),
         solis_tr("开发者选项","開發者選項","Developer")};
-#else
-        solis_tr("高级","高級","Advanced"),solis_tr("语言","語言","Language")};
-#endif
     _Static_assert(sizeof items/sizeof items[0]==PAGE_COUNT,"Missing settings entry");
     settings_scr=sample_box(NULL,0,0,480,320,0,sol(PAPER));
     lv_obj_t *side=sample_box(settings_scr,6,6,122,308,12,sol(PANEL));
@@ -1288,9 +1212,9 @@ static void nav_tap(page_t index){
     tap_at(60,57+index*(252/PAGE_COUNT)+(252/PAGE_COUNT)/2);
     if(page!=index && !prompt)abort();
 }
-#ifdef SOLIS_DEV_SLOT
 static void check_developer(void){
-    extern unsigned sim_resets,sim_requests;
+    extern unsigned sim_resets,sim_requests,sim_factory_erases;
+    unsigned erases=sim_factory_erases;
     extern bool sim_request_ok;
     unsigned resets=sim_resets, requests=sim_requests, saves=sim_config_saves;
     nav_tap(DEVELOPER);
@@ -1301,8 +1225,8 @@ static void check_developer(void){
     lv_event_send(sw,LV_EVENT_VALUE_CHANGED,NULL);
     lv_event_send(sw,LV_EVENT_VALUE_CHANGED,NULL);
     if(sim_config_saves!=saves+1 || !usb_upgrade_enabled(g_sys_config.reserved_bri[0]))abort();
-    nav_tap(ADVANCED);nav_tap(DEVELOPER);
-    snap("developer");
+    nav_tap(FAN_SETTINGS);nav_tap(DEVELOPER);
+    snap("developer");snap("usb");
     sw=lv_obj_get_child(lv_obj_get_child(pane,0),2);
     if(!lv_obj_has_state(sw,LV_STATE_CHECKED))abort();
     lv_obj_clear_state(sw,LV_STATE_CHECKED);
@@ -1310,27 +1234,57 @@ static void check_developer(void){
     solis_balance_t b=solis_get_balance();
     if(sim_config_saves!=saves+2 || g_sys_config.reserved_bri[0]!=display_slot(b.blue,b.green,false))abort();
 
-    solis_dev_ready=solis_dev_idle=true;
-    tap_at(420,160);if(!prompt)abort();
+    tap_at(420,282);
+    if(!prompt || upgrade_status)abort();
+    snap("about");
+    tap_at(240,206);
+    if(prompt || page!=DEVELOPER || sim_config_saves!=saves+2)abort();
+#ifdef SOLIS_DEV_SLOT
+    solis_dev_ready=true;
+#else
+    // A standalone build never owns the off-chip slot journal or another
+    // firmware's backup word. Do not overwrite an unknown retention value.
+    ertc_bpr_data_write(ERTC_DT20,1234);
+    mark_next_request();
+    consume_next_request();
+    if(ertc_bpr_data_read(ERTC_DT20)!=1234)abort();
+    ertc_bpr_data_write(ERTC_DT20,0);
+#endif
+    solis_restart_idle=true;
+    tap_at(420,128);if(!prompt)abort();
     snap("restart");tap_at(140,202);
-    tap_at(420,264);if(!prompt)abort();
+    tap_at(420,211);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
-    tap_at(300,150);solis_dev_idle=false;tap_at(320,202);
+    tap_at(300,130);solis_restart_idle=false;tap_at(320,202);
     snap("restart-busy");
     if(sim_resets!=resets)abort();
-    solis_dev_idle=true;tap_at(320,202);
+    solis_restart_idle=true;tap_at(320,202);
     if(sim_resets!=resets+1 || sim_requests!=requests)abort();
     dismiss();
-    tap_at(310,269);solis_dev_ready=false;tap_at(320,202);
+    tap_at(310,210);
+    solis_restart_idle=false;tap_at(320,202);
+    if(sim_requests!=requests || sim_resets!=resets+1)abort();
+    solis_restart_idle=true;
+#ifdef SOLIS_DEV_SLOT
+    solis_dev_ready=false;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
     solis_dev_ready=true;sim_request_ok=false;tap_at(320,202);
     if(sim_requests!=requests+1 || sim_resets!=resets+1)abort();
     sim_request_ok=true;tap_at(320,202);
     if(sim_requests!=requests+2 || sim_resets!=resets+2)abort();
+#else
+    if(ertc_bpr_data_read(ERTC_DT20))abort();
+    tap_at(320,202);
+    if(sim_requests!=requests || sim_resets!=resets+2 ||
+       ertc_bpr_data_read(ERTC_DT20)!=SOLIS_NEXT_MARK)abort();
+    consume_next_request();
+    consume_next_request();
+    if(ertc_bpr_data_read(ERTC_DT20) || sim_resets!=resets+2)abort();
+#endif
+    if(sim_factory_erases!=erases)abort();
     dismiss();
 }
-#endif
 void next_theme(void){
     unsigned saves=sim_config_saves;
     solis_theme_t before=solis_theme(),next=(before+1)%SOLIS_THEMES;
@@ -1419,10 +1373,10 @@ void check_settings(void){
     int cap=lv_slider_get_value(batt_cap_slider);
     tap_at(438,234);
     if(!changed() || lv_slider_get_value(batt_cap_slider)!=cap+1)abort();
-    nav_tap(ADVANCED);
+    nav_tap(FAN_SETTINGS);
     if(!prompt)abort();
     tap_at(322,194);
-    if(page!=ADVANCED || sim_config_saves!=saves)abort();
+    if(page!=FAN_SETTINGS || sim_config_saves!=saves)abort();
     nav_tap(POWER);
     if(lv_slider_get_value(batt_cap_slider)!=cap)abort();
     lv_dropdown_open(batt_type_dd);
@@ -1436,31 +1390,20 @@ void check_settings(void){
     if(changed() || g_sys_config.battery_capacity_ah!=cap || sim_config_saves!=saves)abort();
     lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
     snap("voltage");
-    nav_tap(ADVANCED);
-    if(page!=ADVANCED || lv_obj_get_scroll_y(pane))abort();
+    nav_tap(FAN_SETTINGS);
+    if(page!=FAN_SETTINGS || lv_obj_get_scroll_y(pane))abort();
     snap("advanced");
-#ifdef SOLIS_DEV_SLOT
-    check_developer();
-#else
-    tap_at(400,137);
-    if(lv_obj_has_state(save_key,LV_STATE_DISABLED))abort();
-    snap("usb");
-    tap_at(55,169);
-    if(!prompt || page!=ADVANCED)abort();
-    snap("discard");
-    tap_at(120,194);
-    if(!usb_draft || prompt)abort();
+    // USB debugging no longer shares the staged fan settings.
+    int temp=g_fan_on_temp;
+    tap_at(temp==90?187:419,110);
+    if(!changed() || lv_obj_has_state(save_key,LV_STATE_DISABLED))abort();
+    nav_tap(DEVELOPER);
+    if(!prompt || page!=FAN_SETTINGS)abort();
+    snap("discard");tap_at(120,194);
+    if(prompt || !changed())abort();
     tap_at(196,290);
-    if(usb_draft || sim_config_saves!=saves)abort();
-    tap_at(400,137);tap_at(370,290);
-    if(!usb_upgrade_enabled(g_sys_config.reserved_bri[0])||sim_config_saves!=saves+1)abort();
-    tap_at(400,137);tap_at(370,290);
-    if(usb_upgrade_enabled(g_sys_config.reserved_bri[0])||sim_config_saves!=saves+2)abort();
-    tap_at(370,215);
-    if(!prompt || !upgrade_status)abort();
-    snap("upgrade");tap_at(140,202);
-    if(prompt || page!=ADVANCED)abort();
-#endif
+    if(changed() || g_fan_on_temp!=temp || sim_config_saves!=saves)abort();
+    check_developer();
     nav_tap(GAUGE);
     if(page!=GAUGE)abort();
     check_bq();
@@ -1474,17 +1417,15 @@ void check_settings(void){
         if(language_get()!=LANG_EN)abort();
         nav_tap(DISPLAY);snap("display-en");
         nav_tap(POWER);snap("power-en");
-#ifdef SOLIS_DEV_SLOT
         nav_tap(DEVELOPER);snap("developer-en");
-        tap_at(300,269);snap("upgrade-en");tap_at(140,202);
-#endif
+        tap_at(300,210);snap("upgrade-en");tap_at(140,202);
+        tap_at(300,282);snap("about-en");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,86);
         if(language_get()!=LANG_ZH_TW)abort();
         nav_tap(DISPLAY);snap("display-tw");
-#ifdef SOLIS_DEV_SLOT
         nav_tap(DEVELOPER);snap("developer-tw");
-        tap_at(300,269);snap("upgrade-tw");tap_at(140,202);
-#endif
+        tap_at(300,210);snap("upgrade-tw");tap_at(140,202);
+        tap_at(300,282);snap("about-tw");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,30);
         if(language_get()!=LANG_ZH)abort();
     }

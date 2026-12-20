@@ -1,9 +1,14 @@
+#include "at32f435_437.h"
 // Link-only test doubles for hardware calls. Never part of firmware.
 int FT6236_Get_ChipID(void){return 0;}
 int FT6236_Get_Touch_Data(void){return 0;}
 int FT6236_IIC_ReadREG(void){return 0;}
 unsigned char FT6236_Instance[512];
-unsigned sim_resets,sim_requests;
+unsigned sim_resets,sim_requests,sim_factory_erases;
+static uint32_t backup_words[20];
+void pwc_battery_powered_domain_access(int enable){(void)enable;}
+uint32_t ertc_bpr_data_read(int reg){return backup_words[reg];}
+void ertc_bpr_data_write(int reg,uint32_t data){backup_words[reg]=data;}
 _Bool sim_request_ok=1;
 _Bool developer_request(void){sim_requests++;return sim_request_ok;}
 int NVIC_SystemReset(void){sim_resets++;return 0;}
@@ -109,7 +114,7 @@ int f_opendir(void){return 0;}
 int f_read(void){return 0;}
 int f_readdir(void){return 0;}
 int flash_lock(void){return 0;}
-int flash_sector_erase(void){return 0;}
+int flash_sector_erase(void){sim_factory_erases++;return 0;}
 int flash_unlock(void){return 0;}
 int flash_word_program(void){return 0;}
 unsigned char g_bq_detect_req[512];

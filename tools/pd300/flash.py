@@ -261,7 +261,7 @@ def update(args):
 def run_session(args):
     probe=getattr(args,'probe_bl2',False)
     loader=getattr(args,'loader_bl2',False)
-    print('请授权访问升级分区。请开启 USB IAP，停在首页并断开负载。', flush=True)
+    print('请授权访问升级分区。若设备仍在应用中，请在开发者选项开启 USB 调试（旧版为 USB IAP），回到首页并断开负载。', flush=True)
     sp.run(['/usr/bin/sudo', '-v'], check=True)
     print('等待 PD300 接入，Ctrl+C 可在写入前取消', flush=True)
     deadline = time.monotonic() + 120

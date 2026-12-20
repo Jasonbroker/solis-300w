@@ -25,7 +25,7 @@ def compile(f):
 with cf.ThreadPoolExecutor(8) as pool: objs=list(pool.map(compile,files))
 write_icons(out/'home_icons.h')
 write_home_fonts(root, out / 'home_fonts.h')
-sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')]+(['--next'] if slot else []),check=True)
+sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')],check=True)
 sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']
 for d in ['api','inc','LVGL/src/generated','Component/BQ40Z80','Component/BatterySOC','../middlewares/3rd_party/fatfs/source']:flags.append('-I'+str(root/d))

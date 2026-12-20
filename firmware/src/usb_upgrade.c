@@ -150,7 +150,7 @@ void solis_usb_poll(bool can_attach,bool idle){
     }
     bool ready=attached && idle && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE;
 #ifdef SOLIS_DEV_SLOT
-    ready=ready && solis_dev_ready && solis_dev_idle;
+    ready=ready && solis_dev_ready;
 #endif
     if(!ready || cancelled || !link.requested){
         if(notice){

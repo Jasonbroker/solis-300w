@@ -19,6 +19,7 @@ extern void trace_boot(unsigned stage);
 #include "usb_core.h"
 #include "usbd_int.h"
 #include "usb_upgrade.h"
+#include "next_request.h"
 
 #include "ertc.h"
 #include "adc.h"
@@ -180,6 +181,9 @@ int main(void)
     TMR1_SetCh2Duty(g_sys_config.led_mode == 2 ? 0 : 50);
     BOOT_STEP(5);
     ertc_init();
+#ifndef SOLIS_DEV_SLOT
+    consume_next_request();
+#endif
 
     nvic_priority_group_config(NVIC_PRIORITY_GROUP_4);
 
@@ -588,8 +592,9 @@ void task_lvgl_gui_func(void *pvParameters)
                     if(dir[ri]==1)input+=watts;
                 }
                 bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
-                bool idle=lv_scr_act()==guider_ui.screen_C && !s_pwoff_cnt &&
-                          !plug[0] && !plug[1] && !plug[3] && (!plug[2] || dir[2]==1);
+                solis_restart_idle=usb_ok && !s_pwoff_cnt && !plug[0] && !plug[1] &&
+                                   !plug[3] && (!plug[2] || dir[2]==1);
+                bool idle=solis_restart_idle && lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
                 // Confirm only after the GUI and the I2C task have both run.
                 static bool storage, tested;
@@ -601,8 +606,6 @@ void task_lvgl_gui_func(void *pvParameters)
                 }
                 if(trial_boot && !solis_dev_ready && lv_tick_get()>=15000)
                     NVIC_SystemReset();
-                solis_dev_idle=usb_ok && !s_pwoff_cnt && !plug[0] && !plug[1] &&
-                               !plug[3] && (!plug[2] || dir[2]==1);
 #endif
                 solis_usb_poll(usb_ok && lv_tick_get()>2000, idle);
                 solis_port_sample(cw,plug);

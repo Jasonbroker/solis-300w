@@ -4,7 +4,7 @@
 
 在本目录执行命令。依赖 Apple Command Line Tools 和 Apple Silicon Homebrew libusb（`brew install libusb`）。入口首次运行时自动构建 USB 工具，也可手动执行 `sh prepare.sh`。用 `build/usb_iap --status` 查看已连接的 Solis 序列号和就绪状态。运行 `/usr/bin/python3 test_flash.py` 只操作临时文件和模拟设备。
 
-先核对指定版本的 BIN 和发布时保存的 SHA-256，确保模块已开启 USB IAP，屏幕亮起停留首页，无负载且供电稳定。用普通账户运行以下命令，替换三个参数。保留 --check 只检查固件与 USB 身份，移除后才会请求管理员权限并等待设备。
+先核对指定版本的 BIN 和发布时保存的 SHA-256，确保已在「设置 → 开发者选项」开启 USB 调试（旧版在「高级」开启 USB IAP 并保存），屏幕亮起停留首页，无负载且供电稳定。用普通账户运行以下命令，替换三个参数。保留 --check 只检查固件与 USB 身份，移除后才会请求管理员权限并等待设备。
 
 ```sh
 ./pd300 /path/to/APP.BIN --serial SERIAL12HEX --sha256 SHA256HEX --check
