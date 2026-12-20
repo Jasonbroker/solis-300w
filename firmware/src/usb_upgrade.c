@@ -5,6 +5,7 @@
 #include "usb_upgrade.h"
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
+#include "startup_stats.h"
 #endif
 #include "sys_config.h"
 #include "bg_selector.h"
@@ -80,6 +81,11 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
             return USB_OK;
         }
 #ifdef SOLIS_DEV_SLOT
+        if(q->bmRequestType==0xc0 && q->bRequest==0x56 && q->wValue==0x3244 &&
+           q->wIndex<STARTUP_PAGES && q->wLength==STARTUP_BYTES){
+            usbd_ctrl_send(dev,startup_page(q->wIndex),STARTUP_BYTES);
+            return USB_OK;
+        }
         // Read-only identifier of the signed image currently executing.
         if(q->bmRequestType==0xc0 && q->bRequest==0x55 && q->wValue==0x3244 &&
            !q->wIndex && q->wLength==32 && solis_dev_ready){

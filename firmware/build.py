@@ -81,7 +81,7 @@ if len({s.name.lower() for s in sources}) != len(sources):
 template=startup/'linker/AT32F435xM_FLASH.ld'
 if args.dev_slot:
     linker_script(template,out/'app.ld',origin=origin,length=0x19bc00)
-    sources.append(Path('loader/state.c'))
+    sources.extend([Path('loader/state.c'), Path('src/startup_stats.c')])
     if args.trace_boot:
         from loader.trace_boot import generate
         generate(out)

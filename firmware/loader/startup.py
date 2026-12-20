@@ -1,0 +1,114 @@
+"""Read the internal Next BL application's boot timing report. No OUT requests."""
+import argparse
+import re
+import struct
+import time
+
+import send
+
+# Four stamps per EP0 page, in startup_stats.h order. A missing event may be
+# expected (e.g. the BQ switch is off, or the pack is empty or idle).
+EVENTS = (
+    '调度器启动前', 'GUI 开始', '首页创建完成', '首帧刷完标志',
+    'SW1 初始化开始', 'SW1 初始化结束', 'BQ 探测阶段结束', 'SW1 首轮 ADC 开始',
+    'SW1 首轮 ADC 返回', 'IC1 首次正温度', 'BQ 首轮轮询开始', 'BQ 首轮轮询返回',
+    'BQ 轮询后满容量非零', 'SW2 初始化开始', 'SW2 初始化结束', 'INA 初始化开始',
+    'INA 初始化结束', 'SW3 初始化开始', 'SW3 初始化结束', 'INA 首次有效电压',
+    '辅助任务启动', '首次电池汇总返回', '汇总首次有效电压', '等待总压结束',
+    'SOC 初始化完成', '风扇自检结束', '首轮辅助更新完成', '首页电芯',
+    '首页总压', '首页剩余容量', '首页非零电量', '首页非零电流及有效总压',
+)
+
+
+def rtc(raw):
+    second, fraction = divmod(raw, 65536)
+    tens, units = divmod(second, 16)
+    if tens > 5 or units > 9 or fraction > 255:
+        return None
+    return (tens*10+units)*256+255-fraction
+
+
+def report(header, rows):
+    _, slot, clock, load, div, period, reference = header[:7]
+    print(f'Next BL-{"AB"[slot]}  HCLK 配置 {clock/1e6:g} MHz  '
+          f'SysTick LOAD {load}  TMR2 DIV {div} PR {period}')
+    send.require(header[10] <= 4, 'Invalid SW1 pass count')
+    if rows[5][3]:
+        codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
+        print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
+    first, lv_start, calendar, tick0 = rows[0]
+    send.require(tick0, 'Missing scheduler timestamp')
+    origin = rtc(calendar) if reference else None
+    print('ERTC ms   RTOS ms   LVGL ticks   CPU Mcycles   事件')
+    results = []
+    for i, (cycles, lv, calendar, tick) in enumerate(rows):
+        if not tick:
+            continue
+        ms = (tick-tick0) & 0xffffffff
+        delta = (cycles-first) & 0xffffffff
+        elapsed = rtc(calendar)
+        # ERTC records seconds modulo a minute. Never infer wrap count for
+        # late events (e.g. a pack attached after startup).
+        wall = None
+        if origin is not None and elapsed is not None and ms < 30000:
+            wall = (elapsed-origin) % (60*256) * 1000/256
+        # DWT wraps at 14.9 s at 288 MHz. Suppress ambiguous late samples.
+        mc = delta/1e6 if ms < 14000 and wall is not None and wall < 14000 else None
+        results.append((ms, i, wall, (lv-lv_start) & 0xffffffff, mc))
+    frequency = None
+    for ms, i, wall, lv, mc in sorted(results):
+        real = '--' if wall is None else f'{wall:.1f}'
+        cycles = '--' if mc is None else f'{mc:.2f}'
+        print(f'{real:>7} {ms:>9} {lv:>12} {cycles:>13}   {EVENTS[i]}')
+        if mc and 1500 <= wall <= 12000 and (frequency is None or wall > frequency[0]):
+            frequency = (wall, mc*1000/wall)
+    if frequency:
+        print(f'DWT / LEXT ≈ {frequency[1]:.1f} MHz（前 {frequency[0]:.0f} ms，含调度暂停）')
+    else:
+        print('独立计时样本不足，无法从启动记录推算实频。')
+
+
+def read_page(dev, index):
+    data = bytes(dev.ctrl_transfer(0xc0, 0x56, 0x3244, index, 64, 1500))
+    send.require(len(data) == 64, 'Short timing report')
+    return data
+
+
+def header(dev):
+    start = time.monotonic()
+    values = struct.unpack('<16I', read_page(dev, 0))
+    end = time.monotonic()
+    send.require(values[0] == 0x31545353 and values[1] in (0, 1)
+                 and values[8] == 1+len(EVENTS)//4, 'Unsupported timing report')
+    return values, (start+end)/2, end-start
+
+
+def read_report(dev):
+    info, begin, overhead = header(dev)
+    rows = []
+    for page in range(1, info[8]):
+        rows.extend(struct.iter_unpack('<4I', read_page(dev, page)))
+    report(info, rows)
+    # Estimate the running frequency independently of both firmware timers.
+    time.sleep(1)
+    again, end, delay = header(dev)
+    send.require(again[:7] == info[:7] and read_page(dev, 1)[:16] == struct.pack('<4I', *rows[0]),
+                 'Application changed during read')
+    delta = (again[7]-info[7]) & 0xffffffff
+    if delta and end-begin < 4 and overhead+delay < 0.02:
+        print(f'DWT / 电脑单调时钟 ≈ {delta/(end-begin)/1e6:.1f} MHz（当前运行）')
+    else:
+        print('USB 计时不可靠，跳过运行频率估计。')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--serial', required=True)
+    args = parser.parse_args()
+    try:
+        send.require(re.fullmatch('[0-9A-F]{12}', args.serial), 'Expected device serial')
+        device = send.find(args.serial, send.APP)
+        send.require(device is not None, 'Next BL app with USB debugging not connected')
+        read_report(device)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f'Startup report: {exc}\n')

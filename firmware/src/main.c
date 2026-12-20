@@ -1,4 +1,5 @@
 #include "solis.h"
+#include "startup_stats.h"
 #ifdef SOLIS_BOOT_TRACE
 extern void trace_boot(unsigned stage);
 #define BOOT_STEP(n) trace_boot(n)
@@ -292,6 +293,7 @@ int main(void)
     taskEXIT_CRITICAL();
 
     BOOT_STEP(11);
+    startup_begin();
     vTaskStartScheduler();
 
     /* 正常情况下不会执行到这里 */
@@ -356,7 +358,8 @@ static void screen_c_battery_refresh(void)
     char cbuf[24];
 
     if(g_scui.cap_val[0] == NULL) return;
-    solis_soc(soc_get_percent());
+    unsigned pct=soc_get_percent();
+    solis_soc(pct);
     /* 容量mAh: BQ40Z80剩余容量, 随充放电实时变化; BQ离线/无效时显示"--" */
     {
         uint16_t rem = soc_get_remain_capacity_mah();
@@ -389,6 +392,15 @@ static void screen_c_battery_refresh(void)
     pack_voltage_text(cbuf,sizeof cbuf,mv);
     lv_label_set_text(g_scui.cap_val[5], cbuf);
     solis_home_cells(ma);
+#ifdef SOLIS_DEV_SLOT
+    if(lv_scr_act()==guider_ui.screen_C){
+        if(measured && g_bq_cell_mv[0]>0)startup_mark(GUI_CELLS);
+        if(mv && mv!=UINT16_MAX)startup_mark(GUI_VOLTAGE);
+        if(strcmp(lv_label_get_text(g_scui.cap_val[1]),"--"))startup_mark(GUI_CAPACITY);
+        if(pct>0 && pct<=100)startup_mark(GUI_NONZERO_SOC);
+        if(ma && mv && mv!=UINT16_MAX)startup_mark(GUI_NONZERO_FLOW);
+    }
+#endif
 }
 
 static void temperature_label(lv_obj_t *label,float degrees)
@@ -418,6 +430,7 @@ void task_lvgl_gui_func(void *pvParameters)
     (void)pvParameters;
     vTaskDelay(pdMS_TO_TICKS(10));
 
+    startup_mark(GUI_BEGIN);
     BOOT_STEP(12);
     lv_init();
     BOOT_STEP(13);
@@ -441,6 +454,7 @@ void task_lvgl_gui_func(void *pvParameters)
     bg_selector_init();
     bg_selector_set_main_screen_only(guider_ui.screen_C);
     BOOT_STEP(16);
+    startup_mark(GUI_BUILT);
     lv_obj_invalidate(guider_ui.screen_C);
 
 
@@ -454,6 +468,7 @@ void task_lvgl_gui_func(void *pvParameters)
         /* 普通应用首次点亮背光，BL2 分区应用从启动亮度过渡到用户亮度。 */
         if(!bk_lighted && g_lcd_first_flush_done)
         {
+            startup_mark(GUI_FLUSHED);
 #ifdef SLOT_PANEL_HANDOFF
             bk_lighted = slot_panel_first_frame(lv_tick_get(), bg_selector_get_brightness());
 #else
@@ -884,7 +899,9 @@ void task_i2c_hw2_func(void *pvParameters)
     /* 先初始化SW6306设备1, 再探测BQ40Z80: 避免BQ离线时多次重试把CH1上线时间拖后
      * (设备2/3无此前置, 顺序对齐后三通道同时上线) */
     vTaskSuspendAll();
-    sw6306_init(&SW6306_Dev1);
+    startup_mark(SW1_BEGIN);
+    startup_sw1(SW1_INIT, sw6306_init(&SW6306_Dev1));
+    startup_mark(SW1_END);
     xTaskResumeAll();
 
     /* BQ连接开关(sys_config持久化, "其他设置"页可切): 开=上电检测BQ40Z80;
@@ -894,6 +911,7 @@ void task_i2c_hw2_func(void *pvParameters)
     } else {
         bq40z80_set_offline();
     }
+    startup_mark(BQ_DETECT_END);
 
     uint8_t bq_poll_cnt = 0;
 
@@ -943,7 +961,7 @@ void task_i2c_hw2_func(void *pvParameters)
         {
             /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
              * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
-            sw6306_read_port_status(&SW6306_Dev1);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
+            startup_sw1(SW1_PORT, sw6306_read_port_status(&SW6306_Dev1));   /* 先读0x1C+0x1D,更新port_state供adc使用 */
             {   /* 插拔事件(端口状态字节翻转, 芯片硬件检测微秒级翻转): 立即清V/I与协议缓存,
                  * UI(50ms)即刻响应, 不等芯片ADC读数自然衰减(输出电容+内部平均滤波衰减可达6~30秒)。
                  * 不清sys_state: 充电宝充电(IN)不依赖A/C口, 拔线不应影响方向徽章 */
@@ -956,9 +974,14 @@ void task_i2c_hw2_func(void *pvParameters)
                     SW6306_Dev1.data.fc_info.fast_charge_ind = 0;
                 }
             }
-            sw6306_read_system_status(&SW6306_Dev1);  /* 再读0x18+0x19,更新sys_state供adc使用 */
-            sw6306_read_adc(&SW6306_Dev1);
-            sw6306_read_status_all(&SW6306_Dev1);     /* 读0x0E~0x15状态寄存器 */
+            startup_sw1(SW1_SYSTEM, sw6306_read_system_status(&SW6306_Dev1));  /* 再读0x18+0x19,更新sys_state供adc使用 */
+            startup_mark(SW1_ADC_BEGIN);
+            startup_sw1(SW1_ADC, sw6306_read_adc(&SW6306_Dev1));
+            startup_mark(SW1_ADC_END);
+#ifdef SOLIS_DEV_SLOT
+            if(SW6306_Dev1.data.adc_data[4]>0)startup_mark(SW1_IC_VALID);
+#endif
+            startup_sw1(SW1_STATUS, sw6306_read_status_all(&SW6306_Dev1));     /* 读0x0E~0x15状态寄存器 */
 
         /* BQ连接开关运行时切换请求(UI开关回调置值): 1=立即探测上线 2=立即离线 */
         if(g_bq_detect_req != 0U)
@@ -984,8 +1007,16 @@ void task_i2c_hw2_func(void *pvParameters)
                 }
                 else if(!bq_config_df_busy())
                 {
+                    startup_mark(SBS_BEGIN);
                     bq40z80_poll();     /* 其MAC块读与bq_config的DF读写序列互斥,
                                            配置状态机进行中时必须跳过 */
+                    startup_mark(SBS_END);
+#ifdef SOLIS_DEV_SLOT
+                    if(startup_pending(SBS_CAPACITY)){
+                        unsigned full=soc_get_full_capacity_mah();
+                        if(full && full!=UINT16_MAX)startup_mark(SBS_CAPACITY);
+                    }
+#endif
                 }
             }
 
@@ -1029,7 +1060,9 @@ void task_i2c_hw3_func(void *pvParameters)
     SW6306_Dev2.cfg.pd    = g_sys_config.proto_pd_ch2;
 
     vTaskSuspendAll();
+    startup_mark(SW2_BEGIN);
     sw6306_init(&SW6306_Dev2);
+    startup_mark(SW2_END);
     xTaskResumeAll();
 
     uint8_t status_cnt = 0;
@@ -1113,11 +1146,13 @@ void task_i2c_sw_func(void *pvParameters)
 
 
     {
+        startup_mark(INA_BEGIN);
         uint8_t ina_try;
         for(ina_try = 0; ina_try < 3; ina_try++) {
             if(INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20) == INA226_OK) break;
             vTaskDelay(pdMS_TO_TICKS(100));
         }
+        startup_mark(INA_END);
     }
 
 
@@ -1125,7 +1160,9 @@ void task_i2c_sw_func(void *pvParameters)
 	vTaskDelay(pdMS_TO_TICKS(100));
     /* 显式初始化Dev3快充协议开关(全开),防止sw6306_init因I2C错误提前返回时遗漏 */
     vTaskSuspendAll();
-	sw6306_init(&SW6306_Dev3);
+    startup_mark(SW3_BEGIN);
+    sw6306_init(&SW6306_Dev3);
+    startup_mark(SW3_END);
 //    sw6306_set_default_protocol(&SW6306_Dev3);
     xTaskResumeAll();
 
@@ -1153,8 +1190,13 @@ void task_i2c_sw_func(void *pvParameters)
         /* 软件I2C读INA226时序敏感, 期间关TMR2中断(不关USB OTG, 不影响LVGL) */
         /* INA226测量节拍: 每50ms采集一次; 为电池监控/SOC算法提供数据 */
         if(ina226_dev.Config.mInitialized) {
-            if(INA226_MeasureAll(&ina226_dev)==INA226_OK)
+            if(INA226_MeasureAll(&ina226_dev)==INA226_OK){
                 xt30_publish(ina226_dev.Result.BusVoltage_uV,ina226_dev.Result.Current_uA);
+#ifdef SOLIS_DEV_SLOT
+                if(ina226_dev.Result.BusVoltage_uV>=5000000 && ina226_dev.Result.BusVoltage_uV<=36000000)
+                    startup_mark(INA_VOLTAGE);
+#endif
+            }
         } else {
             static uint8_t ina_retry = 0;
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
@@ -1190,15 +1232,22 @@ void task_system_aux_func(void *pvParameters)
     (void)pvParameters;
     vTaskDelay(pdMS_TO_TICKS(100));
 
+    startup_mark(AUX_BEGIN);
     battery_monitor_init();
 
     /* 等待 INA226 首次有效数据 */
     for(int i = 0; i < 30; i++) {
         vTaskDelay(pdMS_TO_TICKS(100));
         battery_monitor_update();
-        if(battery_get_total_voltage_mv() >= 5000) break;
+        startup_mark(AUX_SAMPLE);
+        if(battery_get_total_voltage_mv() >= 5000){
+            startup_mark(AUX_VOLTAGE);
+            break;
+        }
     }
+    startup_mark(AUX_WAIT_END);
     soc_init();
+    startup_mark(SOC_INIT_END);
 
 
 
@@ -1208,6 +1257,7 @@ void task_system_aux_func(void *pvParameters)
     Fan_Enable();
     vTaskDelay(pdMS_TO_TICKS(3000));
     Fan_Disable();
+    startup_mark(FAN_TEST_END);
 
     while(1)
     {
@@ -1246,11 +1296,15 @@ void task_system_aux_func(void *pvParameters)
         }
 
         battery_monitor_update();
+#ifdef SOLIS_DEV_SLOT
+        if(battery_get_total_voltage_mv()>=5000)startup_mark(AUX_VOLTAGE);
+#endif
         if(xt30_internal() && !bq40z80_is_online()){
             xt30_sample_t s=xt30_sample();
             xt30_pack_monitor(&g_battery,s);
             if(s.valid)soc_update();
         }else soc_update();
+        startup_mark(AUX_LOOP_END);
         voltage_chart_task();
 
         /* 系统配置处理(Flash参数变更同步与UI状态机,不阻塞LVGL刷新) */
