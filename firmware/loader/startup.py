@@ -156,9 +156,14 @@ def sample_report(page):
         return
     send.require(p[9] == 0x39344153, 'Unknown SW1 acquisition report')
     print(f'USB1 时序对照 {p[0]}/384，累计 {p[3]} 轮，恢复前忙 {p[2]}，未参与 {p[10]}')
-    freshness = (f'首次 {p[11]} ms，距本轮结束 {(p[7]-p[6]) & 0xffffffff} ms，最长间隔 {p[8]} ms'
-                 if p[5] and (p[7]-p[6]) & 0xffffffff < 0x80000000 else '等待本轮完成')
-    print(f'USB1 IC 尝试 {p[4]} 次，有效正温度 {p[5]} 次，截至 {p[7]} ms，{freshness}')
+    # A fresh channel 9 result can precede the end of the current round.
+    # The previous round's timestamp would then give a negative age.
+    freshness = '尚无有效读数'
+    if p[5]:
+        delta = (p[7]-p[6]) & 0xffffffff
+        age = f'上轮结束时距更新 {delta} ms' if delta < 0x80000000 else '本轮刚更新'
+        freshness = f'首次 {p[11]} ms，{age}，最长间隔 {p[8]} ms'
+    print(f'USB1 IC 尝试 {p[4]} 次，有效正温度 {p[5]} 次，上轮结束 {p[7]} ms，{freshness}')
     labels = ('27/5', '延长低电平', '缩短高电平', '延长高电平', '增加数据保持时间', '增加数据建立时间', '持续 27/5')
     for i, name in enumerate(labels):
         s = page(7+i)

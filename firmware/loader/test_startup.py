@@ -206,6 +206,16 @@ def test_sample(cpu, app, call, h, port, rx):
     assert [page(i)[1] for i in range(16,23)]==[64]*6+[2]
     assert [page(i)[2] for i in range(16,23)]==[1,1,0,0,0,0,0]
     assert page(16)[7:]==(5,2,0,0,0,0,2,0,3),page(16)
+    # Channel 9 can update before the host sees the end of that round.
+    for last, end, valid, expected in [(68137,68041,2,'本轮刚更新'),
+                                       (0xfffffff0,12,2,'距更新 28 ms'),
+                                       (0,10000,0,'尚无有效读数')]:
+        progress=list(page(15))
+        progress[5:8]=valid,last,end
+        text=io.StringIO()
+        with redirect_stdout(text):
+            startup.sample_report(lambda i: progress if i==6 else page(i+9))
+        assert expected in text.getvalue()
     print('SW1 telemetry clock, BQ bypass, busy/held lines, timeout, partial DMA, invalid IC and callback restore OK')
 
 
