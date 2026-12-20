@@ -68,6 +68,7 @@ if len({s.name.lower() for s in sources}) != len(sources):
 
 linker_script(startup/'linker/AT32F435xM_FLASH.ld', out/'app.ld')
 if beta:
+    sources.append(Path('src/bq_view.c'))
     from power_dependency import beta_library
     library = beta_library(package or root/'deps/power-core', mdk.parent/'api', prefix)
     flags.append('-DSOLIS_BETA=1')

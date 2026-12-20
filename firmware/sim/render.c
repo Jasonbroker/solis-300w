@@ -130,8 +130,8 @@ static void port_sample(unsigned mask){
 // round edges, shadows, charts and the moving wave.
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
-  {104,87,74,11,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
-  {17,268,92,17,PANEL}, {80,143,42,30,INSET}, {432,158,30,8,SOFT}
+  {104,94,80,9,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
+  {17,268,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
  for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){

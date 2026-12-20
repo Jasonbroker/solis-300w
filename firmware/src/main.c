@@ -1,4 +1,7 @@
 #include "solis.h"
+#ifdef SOLIS_BETA
+#include "bq_view.h"
+#endif
 /* APP固件入口: FreeRTOS各任务实现+USB底层。经IAP引导, 发布版链接在Flash 0x08020000
  * (老IAP布局的板子用oldIAP工程编译, 链接0x08006000, 见下面APP_BASE_OLDIAP) */
 
@@ -337,9 +340,9 @@ static void screen_c_battery_refresh(void)
     solis_live(mv*(float)ma/1000000.0f,measured,mv!=0 && mv!=UINT16_MAX,
                ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
                soc_get_soh(),ntc,ic,g_adc_sample_data.core_temp,fan_state);
-    solis_home_cells(ma);
     pack_voltage_text(cbuf, sizeof(cbuf));
     lv_label_set_text(g_scui.cap_val[5], cbuf);
+    solis_home_cells(ma);
 }
 
 static void temperature_label(lv_obj_t *label,float degrees)
@@ -765,7 +768,7 @@ static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
 volatile uint8_t g_bq_cb_active = 0;   /* 1=BQ cell balancing(OperationStatus[CB]), read by UI */
 
 
-static void balance_icon_poll(void)
+static bool balance_icon_poll(void)
 {
     /* UI均衡图标: 轻量OperationStatus轮询(~500ms); 离线时零总线访问并清平衡标志 */
     static uint8_t div = 0;
@@ -784,10 +787,15 @@ static void balance_icon_poll(void)
             uint32_t os = 0;
             if(bq_read_mac32(0x54U, &os) == 0U)
             {
+#ifdef SOLIS_BETA
+                bq_view_operation(os);
+#endif
                 g_bq_cb_active = (uint8_t)((os & 0x10000000UL) != 0UL);
             }
+            return true; // Used this slot even when the transfer failed.
         }
     }
+    return false;
 }
 
 void task_i2c_hw2_func(void *pvParameters)
@@ -916,7 +924,17 @@ void task_i2c_hw2_func(void *pvParameters)
             /* BQ40Z80参数配置状态机: 处理UI发起的DataFlash读写/校准/解锁等操作 */
             bq_config_poll();
         }
-        balance_icon_poll();   /* UI均衡图标数据轮询 */
+        bool balance_busy=balance_icon_poll();
+#ifdef SOLIS_BETA
+        // Leave the SBS and port sampling schedule intact. No MAC access
+        // during DF operations, on the SBS tick or on the balance icon tick.
+        bool connected=g_sys_config.bq_connected && bq40z80_is_online();
+        bqcfg_status_t state=bq_config_get_status();
+        bq_view_poll(connected,!balance_busy && bq_poll_cnt%2==1 && !bq_config_df_busy() &&
+                     state!=BQCFG_ST_UNLOCKING && state!=BQCFG_ST_WRITING);
+#else
+        (void)balance_busy;
+#endif
         }
 
         vTaskDelay(pdMS_TO_TICKS(50));

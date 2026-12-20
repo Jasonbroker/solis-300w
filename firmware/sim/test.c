@@ -7,7 +7,7 @@
 #include "screen_C_ui.h"
 #include <stdio.h>
 lv_ui guider_ui;
-sys_config_t g_sys_config={.brightness=68,.ui_cont_opa=205,.proto_pd=1,.proto_pps=1,.proto_ufcs=1,.cell_count=6,.battery_capacity_ah=10,.fan_on_temp=45};
+sys_config_t g_sys_config={.bq_connected=1,.brightness=68,.ui_cont_opa=205,.proto_pd=1,.proto_pps=1,.proto_ufcs=1,.cell_count=6,.battery_capacity_ah=10,.fan_on_temp=45};
 ertc_datetime_t g_ertc_datetime={26,12,13,7,0,9,41,30};
 SW6306_DeviceTypeDef SW6306_Dev1,SW6306_Dev2,SW6306_Dev3;
 uint8_t g_ertc_hour_mode;
@@ -65,15 +65,15 @@ void run_pages(void){
  for(int i=0;i<3*SOLIS_THEMES;i++){
  if(solis_theme()!=i%SOLIS_THEMES)abort();
  sample("offline",(int16_t[]){3940,3942,3941,3938,3940,3939},false,false);
- verify_cells(0,0,"BQ offline");
+ verify_cells(0,0,"6S");
  sample(NULL,(int16_t[]){-1,0,-1,3940,0,-1},true,false);
- verify_cells(0,0,"BQ online");
+ verify_cells(0,0,"--");
  sample("partial",(int16_t[]){3941,3940,-1,3941,0,3939},true,false);
- verify_cells(9,32,"2 mV");
+ verify_cells(9,32,"--");
  sample("equal",(int16_t[]){3940,3940,3940,3940,3940,3940},true,false);
- verify_cells(0,0,"0 mV");
+ verify_cells(0,0,"0mV");
  sample("balance",(int16_t[]){3950,3950,3930,3930,3940,3940},true,true);
- verify_cells(3,12,"BQ  BAL  20 mV");
+ verify_cells(3,12,"20mV");
  if(i<SOLIS_THEMES){
   online=false;
   color_reference();
@@ -94,14 +94,15 @@ void run_pages(void){
   solis_set_white(0);
  }
 #endif
- verify_cells(2,8,"4 mV");
+ verify_cells(2,8,"4mV");
  if(i<SOLIS_THEMES)check_water();
  tap_cell_strip();check_ports();check_chart();check_settings();
  if(i==SOLIS_CLAY){
+  extern void check_battery_pages(void);check_battery_pages();
   online=false;
   lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
   snap("battery-offline");
-  lv_event_send(lv_obj_get_child(lv_scr_act(),0),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()==guider_ui.screen_C);lv_tick_inc(2300);lv_timer_handler();
   online=true;
  }
  lv_tick_inc(400);lv_timer_handler();lv_refr_now(NULL);

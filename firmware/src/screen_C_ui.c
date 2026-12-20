@@ -227,6 +227,55 @@ extern volatile uint8_t g_bq_cb_active;
 static lv_obj_t *cell_strip, *cell_value[6], *spread_mark;
 static lv_obj_t *fallback, *bq_status, *health_label, *cycles, *estimated;
 static int32_t pack_ma;
+static unsigned charge=101;
+#if defined(SOLIS_BETA) || defined(SOLIS_SIM)
+#define BQ_DETAILS 1
+#include "soc.h"
+#include "bq_details.inc"
+static lv_obj_t *id_label[6];
+static void home_battery(bool online,int valid,int min,int max){
+    char buf[24];
+    bool in=pack_ma>50, out=pack_ma< -50;
+    unsigned a=pack_ma<0?-pack_ma:pack_ma;
+    a=(a+5)/10;
+    snprintf(buf,sizeof buf,"%u.%02uA",a/100,a%100);
+    bq_text(home_current,INK,buf);
+    bq_text(flow_text,INK,in?"IN":out?"OUT":"IDLE");
+    lv_obj_set_style_bg_color(direction_badge,in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB),0);
+    visibility(cell_strip,online);
+    visibility(fallback,!online);
+    if(!online){
+        bq_text(bal_text,SUB,g_sys_config.bq_connected?"BQ offline":"BQ off");
+        bq_text(cycles,INK,lv_label_get_text(g_scui.cap_val[2]));
+        unsigned n=g_sys_config.cell_count;
+        unsigned mv=soc_get_ina226_voltage_mv();
+        if(n>=2&&n<=7&&mv&&mv<65535){
+            mv=(mv+n/2)/n;
+            snprintf(buf,sizeof buf,"%u.%03uV",mv/1000,mv%1000);
+        }else strcpy(buf,"--");
+        bq_text(estimated,INK,buf);
+        if(n>=2&&n<=7)snprintf(buf,sizeof buf,"%uS",n);
+        else strcpy(buf,"--");
+    }else{
+        int n=bq_count();
+        bq_text(bal_text,g_bq_cb_active?GREEN:SUB,g_bq_cb_active?"BAL ON":"BAL OFF");
+        if(valid==n)snprintf(buf,sizeof buf,"%dmV",max-min);else strcpy(buf,"--");
+        for(int i=0;i<6;i++){
+            visibility(id_label[i],i<n);visibility(cell_value[i],i<n);
+            if(n<=3){
+                int w=174/n,x=w*i;
+                lv_obj_set_pos(id_label[i],x,9);lv_obj_set_width(id_label[i],w);
+                lv_obj_set_pos(cell_value[i],x,33);lv_obj_set_width(cell_value[i],w);
+            }else{
+                int x=5+87*(i%2),y=1+(i/2)*20;
+                lv_obj_set_pos(id_label[i],x,y);lv_obj_set_width(id_label[i],20);
+                lv_obj_set_pos(cell_value[i],x+21,y);lv_obj_set_width(cell_value[i],56);
+            }
+        }
+    }
+    bq_text(bq_status,INK,buf);
+}
+#endif
 
 /* Cache comparison uses integer mV. Only compare actual, positive samples.
  * Keep the cells in connector order even if the ranking changes. */
@@ -242,6 +291,11 @@ static void show_cells(lv_obj_t *const value[6],
         max=LV_MAX(max,mv[i]);
         valid++;
     }
+#if BQ_DETAILS
+    if(compact)home_battery(online,valid,min,max);
+    else
+#endif
+    {
     bool spread=compact && valid>=2 && !g_bq_cb_active;
     if(compact){
         bool was_hidden=lv_obj_has_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
@@ -257,6 +311,7 @@ static void show_cells(lv_obj_t *const value[6],
     else if(!online)lv_label_set_text(status,"BQ offline");
     else if(valid<2)lv_label_set_text(status,g_bq_cb_active?"BQ  BAL":"BQ online");
     else lv_label_set_text_fmt(status,"%s  %d mV",g_bq_cb_active?"BQ  BAL":"BQ  Spread",max-min);
+    }
     for(int i=0;i<6;i++){
         bool high=valid>=2 && max>min && mv[i]==max;
         bool low=valid>=2 && max>min && mv[i]==min;
@@ -267,6 +322,9 @@ static void show_cells(lv_obj_t *const value[6],
         lv_label_set_text(value[i],buf);
     }
     if(!compact)return;
+#if BQ_DETAILS
+    return;
+#endif
     if(online){
         lv_obj_clear_flag(cell_strip,LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(fallback,LV_OBJ_FLAG_HIDDEN);
@@ -283,6 +341,10 @@ static void show_cells(lv_obj_t *const value[6],
 void solis_home_cells(int32_t ma)
 {
     pack_ma=ma;
+#if BQ_DETAILS
+    observe_session(ma);
+    if(bv.root && bq_online())bq40z80_request_cells();
+#endif
     if(lv_scr_act()!=home)return;
     if(bq40z80_is_online())bq40z80_request_cells();
     show_cells(cell_value,bq_status,true);
@@ -296,6 +358,26 @@ void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status)
 static void cell_grid(lv_obj_t *battery)
 {
     lv_obj_t *inset=box(battery,8,98,178,95,10,INSET);
+#if BQ_DETAILS
+    direction_badge=box(inset,8,9,11,11,2,SUB);
+    flow_text=txt(inset,24,6,31,12,INK,"",0);
+    box(inset,55,8,1,13,0,LINE);
+    bal_text=txt(inset,56,6,74,12,SUB,"",1);
+    box(inset,130,8,1,13,0,LINE);
+    bq_status=txt(inset,131,6,46,12,INK,"--",1);
+    box(inset,8,28,162,1,0,LINE);
+    cell_strip=box(inset,2,30,174,64,0,INSET);
+    fallback=box(inset,2,30,174,64,0,INSET);
+    txt(fallback,9,8,80,12,SUB,"Cell avg",0);
+    estimated=txt(fallback,85,6,80,16,INK,"--",2);
+    txt(fallback,9,36,80,12,SUB,"Cycles",0);
+    cycles=txt(fallback,90,34,75,16,INK,"--",2);
+    for(int i=0;i<6;i++){
+        char id[5];snprintf(id,sizeof id,"C%d",i+1);
+        id_label[i]=txt(cell_strip,0,0,20,12,SUB,id,1);
+        cell_value[i]=txt(cell_strip,0,0,56,12,SUB,"--",1);
+    }
+#else
     spread_mark=glyph(inset,49,3,&spread_icon,SUB);
     lv_obj_add_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
     bq_status=txt(inset,0,5,178,12,INK,"BQ --",1);
@@ -313,6 +395,7 @@ static void cell_grid(lv_obj_t *battery)
         txt(cell_strip,x,y,20,12,SUB,id,0);
         cell_value[i]=txt(cell_strip,x+20,y,55,12,SUB,"--",2);
     }
+#endif
 }
 
 #ifdef SOLIS_SIM
@@ -343,7 +426,7 @@ void tap_cell_strip(void){
 #endif
 
 enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5 };
-static unsigned charge=101; /* No sample yet */
+
 static int phase;
 
 #if SOLIS_DEV_MODE || defined(SOLIS_SIM)
@@ -549,8 +632,12 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  if(!valid)strcpy(buf,"--");
  else snprintf(buf,sizeof(buf),"%.1fW",watts<0?-watts:watts);
  lv_label_set_text(net,buf);
+#if BQ_DETAILS
+ eta_minutes=minutes;
+#else
  if(health<=100)lv_label_set_text_fmt(health_label,"%u%%",health);
  else lv_label_set_text(health_label,"--");
+#endif
  bool timed=active && minutes && minutes<65535;
  if(timed){
   snprintf(buf,sizeof(buf),"%uh %02um",minutes/60,minutes%60);
@@ -734,7 +821,11 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_set_style_bg_opa(root,255,0);
  lv_obj_t*b=metrics=box(root,8,6,194,201,14,PANEL);
  lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);
+#if BQ_DETAILS
+ lv_obj_add_event_cb(b,open_bq,LV_EVENT_CLICKED,NULL);
+#else
  lv_obj_add_event_cb(b,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)4);
+#endif
  charge=101;
  orb=box(b,10,9,ORB_SIZE,ORB_SIZE,0,PANEL);
  lv_obj_set_style_bg_opa(orb,LV_OPA_TRANSP,0);
@@ -745,9 +836,15 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_set_style_text_font(g_scui.cap_val[0],&home_montserrat_24,0);
  g_scui.cap_val[5]=txt(b,96,15,90,16,INK,"--",1);
  lv_obj_set_style_text_font(g_scui.cap_val[5],&home_montserrat_16,0);
+#if BQ_DETAILS
+ home_current=txt(b,96,41,90,16,INK,"--",1);
+ lv_obj_set_style_text_font(home_current,&home_montserrat_16,0);
+ g_scui.cap_val[1]=txt(b,96,69,90,12,SUB,"--",1);
+#else
  g_scui.cap_val[1]=txt(b,96,41,90,12,INK,"--",1);
  glyph(b,111,65,&heart_icon,GREEN);
  health_label=txt(b,133,64,52,16,INK,"--",0);
+#endif
  for(int i=2;i<=3;i++){
   g_scui.cap_val[i]=txt(b,0,0,1,12,SUB,"--",0);
   lv_obj_add_flag(g_scui.cap_val[i],LV_OBJ_FLAG_HIDDEN);

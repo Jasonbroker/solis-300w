@@ -1,0 +1,101 @@
+#include <stdint.h>
+#include <string.h>
+#include <assert.h>
+#include "solis.h"
+#include "bq_view.h"
+#include "BQ40Z80.h"
+#include "sys_config.h"
+#include "screen_C_ui.h"
+#include "gui_guider.h"
+
+uint16_t soc_get_full_capacity_mah(void){return 9600;}
+uint16_t soc_get_ina226_voltage_mv(void){return 23640;}
+static uint8_t command;
+static int queries, fault, malformed;
+uint8_t I2C2_WriteBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
+    assert(addr==0x16&&reg==0&&len==2&&v[1]==0);
+    command=v[0];return 0;
+}
+static void put(uint8_t*p,unsigned v){p[0]=v;p[1]=v>>8;}
+uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
+    queries++;
+    assert(addr==0x16&&len<=34);
+    memset(v,0,len);
+    if(reg!=0x44){
+        assert(len==3&&(reg==0x18||reg==0x0c));
+        put(v,reg==0x18?10000:3);
+        uint8_t bytes[]={0x16,reg,0x17,v[0],v[1]},crc=0;
+        for(int i=0;i<5;i++){
+            crc^=bytes[i];
+            for(int b=0;b<8;b++)crc=(crc<<1)^((crc&128)?7:0);
+        }
+        v[2]=crc;return 0;
+    }
+    v[0]=len-1;v[1]=command;
+    uint8_t *p=v+3;
+    switch(command){
+    case 0x51: p[0]=fault?16:0;break;
+    case 0x50:case 0x52:case 0x53:case 0x55:break;
+    case 0x57:p[0]=32;break;
+    case 0x72:assert(len>=17);put(p,3057);put(p+10,3045);put(p+12,3079);break;
+    case 0x76:assert(len>=15);v[0]=32;put(p,185);put(p+4,120);break;
+    case 0x60:assert(len>=33);put(p+28,76);
+        for(int i=0;i<6;i++){put(p+i*2,4210);put(p+i*2+14,3160);}break;
+    case 0x61:assert(len>=27);v[0]=27;put(p,4800);put(p+2,-12600);
+        p[8]=47;p[9]=6;p[11]=46;p[13]=59;p[18]=9;p[19]=3;p[20]=6;break;
+    case 0x63:assert(len>=25);v[0]=34;put(p+4,2);put(p+8,3);put(p+20,5);break;
+    case 0x64:assert(len>=13);v[0]=34;put(p+8,1);break;
+    default:assert(0);
+    }
+    if(malformed)v[0]=2;
+    return 0;
+}
+static void advance(void){
+    for(int i=0;i<35;i++){
+        int before=queries;
+        bq_view_operation(fault?4|(1<<13):6|(1u<<28));
+        bq_view_poll(true,i%2==1);
+        assert(queries-before<=i%2);
+    }
+    lv_tick_inc(350);lv_timer_handler();
+}
+static void hit(int x,int y){
+    lv_obj_update_layout(lv_scr_act());
+    lv_obj_t*o=lv_indev_search_obj(lv_scr_act(),&(lv_point_t){x,y});
+    assert(o);lv_event_send(o,LV_EVENT_CLICKED,NULL);
+}
+void check_battery_pages(void){
+    bq_view_data d;
+    int before=queries;
+    bq_view_poll(true,true);assert(before==queries);
+    for(int n=3;n<=6;n+=3){
+        int cells[]={3948,3930,3942,3937,3941,3942};
+        for(int i=0;i<6;i++)g_bq_cell_mv[i]=i<n?cells[i]:-1;
+        lv_label_set_text(g_scui.cap_val[5],n==3?"11.82V":"23.64V");
+        lv_label_set_text(g_scui.cap_val[3],"96%");
+        lv_label_set_text(g_scui.cap_val[2],"126");
+        solis_soc(65);
+        for(int i=0;i<3;i++)solis_home_cells(0);
+        for(int i=0;i<3;i++)solis_home_cells(2250);
+        lv_tick_inc(34*60000);
+        solis_soc(78);
+        solis_home_cells(2250);
+        snap(n==3?"home3":"home6");
+        hit(60,45);assert(lv_scr_act()!=guider_ui.screen_C);
+        advance();bq_view_copy(&d);assert(d.temperature[0]==3045 && d.temperature[1]==3079);
+        snap(n==3?"battery3":"battery6");
+        g_bq_cell_mv[n-1]=-1;advance();
+        snap(n==3?"missing3":"missing6");
+        g_bq_cell_mv[n-1]=cells[n-1];
+        hit(70,191);advance();bq_view_copy(&d);assert(d.spread==76&&d.balance_s[0]==185&&d.hours2[2]==6);
+        snap(n==3?"cells3":"cells6");
+        hit(13,14);hit(390,20);advance();bq_view_copy(&d);
+        assert(d.design_mah==10000 && d.peak_ma[1]==12600&&d.error_pct==3);snap("archive");
+        hit(138,245);fault=1;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
+        hit(20,20);hit(20,20);snap("trip");
+        fault=0;malformed=1;advance();advance();advance();bq_view_copy(&d);
+        assert(!(d.valid&BQ_BIT(TEMP)));malformed=0;
+        hit(20,20);assert(lv_scr_act()==guider_ui.screen_C);
+    }
+    bq_view_copy(&d);assert(!d.valid);
+}

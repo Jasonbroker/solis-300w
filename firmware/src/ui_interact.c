@@ -740,7 +740,7 @@ void check_ports(void){
  if(detail||lv_scr_act()!=guider_ui.screen_C)abort();
  }
  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
- sync_panel(NULL);
- snap("battery");leave(NULL);
+ snap("battery");
+ lv_event_send(lv_obj_get_child(lv_scr_act(),0),LV_EVENT_CLICKED,NULL);
 }
 #endif

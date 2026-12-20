@@ -1,0 +1,469 @@
+// Mounted by screen_C_ui.c to reuse its RGB565 palette and home fonts.
+// No I2C transaction is issued from an LVGL callback.
+#include "bq_view.h"
+#include "bq_font.h"
+#include <stdlib.h>
+#include <stdarg.h>
+
+static struct {
+    lv_obj_t *root, *label[36], *bar[6], *track, *progress, *segment, *dot;
+    lv_timer_t *timer;
+    enum bq_view_page page, parent;
+    int count;
+    bq_view_data d;
+} bv;
+
+static struct {
+    int direction, next;
+    unsigned samples, initial;
+    uint32_t since;
+    bool tracking, started;
+} session;
+static unsigned eta_minutes;
+static lv_obj_t *home_current, *direction_badge, *flow_text, *bal_text;
+static lv_obj_t *note;
+
+static bool bq_online(void){return g_sys_config.bq_connected && bq40z80_is_online();}
+static int bq_count(void){
+    // BQ has six exported slots. The module's configured series count may
+    // differ from the connected pack. The last populated tap sets the span.
+    // A transient missing top tap must not make a 6S pack appear to be 5S.
+    // Keep the observed span for this visit, but reset it on disconnect.
+    int seen=bv.root?bv.count:0;
+    for(int i=5;i>=1;i--)if(g_bq_cell_mv[i]>0)return LV_MAX(seen,i+1);
+    return seen?seen:LV_CLAMP(2,g_sys_config.cell_count,6);
+}
+static void observe_session(int32_t ma){
+    if(!bq_online() || charge>100){
+        memset(&session,0,sizeof session);
+        return;
+    }
+    int dir=ma>50?1:ma< -50?-1:0;
+    if(session.next!=dir || !session.samples){
+        session.samples=1;
+        session.next=dir;
+    }else if(session.samples<3)session.samples++;
+    if(session.samples<3)return;
+    if(!session.tracking || session.direction!=dir){
+        // Never invent the start of a charge already underway at boot.
+        session.started=session.tracking && dir!=0;
+        session.tracking=true;
+        session.direction=dir;
+        session.since=lv_tick_get();
+        session.initial=charge;
+    }
+}
+static void bq_text(lv_obj_t *o, int role, const char *s){
+    if(strcmp(lv_label_get_text(o),s))lv_label_set_text(o,s);
+    if(lv_obj_get_style_text_color(o,0).full!=sol(role).full)
+        lv_obj_set_style_text_color(o,sol(role),0);
+}
+static lv_obj_t *caption(lv_obj_t *p,int x,int y,int w,int size,int role,const char*s,int align){
+    lv_obj_t *o=txt(p,x,y,w,16,role,s,align);
+    const lv_font_t *f=size==20?&bq20_font:size==16?&bq16_font:&bq14_font;
+    lv_obj_set_style_text_font(o,f,0);
+    return o;
+}
+static void field(unsigned i,lv_obj_t*p,int x,int y,int w,int size,int align){
+    lv_obj_t *o=bv.label[i]=caption(p,x,y,w,size,INK,"",align);
+    if(size<0)lv_obj_set_style_text_font(o,size==-16?&home_montserrat_16:&home_montserrat_14,0);
+}
+static void val(unsigned i,int role,const char *fmt,...){
+    char s[80];
+    va_list ap;va_start(ap,fmt);vsnprintf(s,sizeof s,fmt,ap);va_end(ap);
+    bq_text(bv.label[i],role,s);
+}
+static bool have(enum bq_field f){return (bv.d.valid&BQ_BIT(f))!=0;}
+static bool lifetime(void){return have(MFG)&&(bv.d.mfg&BQ_BIT(5));}
+static void visibility(lv_obj_t*o,bool show){
+    if(show)lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
+}
+static void block(lv_obj_t*o,int x,int w,int color){
+    visibility(o,w>0);
+    if(w<=0)return;
+    lv_obj_set_x(o,x);
+    lv_obj_set_width(o,w);
+    if(lv_obj_get_style_bg_color(o,0).full!=sol(color).full)
+        lv_obj_set_style_bg_color(o,sol(color),0);
+}
+static void bq_go(lv_event_t *e);
+static void link_to(lv_obj_t*p,int x,int y,enum bq_view_page target){
+    static const lv_point_t path[]={{0,0},{5,5},{0,10}};
+    lv_obj_t *o=lv_line_create(p);
+    lv_line_set_points(o,path,3);
+    lv_obj_set_pos(o,x,y);
+    lv_obj_set_style_line_width(o,2,0);
+    lv_obj_set_style_line_rounded(o,true,0);
+    lv_obj_set_style_line_color(o,sol(SUB),0);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(p,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(p,bq_go,LV_EVENT_CLICKED,(void*)(uintptr_t)target);
+}
+static void hint(const char *s){
+    if(note)lv_obj_del(note);
+    note=box(home,43,133,394,54,12,INK);
+    caption(note,3,16,388,16,PANEL,s,1);
+    lv_obj_del_delayed(note,2200);
+}
+static void hint_deleted(lv_event_t *e){if(lv_event_get_target(e)==note)note=NULL;}
+static void offline_hint(void){
+    hint(g_sys_config.bq_connected?"未检测到 BQ 保护板，请检查连接":"BQ 连接未开启，请在设置中开启后查看");
+    lv_obj_add_event_cb(note,hint_deleted,LV_EVENT_DELETE,NULL);
+}
+
+static void build_now(void){
+    lv_obj_t*p=bv.root;
+    caption(p,47,11,88,16,INK,"BQ40Z80",0);
+    field(0,p,133,12,37,-14,1);
+    box(p,179,13,1,16,0,LINE);
+    field(1,p,194,11,126,-16,0);
+    lv_obj_t *a=box(p,350,0,125,42,0,PAPER);
+    caption(a,0,10,94,16,ACCENT,"电池档案",2);
+    link_to(a,105,15,BQ_ARCHIVE);
+    a=box(p,8,42,464,105,13,PANEL);
+    link_to(a,443,19,BQ_PROTECTION);
+    bv.dot=box(a,16,20,10,10,5,GREEN);
+    field(2,a,34,12,185,20,0);
+    field(3,a,109,16,116,14,0);
+    field(4,a,221,13,208,16,2);
+    bv.track=box(a,17,48,430,10,5,INSET);
+    bv.progress=box(a,17,48,1,10,5,WATER);
+    bv.segment=box(a,17,48,1,10,5,GREEN);
+    field(5,a,17,70,177,14,0);
+    field(6,a,135,70,199,14,1);
+    field(7,a,345,69,102,16,2);
+    field(8,a,34,48,388,16,0);
+    field(9,a,34,74,388,14,0);
+    p=box(bv.root,8,154,271,159,13,PANEL);
+    link_to(p,251,15,BQ_CELLS);
+    caption(p,13,10,74,16,INK,"电芯电压",0);
+    caption(p,89,11,31,14,SUB,"压差",0);
+    field(10,p,124,10,69,-16,0);
+    field(11,p,192,11,48,14,2);
+    box(p,12,37,247,1,0,LINE);
+    bool small=bv.count>3;
+    int pitch=small?114/bv.count:108/bv.count;
+    for(int i=0;i<bv.count;i++){
+        int y=39+i*pitch+(pitch-18)/2;
+        char id[5];snprintf(id,sizeof id,"C%d",i+1);
+        caption(p,13,y,29,small?14:16,SUB,id,0);
+        field(12+i,p,43,y,77,small?-14:-16,2);
+        box(p,132,y+7,54,5,3,INSET);
+        bv.bar[i]=box(p,132,y+7,1,5,3,WATER);
+        field(18+i,p,185,y,72,14,2);
+    }
+    p=box(bv.root,286,154,186,159,13,PANEL);
+    link_to(p,165,15,BQ_ARCHIVE);
+    caption(p,13,10,136,16,INK,"电池温度",0);
+    box(p,13,37,160,1,0,LINE);
+    for(int i=0;i<3;i++){
+        caption(p,13,52+i*36,62,14,SUB,((const char*[]){"电芯","保护管","芯片"})[i],0);
+        field(24+i,p,75,51+i*36,97,-16,2);
+    }
+}
+static void build_cells(void){
+    caption(bv.root,58,9,364,20,INK,"电芯均衡",1);
+    lv_obj_t*p=box(bv.root,8,42,464,48,10,PANEL);
+    field(11,p,14,14,100,16,0);
+    caption(p,113,15,68,14,SUB,"当前压差",0);
+    field(10,p,178,14,85,-16,0);
+    caption(p,289,15,69,14,SUB,"历史最大",0);
+    field(0,p,354,14,95,-16,2);
+    p=box(bv.root,8,96,464,179,11,PANEL);
+    caption(p,10,6,40,14,SUB,"电芯",0);
+    caption(p,48,6,74,14,SUB,"当前电压",1);
+    caption(p,133,6,145,14,SUB,"计算均衡时长",1);
+    caption(p,278,6,67,14,SUB,"累计时长",1);
+    caption(p,345,6,116,14,SUB,"历史电压范围",1);
+    box(p,12,28,440,1,0,LINE);
+    int pitch=144/bv.count,fs=bv.count>3?14:16;
+    for(int i=0;i<bv.count;i++){
+        int y=31+pitch*i+(pitch-fs-4)/2;
+        char id[5];snprintf(id,sizeof id,"C%d",i+1);
+        caption(p,13,y,32,fs,SUB,id,0);
+        field(12+i,p,44,y,77,-fs,2);
+        box(p,136,y+6,67,7,4,INSET);
+        bv.bar[i]=box(p,136,y+6,1,7,4,GREEN);
+        field(18+i,p,204,y,72,-14,2);
+        field(24+i,p,278,y,67,-14,1);
+        field(30+i,p,345,y,116,-14,1);
+        if(bv.count<=3&&i+1<bv.count)box(p,12,30+pitch*(i+1),440,1,0,LINE);
+    }
+    field(1,bv.root,8,286,464,14,1);
+}
+static void build_archive(void){
+    caption(bv.root,58,9,364,20,INK,"电池档案",1);
+    lv_obj_t*p=box(bv.root,8,42,464,78,11,PANEL);
+    caption(p,14,10,76,14,SUB,"健康度",0);field(0,p,70,9,64,-16,0);
+    caption(p,143,10,63,14,SUB,"循环次数",0);field(1,p,208,9,66,-16,0);
+    caption(p,288,10,95,14,SUB,"电量估算误差",0);field(2,p,383,9,66,-16,2);
+    box(p,13,38,438,1,0,LINE);
+    caption(p,14,48,64,14,SUB,"充满容量",0);field(3,p,80,48,134,-16,0);
+    caption(p,239,48,64,14,SUB,"设计容量",0);field(4,p,305,48,144,-16,2);
+    p=box(bv.root,8,126,464,100,11,PANEL);
+    caption(p,14,7,80,14,SUB,"温度",0);
+    caption(p,14,39,80,14,SUB,"当前",0);
+    caption(p,14,69,86,14,SUB,"历史最高",0);
+    box(p,13,30,438,1,0,LINE);
+    for(int i=0;i<3;i++){
+        int x=107+117*i;
+        caption(p,x,7,117,14,SUB,((const char*[]){"电芯","保护管","芯片"})[i],1);
+        field(24+i,p,x,38,117,-16,1);
+        field(27+i,p,x,69,117,-14,1);
+    }
+    p=box(bv.root,8,232,464,81,11,PANEL);
+    link_to(p,442,12,BQ_PROTECTION);
+    caption(p,14,9,110,14,INK,"保护记录",0);
+    field(5,p,120,9,307,14,2);
+    box(p,13,37,438,1,0,LINE);
+    for(int i=0;i<3;i++){
+        caption(p,13+i*155,51,60,14,SUB,((const char*[]){"充电峰值","放电峰值","最低芯温"})[i],0);
+        field(6+i,p,73+i*155,51,78,-14,2);
+    }
+}
+static void build_protection(void){
+    caption(bv.root,58,9,364,20,INK,"保护与记录",1);
+    lv_obj_t*p=box(bv.root,7,42,467,53,10,PANEL);
+    field(0,p,12,16,241,16,0);
+    field(1,p,245,17,209,14,2);
+    p=box(bv.root,6,100,467,73,10,PANEL);
+    const char *k[]={"保护预警","永久故障","暂停充电","禁止充电","预充电开关","预放电开关"};
+    for(int i=0;i<6;i++){
+        int x=i%2*233,y=3+(i/2)*24;
+        caption(p,x+13,y,105,14,SUB,k[i],0);
+        field(2+i,p,x+111,y,107,14,2);
+        if(i<4)box(p,x+13,y+21,205,1,0,LINE);
+    }
+    box(p,233,10,1,54,0,LINE);
+    p=box(bv.root,6,178,467,133,10,PANEL);
+    caption(p,12,7,220,14,INK,"保护触发次数",0);
+    field(8,p,242,7,211,14,2);
+    box(p,10,30,447,1,0,LINE);
+    const char *key[]={"电芯过压","电芯欠压","充电过流一级","放电过流一级","充电过流二级","放电过流二级","充电过温","放电过温"};
+    for(int i=0;i<8;i++){
+        int x=i%2*233,y=35+i/2*24;
+        caption(p,x+13,y,141,14,SUB,key[i],0);
+        field(9+i,p,x+155,y,63,-14,2);
+    }
+    box(p,233,40,1,83,0,LINE);
+}
+
+static const char *protection(const char **code){
+    *code="";
+    uint32_t s=have(SAFETY)?bv.d.safety:0;
+    uint32_t op=have(OP)?bv.d.op:0;
+    if((have(PF)&&bv.d.pf)||(op&BQ_BIT(12))){*code="PF";return "永久故障";}
+    static const struct {int bit;const char *name,*code;} flags[]={
+        {11,"放电短路锁定","ASCDL"},{10,"放电短路","ASCD"},
+        {9,"充电短路锁定","ASCCL"},{8,"充电短路","ASCC"},
+        {28,"过压锁定","COVL"},{1,"电芯过压","COV"},{0,"电芯欠压","CUV"},
+        {14,"电芯欠压","CUVC"},{16,"保护管过温","OTF"},
+        {12,"充电过温","OTC"},{13,"放电过温","OTD"},
+        {26,"充电低温","UTC"},{27,"放电低温","UTD"},
+        {29,"放电过流锁定","OCDL"},{5,"放电过流保护","OCD2"},{4,"放电过流保护","OCD1"},
+        {3,"充电过流保护","OCC2"},{2,"充电过流保护","OCC1"},
+        {7,"放电过载锁定","AOLDL"},{6,"放电过载","AOLD"},
+        {25,"预充过流","PCHGC"},{24,"充电电压过高","CHGV"},{23,"充电过流","CHGC"},
+        {22,"过充保护","OC"},{20,"充电超时","CTO"},{18,"预充超时","PTO"}
+    };
+    for(unsigned i=0;i<sizeof flags/sizeof flags[0];i++)
+        if(s&BQ_BIT(flags[i].bit)){*code=flags[i].code;return flags[i].name;}
+    if(s||(op&BQ_BIT(11)))return "已触发保护";
+    if(have(CHARGING)&&(bv.d.charging&BQ_BIT(13)))return "暂停充电";
+    if(have(CHARGING)&&(bv.d.charging&BQ_BIT(12)))return "禁止充电";
+    if(op&(BQ_BIT(13)|BQ_BIT(14)))return "充放电受限";
+    return NULL;
+}
+static bool status_known(void){return have(SAFETY)&&have(OP)&&have(PF)&&have(CHARGING);}
+static void temperature(int i){
+    int t=bv.d.temperature[i];
+    if(!have(TEMP)||t<1932||t>4232)val(24+i,SUB,"--");
+    else{
+        t-=2731;
+        int a=t<0?-t:t;
+        val(24+i,INK,"%s%d.%d°C",t<0?"-":"",a/10,a%10);
+    }
+}
+static void update_now(void){
+    const char *code,*why=protection(&code);
+    val(0,SUB,"%dS",bv.count);
+    val(1,INK,"%s",lv_label_get_text(g_scui.cap_val[5]));
+    bool valid=charge<=100;
+    int dir=pack_ma>50?1:pack_ma< -50?-1:0;
+    int color=why?DANGER:dir>0?GREEN:dir<0?AMBER:SUB;
+    bool tracked=!why&&dir&&session.started&&session.direction==dir&&valid;
+    block(bv.dot,16,10,color);
+    val(2,color,"%s",why?why:dir>0?"充电中":dir<0?"放电中":"静置");
+    if(tracked)val(3,SUB,"%s %u 分钟",dir>0?"已充":"已放",(unsigned)lv_tick_elaps(session.since)/60000u);
+    else val(3,SUB,"");
+    if(why)val(4,DANGER,"%s",code);
+    else if(dir&&eta_minutes&&eta_minutes<65535){
+        if(eta_minutes>=60)val(4,INK,"%s %u 小时 %u 分",dir>0?"预计还需":"预计可用",eta_minutes/60,eta_minutes%60);
+        else val(4,INK,"%s %u 分钟",dir>0?"预计还需":"预计可用",eta_minutes);
+    }else val(4,SUB,"%s",dir?"时间待估算":"");
+    visibility(bv.track,!why);
+    if(why){
+        visibility(bv.progress,false);visibility(bv.segment,false);
+        const char *chg=(bv.d.op&BQ_BIT(2))?"导通":"关闭";
+        const char *dsg=(bv.d.op&BQ_BIT(1))?"导通":"关闭";
+        if(have(OP))val(8,INK,"充电开关%s    放电开关%s",chg,dsg);
+        else val(8,SUB,"开关状态待更新");
+        val(9,SUB,"点按查看保护与记录");
+        val(5,SUB,"");val(6,SUB,"");val(7,SUB,"");
+    }else{
+        val(8,SUB,"");val(9,SUB,"");
+        int now=valid?430*charge/100:0,start=tracked?430*session.initial/100:now;
+        block(bv.progress,17,LV_MIN(now,start),WATER);
+        block(bv.segment,17+LV_MIN(now,start),abs(now-start),color);
+        if(tracked)val(5,SUB,"起始  %u%%",session.initial);
+        else if(valid)val(5,SUB,"%s",lv_label_get_text(g_scui.cap_val[1]));
+        else val(5,SUB,"--");
+        val(6,SUB,"%s",!status_known()?"保护状态待更新":
+            (have(ALERT)&&bv.d.alert)||(have(PF_ALERT)&&bv.d.pf_alert)?"保护预警":"");
+        if(valid)val(7,INK,"当前  %u%%",charge);else val(7,SUB,"--");
+    }
+    for(int i=0;i<3;i++)temperature(i);
+}
+static void update_cells(void){
+    int mv[6],low=6000,high=0,longest=0;
+    bool complete=true,detail=bv.page==BQ_CELLS;
+    for(int i=0;i<bv.count;i++){
+        mv[i]=g_bq_cell_mv[i];
+        if(mv[i]<=0||mv[i]>6000)complete=false;
+        low=LV_MIN(low,mv[i]);high=LV_MAX(high,mv[i]);
+        longest=LV_MAX(longest,bv.d.balance_s[i]);
+    }
+    if(complete)val(10,INK,"%d mV",high-low);else val(10,SUB,"--");
+    bool cb=have(OP)&&(bv.d.op&BQ_BIT(28));
+    val(11,cb?GREEN:SUB,"%s",!have(OP)?"--":cb?"均衡中":"未均衡");
+    bool ext=lifetime()&&have(EXTREMA),peaks=lifetime()&&have(PEAKS);
+    if(detail){
+        if(ext&&bv.d.spread<=6000)val(0,INK,"%u mV",bv.d.spread);else val(0,SUB,"--");
+        val(1,SUB,"%s",have(MFG)&&!lifetime()?"寿命记录未开启":"计算时长仅供比较，累计时长每两小时记一次");
+    }
+    for(int i=0;i<bv.count;i++){
+        int v=mv[i],color=!complete||high==low?INK:v==high?GREEN:v==low?DANGER:INK;
+        if(v>0&&v<=6000)val(12+i,color,"%d.%03d V",v/1000,v%1000);
+        else val(12+i,SUB,"--");
+        if(!detail){
+            int d=complete?v-low:0;
+            block(bv.bar[i],132,d?LV_MAX(3,54*d/LV_MAX(20,high-low)):0,v==high?GREEN:WATER);
+            if(!complete)val(18+i,SUB,"--");
+            else if(d)val(18+i,SUB,"+%d mV",d);
+            else val(18+i,SUB,"%s",high==low?"相同":"最低");
+        }else{
+            int seconds=bv.d.balance_s[i];
+            block(bv.bar[i],136,have(BALANCE)&&longest?67*seconds/longest:0,GREEN);
+            if(have(BALANCE))val(18+i,INK,"%d s",seconds);else val(18+i,SUB,"--");
+            if(peaks)val(24+i,INK,"%u h",2u*bv.d.hours2[i]);else val(24+i,SUB,"--");
+            unsigned l=bv.d.lo[i],h=bv.d.hi[i];
+            if(ext&&l&&l<=h&&h<6000)val(30+i,SUB,"%u.%02u-%u.%02u V",l/1000,l/10%100,h/1000,h/10%100);
+            else val(30+i,SUB,"--");
+        }
+    }
+}
+static void update_archive(void){
+    const char *code,*why=protection(&code);
+    val(0,INK,"%s",lv_label_get_text(g_scui.cap_val[3]));
+    val(1,INK,"%s",lv_label_get_text(g_scui.cap_val[2]));
+    if(have(ERROR_PCT))val(2,INK,"%u%%",bv.d.error_pct);else val(2,SUB,"--");
+    unsigned full=soc_get_full_capacity_mah();
+    if(full&&full<65535)val(3,INK,"%u mAh",full);else val(3,SUB,"--");
+    if(have(DESIGN))val(4,INK,"%u mAh",(unsigned)bv.d.design_mah);else val(4,SUB,"--");
+    bool valid=lifetime()&&have(PEAKS);
+    val(5,why?DANGER:SUB,"%s",why?why:have(MFG)&&!lifetime()?"寿命记录未开启":"查看各项触发次数");
+    for(int i=0;i<3;i++){
+        temperature(i);
+        if(valid&&bv.d.hot[i]!=INT8_MIN)val(27+i,SUB,"%d°C",bv.d.hot[i]);
+        else val(27+i,SUB,"--");
+    }
+    for(int i=0;i<2;i++){
+        unsigned a=bv.d.peak_ma[i];
+        if(valid&&a!=UINT32_MAX)val(6+i,INK,"%u.%u A",a/1000,(a/100)%10);
+        else val(6+i,SUB,"--");
+    }
+    if(valid&&bv.d.cold!=INT8_MAX)val(8,INK,"%d°C",bv.d.cold);else val(8,SUB,"--");
+}
+static void update_protection(void){
+    const char *code,*why=protection(&code);
+    if(why)val(0,DANGER,"%s %s",why,code);
+    else val(0,status_known()?GREEN:SUB,"%s",status_known()?"未触发保护":"保护状态待更新");
+    uint32_t op=bv.d.op;
+    if(have(OP))val(1,INK,"充电%s   放电%s",op&4?"导通":"关闭",op&2?"导通":"关闭");
+    else val(1,SUB,"--");
+    if(have(ALERT)&&have(PF_ALERT)){
+        bool alert=bv.d.alert||bv.d.pf_alert;
+        val(2,alert?AMBER:INK,"%s",alert?"有":"无");
+    }else val(2,SUB,"--");
+    if(have(PF)&&bv.d.pf)val(3,DANGER,"%08X",(unsigned)bv.d.pf);
+    else if(have(OP)&&(op&BQ_BIT(12)))val(3,DANGER,"有");
+    else val(3,INK,"%s",have(PF)?"无":"--");
+    for(int i=0;i<2;i++){
+        val(4+i,INK,"%s",!have(CHARGING)?"--":(bv.d.charging&BQ_BIT(13-i))?"是":"否");
+        val(6+i,INK,"%s",!have(OP)?"--":(op&BQ_BIT(3+i))?"导通":"关闭");
+    }
+    val(8,SUB,"%s",!have(MFG)?"寿命记录待更新":lifetime()?"寿命记录已开启":"寿命记录未开启");
+    for(int i=0;i<8;i++){
+        if(lifetime()&&have(i<6?COUNTS:HEAT_COUNTS))val(9+i,INK,"%u",bv.d.events[i]);
+        else val(9+i,SUB,"--");
+    }
+}
+static void bq_refresh(lv_timer_t *timer);
+static void bq_render(enum bq_view_page page){
+    bq_view_select(page);
+    bv.page=page;
+    lv_obj_clean(bv.root);
+    solis_back(bv.root,bq_go,0,0,48,42);
+    bv.count=bq_count();
+    if(page==BQ_NOW)build_now();
+    else if(page==BQ_CELLS)build_cells();
+    else if(page==BQ_ARCHIVE)build_archive();
+    else build_protection();
+    bq_refresh(NULL);
+}
+static void close_bq(void){
+    bq_view_select(BQ_CLOSED);
+    if(bv.timer)lv_timer_del(bv.timer);
+    lv_scr_load(home);
+    lv_obj_del(bv.root);
+    memset(&bv,0,sizeof bv);
+    lv_obj_invalidate(home);
+}
+static void bq_refresh(lv_timer_t *timer){
+    if(timer&&!bq_online()){
+        close_bq();offline_hint();return;
+    }
+    if(timer&&bv.count!=bq_count()&&(bv.page==BQ_NOW||bv.page==BQ_CELLS)){
+        bq_render(bv.page);return;
+    }
+    bq_view_copy(&bv.d);
+    if(bv.page==BQ_NOW)update_now();
+    if(bv.page==BQ_NOW||bv.page==BQ_CELLS)update_cells();
+    else if(bv.page==BQ_ARCHIVE)update_archive();
+    else update_protection();
+}
+static void bq_go(lv_event_t *e){
+    enum bq_view_page target=(uintptr_t)lv_event_get_user_data(e);
+    if(!target){
+        if(bv.page==BQ_NOW){close_bq();return;}
+        target=bv.page==BQ_PROTECTION?bv.parent:BQ_NOW;
+    }
+    if(target==BQ_PROTECTION)bv.parent=bv.page;
+    bq_render(target);
+}
+static void open_bq(lv_event_t *e){
+    (void)e;
+    if(bv.root)return;
+    if(!bq_online()){offline_hint();return;}
+    if(note)lv_obj_del(note);
+    bv.root=lv_obj_create(NULL);
+    lv_obj_remove_style_all(bv.root);
+    lv_obj_set_style_bg_color(bv.root,sol(PAPER),0);
+    lv_obj_set_style_bg_opa(bv.root,255,0);
+    lv_obj_clear_flag(bv.root,LV_OBJ_FLAG_SCROLLABLE);
+    bq40z80_request_cells();
+    bq_render(BQ_NOW);
+    lv_scr_load(bv.root);
+    bv.timer=lv_timer_create(bq_refresh,300,NULL);
+}
