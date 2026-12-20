@@ -1,0 +1,184 @@
+// Compiled into bq_config_ui.c only by sim.py.
+#include <assert.h>
+extern int sim_bq_state,sim_bq_writes,sim_written_id;
+extern float sim_cfg[],sim_written_value;
+extern uint8_t sim_write_seq,sim_open_seq,sim_live_seq;
+extern bool sim_reject;
+static void tap(int x,int y){
+    lv_obj_update_layout(lv_scr_act());
+    lv_point_t point={x,y};
+    lv_obj_t *o=lv_indev_search_obj(lv_scr_act(),&point);
+    assert(o);
+    lv_event_send(o,LV_EVENT_CLICKED,NULL);
+}
+static void enter_number(const char *s){
+    for(;*s;s++){
+        int i=*s=='.'?9:*s=='0'?10:*s-'1';
+        tap(260+(i%3)*85,78+(i/3)*66);
+    }
+}
+static void entry(group_t g){
+    assert(ui.view==MENU);
+    tap(209+(g%2)*170,143+(g/2)*68);
+    assert(ui.view==LIST && ui.group==g);
+}
+static void cfg_data(void){
+    for(int i=0;i<NONE;i++)sim_cfg[i]=1;
+#define V(id,v) sim_cfg[P(id)]=(v)
+    V(DESIGN_CAP,10000); V(DESIGN_VOLT,11100); V(DESIGN_CWH,11100); V(QMAX,9830);
+    V(CELL_CNT,3); V(TERM_VOLT,9000); V(CHG_VOLT,4200); V(REQ_ALL,3000); V(REQ_PRE,300);
+    V(COV,4250); V(COV_REC,4100); V(CUV,2800); V(CUV_REC,3050); V(OC_THR,200);
+    V(OTC,55); V(OTD,65); V(OTF,85); V(OTC_REC,50); V(OTD_REC,60); V(OTF_REC,75);
+    V(OCC1,5500); V(OCC2,7500); V(OCD1,-8000); V(OCD2,-10000);
+    V(SCC_MV,44.4f); V(SCD1_MV,55.5f); V(SCD2_MV,66.65f);
+    V(SCC_US,122); V(SCD1_US,122); V(SCD2_US,92); V(SCD_REC,5);
+    V(CAL_CURRENT,1280); V(CAL_CELLV,3780); V(CAL_PACKV,11340);
+    V(CC_GAIN,1.0125f); V(CAP_GAIN,302000); V(CC_OFFSET,-10); V(BOARD_OFFSET,0);
+    V(BAL_CFG,0xc3); V(BAL_INTV,300); V(BAL_RSOC,40); V(BAL_DELTA,15); V(T3_TEMP,45);
+#undef V
+}
+static void write_test(int n){
+    if(ui.view==MENU)entry(PACK);
+    tap(99,90);
+    assert(ui.view==EDIT);
+    enter_number("12500");
+    tap(100,281);assert(ui.view==REVIEW);
+    tap(356,284);
+    assert(sim_bq_writes==n+1);
+}
+static void failures(void){
+    int n=sim_bq_writes;
+    sim_reject=true;
+    write_test(n++);
+    assert(ui.result==REJECTED);back(NULL);
+    sim_reject=false;
+    write_test(n++);
+    sim_bq_state=BQCFG_ST_WR_FAIL;sim_write_seq++;poll(NULL);
+    assert(ui.result==FAILED && !available());back(NULL);
+    sim_open_seq++;sim_bq_state=BQCFG_ST_READY;poll(NULL);
+    write_test(n++);
+    sim_write_seq++;sim_open_seq++;poll(NULL);
+    assert(ui.result==MISMATCH);snap("bq-mismatch");back(NULL);
+    write_test(n++);
+    ui.start-=31000;poll(NULL);assert(ui.result==TIMEOUT);back(NULL);
+    sim_open_seq++;poll(NULL);
+    write_test(n++);
+    g_bq_detect_req=2;poll(NULL);
+    assert(ui.result==LOST && !available());
+    g_bq_detect_req=0;poll(NULL);back(NULL);
+    assert(ui.view==MENU && !available());
+    sim_open_seq++;poll(NULL);
+    assert(available() && sim_bq_writes==n);
+    entry(PACK);tap(110,83);enter_number("14400");tap(94,285);
+    sim_open_seq++;tap(356,284);
+    assert(ui.result==STALE && sim_bq_writes==n);poll(NULL);back(NULL);
+    if(ui.view==LIST)back(NULL);
+    assert(ui.view==MENU);
+}
+// Traverse each actual field button once per language, not just the happy
+// path. Includes disabled controls, recovered pages and the ninth request.
+static void all_fields(void){
+    int before=sim_bq_writes;
+    for(int lang=0;lang<3;lang++){
+        language_set(((language_t[]){LANG_EN,LANG_ZH_TW,LANG_ZH})[lang]);
+        render(MENU);
+        int seen[NONE]={0};
+        for(int g=0;g<GROUPS;g++){
+            entry(g);
+            int tabs=g==PROTECTION?4:g==CAL||g==BALANCE?2:1;
+            for(int t=0;t<tabs;t++){
+                if(tabs>1)tap(10+(464/tabs)*t+42,70);
+                int subs=g==PROTECTION&&t==CURRENT?4:1;
+                for(int sub=0;sub<subs;sub++){
+                    if(subs>1)tap(45+116*sub,112);
+                    poll(NULL);
+                    int count=lv_obj_get_child_cnt(ui.screen);
+                    for(int k=0;k<count;k++){
+                        lv_obj_t *o=lv_obj_get_child(ui.screen,k);
+                        void *d=lv_obj_get_event_user_data(o,open_field);
+                        if(!d)continue;
+                        int p=(intptr_t)d-1;
+                        assert(p>=0&&p<NONE && fields[p].unit && !seen[p]++);
+                        if(p==P(BAL_SLPT)){assert(!lv_obj_has_flag(o,LV_OBJ_FLAG_CLICKABLE));continue;}
+                        lv_event_send(o,LV_EVENT_CLICKED,NULL);
+                        assert(ui.view==EDIT && ui.p==p && !modified());
+                        lv_obj_update_layout(ui.screen);
+                        for(int z=0;z<lv_obj_get_child_cnt(ui.screen);z++){
+                            lv_obj_t *child=lv_obj_get_child(ui.screen,z);
+                            assert(lv_obj_get_x(child)>=0 && lv_obj_get_x(child)+lv_obj_get_width(child)<=480);
+                        }
+                        back(NULL);
+                        assert(ui.view==LIST && ui.group==g);
+                    }
+                }
+            }
+            back(NULL);
+        }
+        int n=0;
+        for(int p=0;p<NONE;p++){assert(seen[p]==!!fields[p].unit);n+=seen[p];}
+        assert(n==68 && sim_bq_writes==before);
+    }
+    sim_cfg[P(SCALE)]=10;
+    entry(PACK);tap(104,87);
+    enter_number("23001");assert(!modified());
+    tap(431,280);enter_number("0");assert(modified());
+    back(NULL);back(NULL);
+    sim_cfg[P(SCALE)]=1;
+    sim_cfg[P(SCD1_MV)]=111.1f;sim_cfg[P(SCD2_MV)]=133.3f;
+    make_choices(P(SCD1_MV));assert(choice_count==8 && same(choices[7],200));
+    sim_cfg[P(SCD1_MV)]=sim_cfg[P(SCD2_MV)]=44.4f;
+    make_choices(P(SCD1_MV));assert(ambiguous&&choice_count==1);
+    cfg_data();
+}
+void check_bq(void){
+    assert(lv_scr_act()==ui.settings);
+    int before=sim_bq_writes;
+    cfg_data();
+    snap("bq");
+    tap(410,84);assert(ui.view==PASSWORD);
+    snap("unlock");tap(260,78);assert(!strcmp(lv_label_get_text(ui.number),"*"));
+    tap(25,24);assert(!*ui.password);
+    sim_bq_state=BQCFG_ST_READY;poll(NULL);assert(!available());
+    sim_open_seq++;poll(NULL);assert(available());
+    snap("bq-more");
+    entry(PACK);snap("bq0");
+    tap(360,83);assert(ui.p==P(CELL_CNT));snap("bq-series");
+    tap(339,121);assert(ui.target==4);back(NULL);
+    tap(112,83);assert(ui.view==EDIT && ui.p==P(DESIGN_CAP));
+    enter_number("40000");assert(!modified()&&lv_obj_has_state(ui.next,LV_STATE_DISABLED));
+    tap(431,280);assert(ui.target==4000);
+    tap(260,280);enter_number("12000");assert(ui.target==12000);
+    snap("bq-keypad");
+    tap(100,285);assert(ui.view==REVIEW);snap("bq-write");
+    tap(101,284);assert(ui.view==EDIT && ui.target==12000 && sim_bq_writes==before);
+    tap(102,282);tap(362,286);assert(ui.view==WRITING);
+    assert(sim_bq_writes==before+1 && sim_written_id==P(DESIGN_CAP)&&sim_written_value==12000);
+    sim_bq_state=BQCFG_ST_WR_OK;sim_write_seq++;poll(NULL);assert(ui.view==WRITING);
+    sim_cfg[P(DESIGN_CAP)]=12000;
+    sim_open_seq++;sim_bq_state=BQCFG_ST_READY;poll(NULL);
+    assert(ui.result==VERIFIED);snap("bq-verified");tap(120,280);
+    assert(ui.view==LIST && current(P(DESIGN_CAP))==12000);
+    back(NULL);
+    entry(REQUEST);snap("bq-charge");back(NULL);
+    entry(PROTECTION);snap("bq2");
+    tap(174,71);snap("bq1");tap(165,112);tap(164,204);
+    assert(ui.p==P(OCD1));enter_number("9012");assert(ui.target==-9012);back(NULL);
+    tap(280,74);snap("bq3");tap(141,147);assert(ui.p==P(OTC));
+    enter_number("52.5");assert(ui.target==52.5f);snap("bq-decimal");
+    tap(57,227);assert(ui.target==-52.5f&&!modified());back(NULL);
+    tap(397,70);snap("bq7");
+    tap(388,232);assert(ui.p==P(SCD2_US)&&choice_count==16);snap("bq-delay");back(NULL);back(NULL);
+    entry(BALANCE);snap("bq8");tap(110,141);
+    assert(ui.p==P(BAL_CFG));tap(58,117);assert(ui.target==0xc2);
+    snap("bq-flags");back(NULL);back(NULL);
+    entry(CAL);poll(NULL);snap("bq6");
+    tap(105,145);enter_number("1111");sim_live_seq++;poll(NULL);assert(ui.target==1111);
+    tap(111,284);assert(ui.result==STALE);back(NULL);
+    tap(355,71);snap("bq5");tap(104,133);enter_number("1.23456");
+    assert(!strcmp(ui.text,"1.2345"));back(NULL);back(NULL);
+    entry(MAINT);snap("bq4");tap(222,269);assert(ui.view==RESET_BQ);snap("bq-reset");
+    back(NULL);back(NULL);assert(sim_bq_writes==before+1);
+    if(solis_theme()==SOLIS_CLAY){failures();all_fields();}
+    sim_bq_state=BQCFG_ST_IDLE;poll(NULL);
+    assert(ui.view==MENU && lv_scr_act()==ui.settings);
+}

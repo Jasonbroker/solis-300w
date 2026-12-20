@@ -51,3 +51,16 @@ def detail_font(size):
     face.set_variation_by_name('SemiBold')
     return subset(face,detail_chars,size,size+4,3,f'bq{size}','home_OPPO_16' if size>=16 else 'home_OPPO_12')
 dest.with_name('bq_font.h').write_text(''.join(detail_font(size) for size in (14,16,20)))
+
+# The BQ editor uses compact mixed labels. Keep its glyphs out of the main
+# menu and let Montserrat handle the ASCII units and numeric keypad.
+ui = ''.join((Path(__file__).parent/'src'/name).read_text()
+             for name in ('bq_config_ui.c','bq_fields.inc','bq_editor.inc'))
+import re
+labels = ''.join(re.findall(r'"([^"\n]*)"', ui))
+settings_chars = sorted({ch for ch in labels if 0x4e00 <= ord(ch) <= 0x9fff or ch=='，'})
+def settings_font(size):
+    face = ImageFont.truetype(str(font_path),size)
+    face.set_variation_by_name('SemiBold')
+    return subset(face,settings_chars,size,size+4,4,f'cfg{size}',f'lv_font_montserrat_{size}')
+dest.with_name('bq_settings_font.h').write_text(''.join(settings_font(n) for n in (14,16,20)))

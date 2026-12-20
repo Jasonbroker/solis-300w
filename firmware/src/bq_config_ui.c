@@ -1,1194 +1,649 @@
+/* Settings owns the entry pane. Only one full-screen BQ view exists at a
+ * time. The editor owns its draft, never the I2C task's readback cache. */
 #include "solis.h"
-/* BQ40Z80 设置页(screen_BQ40Z80SET)：右栏滚动分类，点按进入参数子页(名称|-|值|+|写入)
- * 子页返回回首页(解锁会话保持)，离开 BQ 分类时(BQ 重新上锁 + UI 销毁)
- * 进页探测锁定状态，200ms 定时器轮询状态/写结果/语言；+/- 只改缓存值，写入按钮走
- * bq_config(task_i2c_hw2) 异步写+校验。行控件按 slot 复用(BQ_SLOT_MAX)，对象数不随分类涨 */
 #include "bq_config_ui.h"
 #include "bq_config.h"
-#include "lvgl.h"
-#include "language.h"
 #include "bq40z80.h"
 #include "sys_config.h"
+#include "language.h"
+#include "bq_settings_font.h"
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-LV_FONT_DECLARE(lv_font_SourceHanSerifSC_Regular_20);
+#define TR solis_tr
+#define LEN(a) (sizeof(a)/sizeof((a)[0]))
+#define P(id) BQCFG_P_##id
+#define NONE BQCFG_P_NUM
 
-/* 分类 id */
-#define BQCAT_CAP   0   /* 容量 */
-#define BQCAT_OC    1   /* 过流 */
-#define BQCAT_OV    2   /* 过/欠压 */
-#define BQCAT_OT    3   /* 过温 */
-#define BQCAT_MISC  4   /* 其他(缩放系数) */
-#define BQCAT_ADV   5   /* 高级(手动增益/偏移) */
-#define BQCAT_CAL   6   /* 一次性校准(填实测值->自动增益) */
-#define BQCAT_SC    7   /* 短路(SCD/SCC/SC恢复) */
-#define BQCAT_BAL   8   /* 均衡配置 */
-#define BQCAT_NUM   9
-#define BQ_SLOT_MAX 16  /* 单个分类最多行数(OC 有 16 行) */
-
-/* 一行的控件 */
 typedef struct {
-    lv_obj_t * row;
-    lv_obj_t * name;
-    lv_obj_t * minus;
-    lv_obj_t * val;
-    lv_obj_t * plus;
-    lv_obj_t * wr;
-} bq_row_ui_t;
+    const char *unit;
+    uint8_t decimals;
+    float step, min, max;
+    bool scaled;
+    const char *zh,*tw,*en;
+} field_t;
 
-/* 行定义表: 参数/名称getter/浮点/步进/范围/显示格式 */
-typedef struct {
-    uint8_t param;
-    uint8_t cat;
-    const char * (*name_fn)(void);
-    uint8_t is_float;
-    float step;
-    float min;
-    float max;
-    const char * fmt;
-} bq_row_t;
-
-/* 按 param id 用 C99 指定初始化器显式绑定，后面插新枚举也不会错位
- * (旧的按位置排表在插入 9 个单档请求档位后，把 REQ_ALL 的行对到了
- * BQCFG_P_REQ_LOW，UI 读到从未加载的 s_edit_i[REQ_LOW]，显 0 而 DF 里其实有值)
- * param 62/63/64/66..71(单档请求档位)故意不做 UI 行：由 BQCFG_P_REQ_ALL 一起写 */
-static const bq_row_t s_rows[BQCFG_P_NUM + 1] = {
-    /* 容量 */
-    [BQCFG_P_DESIGN_CAP]   = { BQCFG_P_DESIGN_CAP,   BQCAT_CAP,  lang_bq_design_cap,   0, 100.0f,  1000.0f, 3276700.0f, "%d mAh" },
-    [BQCFG_P_DESIGN_CWH]   = { BQCFG_P_DESIGN_CWH,   BQCAT_CAP,  lang_bq_design_cwh,   0, 10.0f,    144.0f, 3276700.0f, "%d cWh" },
-    [BQCFG_P_DESIGN_VOLT]  = { BQCFG_P_DESIGN_VOLT,  BQCAT_CAP,  lang_bq_design_volt,  0, 100.0f,  3000.0f,  30000.0f, "%d mV"  },
-    [BQCFG_P_QMAX]         = { BQCFG_P_QMAX,         BQCAT_CAP,  lang_bq_qmax,         0, 100.0f,  1000.0f, 3276700.0f, "%d mAh" },
-    /* 电压保护 */
-    [BQCFG_P_COV]          = { BQCFG_P_COV,          BQCAT_OV,   lang_bq_cov,          0, 1.0f,     3500.0f,   4600.0f, "%d mV"  },
-    [BQCFG_P_COV_DLY]      = { BQCFG_P_COV_DLY,      BQCAT_OV,   lang_bq_cov_dly,      0, 1.0f,       0.0f,    255.0f, "%d s"   },
-    [BQCFG_P_COV_REC]      = { BQCFG_P_COV_REC,      BQCAT_OV,   lang_bq_cov_rec,      0, 1.0f,     3000.0f,   4400.0f, "%d mV"  },
-    [BQCFG_P_CUV]          = { BQCFG_P_CUV,          BQCAT_OV,   lang_bq_cuv,          0, 1.0f,     2000.0f,   3200.0f, "%d mV"  },
-    [BQCFG_P_CUV_DLY]      = { BQCFG_P_CUV_DLY,      BQCAT_OV,   lang_bq_cuv_dly,      0, 1.0f,       0.0f,    255.0f, "%d s"   },
-    [BQCFG_P_CUV_REC]      = { BQCFG_P_CUV_REC,      BQCAT_OV,   lang_bq_cuv_rec,      0, 1.0f,     2000.0f,   3300.0f,  "%d mV"  },
-    /* 校准 */
-    [BQCFG_P_CC_GAIN]      = { BQCFG_P_CC_GAIN,      BQCAT_ADV,  lang_bq_cc_gain,      1, 0.001f,     0.1f,      4.0f, "%.4f" },
-    [BQCFG_P_CAP_GAIN]     = { BQCFG_P_CAP_GAIN,     BQCAT_ADV,  lang_bq_cap_gain,     1, 1000.0f, 29826.2f, 1193046.0f, "%.0f" },
-    [BQCFG_P_CC_OFFSET]    = { BQCFG_P_CC_OFFSET,    BQCAT_ADV,  lang_bq_cc_offset,    0, 1.0f,   -1000.0f,   1000.0f, "%d"   },
-    [BQCFG_P_BOARD_OFFSET] = { BQCFG_P_BOARD_OFFSET, BQCAT_ADV,  lang_bq_board_offset, 0, 1.0f,   -1000.0f,   1000.0f, "%d"   },
-    /* 其他 */
-    [BQCFG_P_SCALE]        = { BQCFG_P_SCALE,        BQCAT_MISC, lang_bq_scale,        0, 1.0f,       0.0f,    100.0f, "x%d"  },
-    [BQCFG_P_CELL_CNT]     = { BQCFG_P_CELL_CNT,     BQCAT_MISC, lang_bq_cell_cnt,     0, 1.0f,        3.0f,      6.0f, "%d S"  },
-    [BQCFG_P_TERM_VOLT]    = { BQCFG_P_TERM_VOLT,    BQCAT_CAP,  lang_bq_term_volt,    0, 100.0f,  9000.0f, 25200.0f, "%d mV" },
-    [BQCFG_P_CHG_VOLT]     = { BQCFG_P_CHG_VOLT,     BQCAT_CAP,  lang_bq_chg_volt,     0, 10.0f,    3000.0f,  4500.0f, "%d mV" },
-    /* 电流保护 */
-    [BQCFG_P_OCC1]         = { BQCFG_P_OCC1,         BQCAT_OC,   lang_bq_occ1,         0, 100.0f,     0.0f, 3276700.0f, "%d mA" },
-    [BQCFG_P_OCC1_DLY]     = { BQCFG_P_OCC1_DLY,     BQCAT_OC,   lang_bq_occ1_dly,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_OCC2]         = { BQCFG_P_OCC2,         BQCAT_OC,   lang_bq_occ2,         0, 100.0f,     0.0f, 3276700.0f, "%d mA" },
-    [BQCFG_P_OCC2_DLY]     = { BQCFG_P_OCC2_DLY,     BQCAT_OC,   lang_bq_occ2_dly,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_OCD1]         = { BQCFG_P_OCD1,         BQCAT_OC,   lang_bq_ocd1,         0, 100.0f, -3276700.0f,     0.0f, "%d mA" },
-    [BQCFG_P_OCD1_DLY]     = { BQCFG_P_OCD1_DLY,     BQCAT_OC,   lang_bq_ocd1_dly,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_OCD2]         = { BQCFG_P_OCD2,         BQCAT_OC,   lang_bq_ocd2,         0, 100.0f, -3276700.0f,     0.0f, "%d mA" },
-    [BQCFG_P_OCD2_DLY]     = { BQCFG_P_OCD2_DLY,     BQCAT_OC,   lang_bq_ocd2_dly,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    /* 过温保护(UI 单位 degC，DF 原始 0.1K) */
-    [BQCFG_P_OTC]          = { BQCFG_P_OTC,          BQCAT_OT,   lang_bq_otc,          1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OTC_DLY]      = { BQCFG_P_OTC_DLY,      BQCAT_OT,   lang_bq_otc_dly,      0, 1.0f,      0.0f,    255.0f, "%d s"   },
-    [BQCFG_P_OTC_REC]      = { BQCFG_P_OTC_REC,      BQCAT_OT,   lang_bq_otc_rec,      1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OTD]          = { BQCFG_P_OTD,          BQCAT_OT,   lang_bq_otd,          1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OTD_DLY]      = { BQCFG_P_OTD_DLY,      BQCAT_OT,   lang_bq_otd_dly,      0, 1.0f,      0.0f,    255.0f, "%d s"   },
-    [BQCFG_P_OTD_REC]      = { BQCFG_P_OTD_REC,      BQCAT_OT,   lang_bq_otd_rec,      1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OTF]          = { BQCFG_P_OTF,          BQCAT_OT,   lang_bq_otf,          1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OTF_DLY]      = { BQCFG_P_OTF_DLY,      BQCAT_OT,   lang_bq_otf_dly,      0, 1.0f,      0.0f,    255.0f, "%d s"   },
-    [BQCFG_P_OTF_REC]      = { BQCFG_P_OTF_REC,      BQCAT_OT,   lang_bq_otf_rec,      1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_OC_THR]       = { BQCFG_P_OC_THR,       BQCAT_OV,   lang_bq_oc_thr,       0, 100.0f,     0.0f,  65534.0f, "%d mAh" },
-    [BQCFG_P_CELL_GAIN]    = { BQCFG_P_CELL_GAIN,    BQCAT_ADV,  lang_bq_cell_gain,    0, 1.0f,       0.0f,  32767.0f, "%d"    },
-    [BQCFG_P_PACK_GAIN]    = { BQCFG_P_PACK_GAIN,    BQCAT_ADV,  lang_bq_pack_gain,    0, 1.0f,       0.0f,  65535.0f, "%d"    },
-    /* 一次性校准：填实测值，写入时 bq_config 自动算增益 */
-    [BQCFG_P_CAL_CURRENT]  = { BQCFG_P_CAL_CURRENT,  BQCAT_CAL,  lang_bq_cal_current,  0, 1.0f, -3276700.0f, 3276700.0f, "%d mA" },
-    [BQCFG_P_CAL_CELLV]    = { BQCFG_P_CAL_CELLV,    BQCAT_CAL,  lang_bq_cal_cellv,    0, 1.0f,    1000.0f,   5500.0f,  "%d mV" },
-    [BQCFG_P_CAL_PACKV]    = { BQCFG_P_CAL_PACKV,    BQCAT_CAL,  lang_bq_cal_packv,    0, 1.0f,   1000.0f,  30000.0f,  "%d mV" },
-    /* 短路：UI 按当前 RSNS/SCDDx2 表换算显示 mV/us */
-    [BQCFG_P_SCD1_MV]      = { BQCFG_P_SCD1_MV,      BQCAT_SC,   lang_bq_scd1_mv,      1, 11.1f,     20.0f,    210.0f, "%.1f mV" },
-    [BQCFG_P_SCD1_US]      = { BQCFG_P_SCD1_US,      BQCAT_SC,   lang_bq_scd1_dly,     0, 61.0f,      0.0f,   1830.0f, "%d us"  },
-    [BQCFG_P_SCD2_MV]      = { BQCFG_P_SCD2_MV,      BQCAT_SC,   lang_bq_scd2_mv,      1, 11.1f,     20.0f,    210.0f, "%.1f mV" },
-    [BQCFG_P_SCD2_US]      = { BQCFG_P_SCD2_US,      BQCAT_SC,   lang_bq_scd2_dly,     0, 31.0f,      0.0f,   1830.0f, "%d us"  },
-    [BQCFG_P_SCC_MV]       = { BQCFG_P_SCC_MV,       BQCAT_SC,   lang_bq_scc_mv,       1, 11.1f,     20.0f,    210.0f, "%.1f mV" },
-    [BQCFG_P_SCC_US]       = { BQCFG_P_SCC_US,       BQCAT_SC,   lang_bq_scc_dly,      0, 61.0f,      0.0f,    915.0f, "%d us"  },
-    [BQCFG_P_SCD_REC]      = { BQCFG_P_SCD_REC,      BQCAT_SC,   lang_bq_scd_rec,      0, 1.0f,       0.0f,    255.0f, "%d s"   },
-    /* 均衡 */
-    [BQCFG_P_BAL_CFG]      = { BQCFG_P_BAL_CFG,      BQCAT_BAL,  lang_bq_bal_cfg,      0, 1.0f,       0.0f,    255.0f, "0x%02X" },
-    [BQCFG_P_BAL_DELTA]    = { BQCFG_P_BAL_DELTA,    BQCAT_BAL,  lang_bq_bal_delta,    0, 1.0f,       0.0f,    255.0f, "%d mV"  },
-    [BQCFG_P_BAL_INTV]     = { BQCFG_P_BAL_INTV,     BQCAT_BAL,  lang_bq_bal_intv,     0, 60.0f,      0.0f, 1000000.0f, "%d s" },
-    [BQCFG_P_BAL_RSOC]     = { BQCFG_P_BAL_RSOC,     BQCAT_BAL,  lang_bq_bal_rsoc,     0, 1.0f,       0.0f,    100.0f, "%d %%"  },
-    [BQCFG_P_BAL_T1]       = { BQCFG_P_BAL_T1,       BQCAT_BAL,  lang_bq_bal_t1,       0, 1.0f,       0.0f,  65535.0f, "%d"     },
-    [BQCFG_P_BAL_T26]      = { BQCFG_P_BAL_T26,      BQCAT_BAL,  lang_bq_bal_t26,      0, 1.0f,       0.0f,  65535.0f, "%d"     },
-    [BQCFG_P_BAL_T7]       = { BQCFG_P_BAL_T7,       BQCAT_BAL,  lang_bq_bal_t7,       0, 1.0f,       0.0f,  65535.0f, "%d"     },
-    [BQCFG_P_BAL_SLPT]     = { BQCFG_P_BAL_SLPT,     BQCAT_BAL,  lang_bq_bal_slpt,     0, 1.0f,       0.0f,  65520.0f, "%d h"  },
-    /* 高级：充电抑制 T3 阈值 + TS2 传感器来源 */
-    [BQCFG_P_T3_TEMP]      = { BQCFG_P_T3_TEMP,      BQCAT_ADV,  lang_bq_t3_temp,      1, 0.5f,    -40.0f,    120.0f, "%.1f C" },
-    [BQCFG_P_TS2_MODE]     = { BQCFG_P_TS2_MODE,     BQCAT_ADV,  lang_bq_ts2_mode,     0, 1.0f,       0.0f,      1.0f, "%d"     },
-    /* CHGC/PCHGC：充电请求差值过流保护(TRM 19.10.23/24) */
-    [BQCFG_P_CHGC_THR]     = { BQCFG_P_CHGC_THR,     BQCAT_OC,   lang_bq_chgc_thr,     0, 100.0f,     0.0f,  65534.0f, "%d mA" },
-    [BQCFG_P_CHGC_DLY]     = { BQCFG_P_CHGC_DLY,     BQCAT_OC,   lang_bq_chgc_dly,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_CHGC_REC]     = { BQCFG_P_CHGC_REC,     BQCAT_OC,   lang_bq_chgc_rec,     0, 100.0f, -65534.0f,  65534.0f, "%d mA" },
-    [BQCFG_P_CHGC_RD]      = { BQCFG_P_CHGC_RD,      BQCAT_OC,   lang_bq_chgc_rd,      0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_PCHGC_THR]    = { BQCFG_P_PCHGC_THR,    BQCAT_OC,   lang_bq_pchgc_thr,    0, 100.0f,     0.0f,  65534.0f, "%d mA" },
-    [BQCFG_P_PCHGC_DLY]    = { BQCFG_P_PCHGC_DLY,    BQCAT_OC,   lang_bq_pchgc_dly,    0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    [BQCFG_P_PCHGC_REC]    = { BQCFG_P_PCHGC_REC,    BQCAT_OC,   lang_bq_pchgc_rec,    0, 100.0f, -65534.0f,  65534.0f, "%d mA" },
-    [BQCFG_P_PCHGC_RD]     = { BQCFG_P_PCHGC_RD,     BQCAT_OC,   lang_bq_pchgc_rd,     0, 1.0f,       0.0f,    255.0f, "%d s"  },
-    /* 充电请求电流：一行写全部 9 个档位地址(3 区 x L/M/H)，读回最小值 */
-    [BQCFG_P_REQ_ALL]      = { BQCFG_P_REQ_ALL,      BQCAT_ADV,  lang_bq_req_all,      0, 100.0f,     0.0f,  65534.0f, "%d mA" },
-    [BQCFG_P_REQ_PRE]      = { BQCFG_P_REQ_PRE,      BQCAT_ADV,  lang_bq_req_pre,      0, 100.0f,     0.0f,  65534.0f, "%d mA" },
+#define FIELD(id,get,...) [P(id)]={__VA_ARGS__},
+static const field_t fields[BQCFG_P_NUM]={
+#include "bq_fields.inc"
 };
+#undef FIELD
 
-/* 分类名 + 图标 */
-static const char * (* const s_cat_fn[BQCAT_NUM])(void) = {
-    lang_bqcat_cap, lang_bqcat_oc, lang_bqcat_ov,
-    lang_bqcat_ot,  lang_bqcat_misc, lang_bqcat_adv, lang_bqcat_cal,
-    lang_bqcat_sc, lang_bqcat_bal
-};
-/* Categories are listed in the settings pane. */
-static const uint8_t s_cat_order[BQCAT_NUM] = {
-    BQCAT_OV,  BQCAT_OC,  BQCAT_OT,
-    BQCAT_SC,  BQCAT_CAL, BQCAT_BAL,
-    BQCAT_CAP, BQCAT_MISC, BQCAT_ADV
-};
-/* UI 句柄 */
-static lv_timer_t * s_timer = NULL;
-static lv_obj_t * s_cat_screen = NULL;    /* 分类首页 */
-static lv_obj_t * s_list_screen = NULL;   /* 参数子页 */
-static lv_obj_t * s_title = NULL;         /* 子页标题 */
-static lv_obj_t * s_list = NULL;          /* 行容器 */
-static lv_obj_t * s_cat_status = NULL;    /* 状态标签(首页) */
-static lv_obj_t * s_list_status = NULL;   /* 状态标签(子页) */
-static lv_obj_t * s_bqconn_row = NULL;    /* "BQ连接"开关行(其他设置子页,参数行之后) */
-static lv_obj_t * s_bqconn_name = NULL;   /* 行标签 */
-static lv_obj_t * s_bqconn_sw = NULL;     /* 开关控件 */
-static lv_obj_t * s_cat_lbls[BQCAT_NUM];  /* 卡片文字标签 */
-static bq_row_ui_t s_rows_ui[BQ_SLOT_MAX];
-static uint8_t s_slot_param[BQ_SLOT_MAX]; /* 可见槽位 -> param id */
-static uint8_t s_slot_cnt = 0;
-static uint8_t s_active_cat = BQCAT_NUM;  /* 还没选分类 */
-static lv_obj_t * s_rst_btn = NULL;    /* BQ复位按钮(首页右上) */
-static lv_obj_t * s_rst_lbl = NULL;
-static lv_obj_t * s_bc_panel = NULL;   /* BAL_CFG位编辑面板(跟着所在行走) */
-static lv_obj_t * s_bc_btn[8];         /* 位切换按钮,下标=位号 */
-static lv_obj_t * s_pw_dlg = NULL;    /* 密码输入对话框 */
-static lv_obj_t * s_pw_disp = NULL;   /* 打码显示 */
-static char s_pw_buf[9];              /* 输入的数字(屏上打码) */
-
-
-/* 编辑缓存(按 param id 索引，READY 后有效) */
-static int32_t s_edit_i[BQCFG_P_NUM];
-static float   s_edit_f[BQCFG_P_NUM];
-static uint8_t s_loaded = 0;
-static uint8_t s_last_req = 0;            /* 最近写入的槽位(刷新用) */
-
-/* 受 scale 影响的参数动态限幅：寄存器 ±32767 x 当前系数 */
-static float row_lim_min(uint8_t p)
-{
-    int32_t sc = s_edit_i[BQCFG_P_SCALE];
-    if(sc < 1) sc = 1;
-    if(p == BQCFG_P_OCD1 || p == BQCFG_P_OCD2)
-    {
-        float v = -32767.0f * (float)sc;
-        if(s_rows[p].min < v) return v;
-    }
-    return s_rows[p].min;
-}
-
-static float row_lim_max(uint8_t p)
-{
-    int32_t sc = s_edit_i[BQCFG_P_SCALE];
-    if(sc < 1) sc = 1;
-    /* 经 cap_to_reg/oc_thr_to_reg 写入的参数都落在 I2 寄存器(上限32767)存 实际值/scale，
-     * UI 输入上限 = 32767 x 系数，手动设的 scale 不会被悄悄覆盖 */
-    if(p == BQCFG_P_DESIGN_CAP || p == BQCFG_P_DESIGN_CWH || p == BQCFG_P_QMAX ||
-       p == BQCFG_P_OCC1 || p == BQCFG_P_OCC2 ||
-       p == BQCFG_P_OC_THR ||
-       p == BQCFG_P_CHGC_THR || p == BQCFG_P_CHGC_REC ||
-       p == BQCFG_P_PCHGC_THR || p == BQCFG_P_PCHGC_REC ||
-       p == BQCFG_P_REQ_ALL || p == BQCFG_P_REQ_LOW ||
-       p == BQCFG_P_REQ_MED || p == BQCFG_P_REQ_HIGH || p == BQCFG_P_REQ_PRE)
-    {
-        float v = 32767.0f * (float)sc;
-        if(s_rows[p].max > v) return v;
-    }
-    return s_rows[p].max;
-}
-
-/* 刷一个可见槽位的值 */
-static void row_value_refresh(uint8_t slot)
-{
-    char buf[24];
-    uint8_t p;
-    if(slot >= s_slot_cnt || s_rows_ui[slot].val == NULL) return;
-    p = s_slot_param[slot];
-    if(!s_loaded) { lv_label_set_text(s_rows_ui[slot].val, "--"); return; }
-    if(s_rows[p].is_float) snprintf(buf, sizeof(buf), s_rows[p].fmt, s_edit_f[p]);
-    else                   snprintf(buf, sizeof(buf), s_rows[p].fmt, (int)s_edit_i[p]);
-    lv_label_set_text(s_rows_ui[slot].val, buf);
-}
-
-/* bq_config 参数全部装进编辑缓存 */
-static void load_caches(void)
-{
-    s_edit_i[BQCFG_P_DESIGN_CAP]   = (int32_t)bq_config_get_design_cap();
-    s_edit_i[BQCFG_P_DESIGN_CWH]   = (int32_t)bq_config_get_design_cwh();
-    s_edit_i[BQCFG_P_DESIGN_VOLT]  = (int32_t)bq_config_get_design_volt();
-    s_edit_i[BQCFG_P_QMAX]         = (int32_t)bq_config_get_qmax();
-    s_edit_i[BQCFG_P_COV]          = (int32_t)bq_config_get_cov_mv(0);
-    s_edit_i[BQCFG_P_COV_DLY]      = (int32_t)bq_config_get_cov_dly();
-    s_edit_i[BQCFG_P_COV_REC]      = (int32_t)bq_config_get_cov_rec();
-    s_edit_i[BQCFG_P_CUV]          = (int32_t)bq_config_get_cuv_mv();
-    s_edit_i[BQCFG_P_CUV_DLY]      = (int32_t)bq_config_get_cuv_dly();
-    s_edit_i[BQCFG_P_CUV_REC]      = (int32_t)bq_config_get_cuv_rec();
-    s_edit_i[BQCFG_P_OC_THR]       = bq_config_get_oc_thr();
-    s_edit_f[BQCFG_P_CC_GAIN]      = bq_config_get_cc_gain();
-    s_edit_f[BQCFG_P_CAP_GAIN]     = bq_config_get_cap_gain();
-    s_edit_i[BQCFG_P_CC_OFFSET]    = bq_config_get_cc_offset();
-    s_edit_i[BQCFG_P_BOARD_OFFSET] = bq_config_get_board_offset();
-    s_edit_i[BQCFG_P_CELL_GAIN]    = bq_config_get_cell_gain();
-    s_edit_i[BQCFG_P_PACK_GAIN]    = bq_config_get_pack_gain();
-    s_edit_i[BQCFG_P_SCALE]        = (int32_t)bq_config_get_scale();
-    s_edit_i[BQCFG_P_OCC1]         = bq_config_get_occ1();
-    s_edit_i[BQCFG_P_OCC1_DLY]     = (int32_t)bq_config_get_occ1_dly();
-    s_edit_i[BQCFG_P_OCC2]         = bq_config_get_occ2();
-    s_edit_i[BQCFG_P_OCC2_DLY]     = (int32_t)bq_config_get_occ2_dly();
-    s_edit_i[BQCFG_P_OCD1]         = bq_config_get_ocd1();
-    s_edit_i[BQCFG_P_OCD1_DLY]     = (int32_t)bq_config_get_ocd1_dly();
-    s_edit_i[BQCFG_P_OCD2]         = bq_config_get_ocd2();
-    s_edit_i[BQCFG_P_OCD2_DLY]     = (int32_t)bq_config_get_ocd2_dly();
-    s_edit_f[BQCFG_P_OTC]          = bq_config_get_otc();
-    s_edit_i[BQCFG_P_OTC_DLY]      = (int32_t)bq_config_get_otc_dly();
-    s_edit_f[BQCFG_P_OTC_REC]      = bq_config_get_otc_rec();
-    s_edit_f[BQCFG_P_OTD]          = bq_config_get_otd();
-    s_edit_i[BQCFG_P_OTD_DLY]      = (int32_t)bq_config_get_otd_dly();
-    s_edit_f[BQCFG_P_OTD_REC]      = bq_config_get_otd_rec();
-    s_edit_f[BQCFG_P_OTF]          = bq_config_get_otf();
-    s_edit_i[BQCFG_P_OTF_DLY]      = (int32_t)bq_config_get_otf_dly();
-    s_edit_f[BQCFG_P_OTF_REC]      = bq_config_get_otf_rec();
-
-    s_edit_f[BQCFG_P_SCD1_MV]   = bq_config_get_scd1_mv();
-    s_edit_i[BQCFG_P_SCD1_US]   = (int32_t)bq_config_get_scd1_us();
-    s_edit_f[BQCFG_P_SCD2_MV]   = bq_config_get_scd2_mv();
-    s_edit_i[BQCFG_P_SCD2_US]   = (int32_t)bq_config_get_scd2_us();
-    s_edit_f[BQCFG_P_SCC_MV]    = bq_config_get_scc_mv();
-    s_edit_i[BQCFG_P_SCC_US]    = (int32_t)bq_config_get_scc_us();
-    s_edit_i[BQCFG_P_SCD_REC]   = (int32_t)bq_config_get_scd_rec();
-    s_edit_i[BQCFG_P_BAL_CFG]   = (int32_t)bq_config_get_bal_cfg();
-    s_edit_i[BQCFG_P_BAL_DELTA] = (int32_t)bq_config_get_bal_delta();
-    s_edit_i[BQCFG_P_BAL_INTV]  = (int32_t)bq_config_get_bal_intv();
-    s_edit_i[BQCFG_P_BAL_RSOC]  = (int32_t)bq_config_get_bal_rsoc();
-    s_edit_i[BQCFG_P_BAL_T1]    = (int32_t)bq_config_get_bal_t1();
-    s_edit_i[BQCFG_P_BAL_T26]   = (int32_t)bq_config_get_bal_t26();
-    s_edit_i[BQCFG_P_BAL_T7]    = (int32_t)bq_config_get_bal_t7();
-    s_edit_i[BQCFG_P_BAL_SLPT]  = (int32_t)bq_config_get_bal_slpt();
-    s_edit_f[BQCFG_P_T3_TEMP]   = bq_config_get_t3_temp();
-    s_edit_i[BQCFG_P_TS2_MODE]  = (int32_t)bq_config_get_ts2_mode();
-    s_edit_i[BQCFG_P_CELL_CNT]  = (int32_t)bq_config_get_cell_cnt();
-    s_edit_i[BQCFG_P_TERM_VOLT] = bq_config_get_term_volt();
-    s_edit_i[BQCFG_P_CHG_VOLT]  = bq_config_get_chg_volt();
-    s_edit_i[BQCFG_P_CHGC_THR]    = bq_config_get_chgc_thr();
-    s_edit_i[BQCFG_P_CHGC_DLY]    = (int32_t)bq_config_get_chgc_dly();
-    s_edit_i[BQCFG_P_CHGC_REC]    = bq_config_get_chgc_rec();
-    s_edit_i[BQCFG_P_CHGC_RD]     = (int32_t)bq_config_get_chgc_rd();
-    s_edit_i[BQCFG_P_PCHGC_THR]   = bq_config_get_pchgc_thr();
-    s_edit_i[BQCFG_P_PCHGC_DLY]   = (int32_t)bq_config_get_pchgc_dly();
-    s_edit_i[BQCFG_P_PCHGC_REC]   = bq_config_get_pchgc_rec();
-    s_edit_i[BQCFG_P_PCHGC_RD]    = (int32_t)bq_config_get_pchgc_rd();
-    s_edit_i[BQCFG_P_REQ_ALL]     = bq_config_get_req_all();
-    s_edit_i[BQCFG_P_REQ_PRE]     = bq_config_get_req_pre();
-    s_loaded = 1;
-    for(uint8_t k = 0; k < s_slot_cnt; k++) row_value_refresh(k);
-}
-
-/* 作废缓存：下次真 READY 重新加载前行全部显 -- */
-static void caches_invalidate(void)
-{
-    s_loaded = 0;
-    for(uint8_t k = 0; k < s_slot_cnt; k++) row_value_refresh(k);
-}
-
-/* 行按钮使能开关 */
-static void set_ui_enable(uint8_t en)
-{
-    for(uint8_t k = 0; k < BQ_SLOT_MAX; k++)
-    {
-        lv_obj_t * objs[3];
-        objs[0] = s_rows_ui[k].minus;
-        objs[1] = s_rows_ui[k].plus;
-        objs[2] = s_rows_ui[k].wr;
-        for(uint8_t j = 0; j < 3; j++)
-        {
-            if(objs[j] == NULL) continue;
-            if(en) lv_obj_clear_state(objs[j], LV_STATE_DISABLED);
-            else   lv_obj_add_state(objs[j], LV_STATE_DISABLED);
-        }
+static float cached(int p){
+    switch(p){
+#define FIELD(id,get,...) case P(id):return bq_config_get_##get;
+#include "bq_fields.inc"
+#undef FIELD
+    default:return NAN;
     }
 }
 
-/* 刷两个屏的状态标签 */
-static void status_refresh(void)
-{
-    const char * txt;
-    uint32_t color;
-    switch(bq_config_get_status())
-    {
-    case BQCFG_ST_READY:       txt = lang_bq_unlocked();    color = GREEN; break;
-    case BQCFG_ST_WR_OK:       txt = lang_bq_wr_ok();       color = GREEN; break;
-    case BQCFG_ST_WRITING:     txt = lang_bq_writing();     color = AMBER; break;
-    case BQCFG_ST_WR_FAIL:     txt = lang_bq_wr_fail();     color = DANGER; break;
-    case BQCFG_ST_UNLOCK_FAIL: txt = lang_bq_unlock_fail(); color = DANGER; break;
-    case BQCFG_ST_OFFLINE:     txt = lang_bq_offline();     color = DANGER; break;
-    case BQCFG_ST_UNLOCKING:   txt = lang_bq_unlocking();   color = SUB; break;
-    default:                   txt = lang_bq_locked();      color = SUB; break; /* IDLE:已上锁 */
-    }
-    if(s_cat_status != NULL)
-    {
-        lv_label_set_text(s_cat_status, txt);
-        lv_obj_set_style_text_color(s_cat_status, sol(color), 0);
-    }
-    if(s_list_status != NULL)
-    {
-        lv_label_set_text(s_list_status, txt);
-        lv_obj_set_style_text_color(s_list_status, sol(color), 0);
-    }
-    /* 动作按钮：锁定显解锁(绿)，解锁显复位(红)，忙时禁用；BAL_CFG 位钮只在未上锁时可用 */
-    {
-        bqcfg_status_t st = bq_config_get_status();
-        uint8_t en = (st == BQCFG_ST_READY || st == BQCFG_ST_WR_OK || st == BQCFG_ST_WR_FAIL);
-        if(s_rst_btn != NULL)
-        {
-            lv_obj_set_style_bg_color(s_rst_btn, sol(en?WARN:ACTION), 0);
-            if(st == BQCFG_ST_UNLOCKING || st == BQCFG_ST_WRITING)
-                lv_obj_add_state(s_rst_btn, LV_STATE_DISABLED);
-            else
-                lv_obj_clear_state(s_rst_btn, LV_STATE_DISABLED);
-        }
-        if(s_rst_lbl != NULL) lv_label_set_text(s_rst_lbl, en ? lang_bq_reset() : lang_bq_unlock());
-        for(uint8_t b = 0; b < 6; b++)
-        {
-            if(s_bc_btn[b] == NULL) continue;
-            if(en) lv_obj_clear_state(s_bc_btn[b], LV_STATE_DISABLED);
-            else   lv_obj_add_state(s_bc_btn[b], LV_STATE_DISABLED);
-        }
+typedef enum { PACK, REQUEST, PROTECTION, BALANCE, CAL, MAINT, GROUPS } group_t;
+typedef enum { MENU, LIST, EDIT, REVIEW, WRITING, RESULT, PASSWORD, RESET_BQ } bq_ui_view_t;
+typedef enum { VOLT, CURRENT, TEMP, SHORT_CIRCUIT } protection_t;
+typedef enum { NO_RESULT, VERIFIED, REJECTED, FAILED, MISMATCH, LOST, STALE, TIMEOUT } result_t;
+static struct {
+    lv_obj_t *settings,*pane,*screen;
+    lv_timer_t *timer;
+    bq_ui_view_t view;
+    group_t group;
+    int tab,sub,p;
+    bool online,loaded,live,resetting,replace,busy,detecting,refresh_menu;
+    bqcfg_status_t status;
+    uint8_t opened,written,live_seq,scale;
+    uint32_t start;
+    result_t result;
+    float before,target,actual;
+    char text[16],password[9];
+    lv_obj_t *number,*hint,*next;
+} ui;
+
+static void render(bq_ui_view_t view);
+static void back(lv_event_t *e);
+static void open_field(lv_event_t *e);
+static void unlock(lv_event_t *e);
+static void refresh_live(void);
+static void poll(lv_timer_t *t);
+
+static int arg(lv_event_t *e){return (int)(intptr_t)lv_event_get_user_data(e)-1;}
+static bool online(void){
+    return g_sys_config.bq_connected && !g_bq_detect_req && bq40z80_is_online();
+}
+static bool available(void){
+    return online() && ui.loaded && bq_config_get_status()==BQCFG_ST_READY &&
+           bq_config_get_open_seq()==ui.opened;
+}
+static bool calibration(int p){return p>=P(CAL_CURRENT) && p<=P(CAL_PACKV);}
+static const char *field_name(int p){
+    const field_t *f=&fields[p];
+    return TR(f->zh,f->tw,f->en);
+}
+static const char *title(int g){
+    switch(g){
+    case PACK:return TR("电池参数","電池參數","Battery");
+    case REQUEST:return TR("充电请求","充電請求","Charge");
+    case PROTECTION:return TR("保护设置","保護設定","Protection");
+    case BALANCE:return TR("电芯均衡","電芯均衡","Balance");
+    case CAL:return TR("校准与增益","校準與增益","Calibration");
+    default:return TR("维护","維護","Service");
     }
 }
-
-/* 切语言后刷所有文字 */
-static void texts_refresh(void)
-{
-    if(s_title != NULL)
-        lv_label_set_text(s_title, (s_active_cat < BQCAT_NUM) ? s_cat_fn[s_active_cat]() : lang_bq_setting());
-    for(uint8_t i = 0; i < BQCAT_NUM; i++)
-    {
-        if(s_cat_lbls[i] != NULL) lv_label_set_text(s_cat_lbls[i], s_cat_fn[i]());
-    }
-    for(uint8_t k = 0; k < s_slot_cnt; k++)
-    {
-        uint8_t p = s_slot_param[k];
-        if(s_rows_ui[k].name != NULL) lv_label_set_text(s_rows_ui[k].name, s_rows[p].name_fn());
-        if(s_rows_ui[k].wr != NULL)
-        {
-            lv_obj_t * lbl = lv_obj_get_child(s_rows_ui[k].wr, 0);
-            if(lbl != NULL) lv_label_set_text(lbl, lang_bq_write());
-        }
-    }
-    if(s_bqconn_name != NULL) lv_label_set_text(s_bqconn_name, lang_bq_connect());
-    status_refresh();
-}
-
-/* +/- 处理：单击 1 步；长按先 x10 再 x50（默认 100ms 重复间隔：约 1.4s 细调阶段后每步 0.5 单位，
- * 1.6V 满程约 4s 走完，替代旧版 x1000 一路飞掉） */
-static void row_step(int8_t dir, uint8_t slot, lv_event_code_t code)
-{
-    static uint32_t last_rep = 0;
-    static uint8_t  rep_cnt = 0;
-    float mult;
-    if(code == LV_EVENT_LONG_PRESSED_REPEAT)
-    {
-        uint32_t now = lv_tick_get();
-        if((now - last_rep) > 500U) rep_cnt = 0;   /* 新一轮按压 */
-        last_rep = now;
-        rep_cnt++;
-        mult = (rep_cnt < 10) ? 10.0f : 50.0f;
-    }
-    else
-    {
-        rep_cnt = 0;
-        mult = 1.0f;
-    }
-    if(slot >= s_slot_cnt) return;
-    uint8_t p = s_slot_param[slot];
-    if(!s_loaded) return;
-    if(s_rows[p].is_float)
-    {
-        s_edit_f[p] += dir * s_rows[p].step * mult;
-        if(s_edit_f[p] < row_lim_min(p)) s_edit_f[p] = row_lim_min(p);
-        if(s_edit_f[p] > row_lim_max(p)) s_edit_f[p] = row_lim_max(p);
-    }
-    else
-    {
-        s_edit_i[p] += (int32_t)((float)dir * s_rows[p].step * mult);
-        if(s_edit_i[p] < (int32_t)row_lim_min(p)) s_edit_i[p] = (int32_t)row_lim_min(p);
-        if(s_edit_i[p] > (int32_t)row_lim_max(p)) s_edit_i[p] = (int32_t)row_lim_max(p);
-    }
-    row_value_refresh(slot);
-}
-
-static void minus_cb(lv_event_t * e)
-{
-    row_step(-1, (uint8_t)(intptr_t)lv_event_get_user_data(e), lv_event_get_code(e));
-}
-
-static void plus_cb(lv_event_t * e)
-{
-    row_step(+1, (uint8_t)(intptr_t)lv_event_get_user_data(e), lv_event_get_code(e));
-}
-
-/* 写入按钮：请求异步写+校验 */
-/* "BQ连接"开关回调：存进 sys_config 并请求 task_i2c_hw2 立即执行
- * ON  -> g_bq_detect_req=1：马上跑 bq40z80_detect()（探测上线）
- * OFF -> g_bq_detect_req=2：强制离线，I2C2 上完全不碰 BQ（总线全给 SW6306） */
-static void bqconn_sw_cb(lv_event_t * e)
-{
-    lv_obj_t * sw = lv_event_get_target(e);
-    uint8_t on = (lv_obj_has_state(sw, LV_STATE_CHECKED)) ? 1U : 0U;
-    if(g_sys_config.bq_connected == on) return;
-    g_sys_config.bq_connected = on;
-    sys_config_save();                       /* flash 异步写(system_aux 处理) */
-    g_bq_detect_req = on ? 1U : 2U;
-}
-
-static bool editable(void){
-    bqcfg_status_t st=bq_config_get_status();
-    return st==BQCFG_ST_READY || st==BQCFG_ST_WR_OK || st==BQCFG_ST_WR_FAIL;
-}
-static uint8_t pending_slot,pending_param;
-static float pending_value;
-static void write_confirmed(void){
-    if(!s_loaded || !editable() || pending_slot>=s_slot_cnt ||
-       s_slot_param[pending_slot]!=pending_param)return;
-    /* Calibration polling can update the displayed value during confirmation. */
-    uint8_t p=pending_param;
-    float current=s_rows[p].is_float?s_edit_f[p]:(float)s_edit_i[p];
-    if(current!=pending_value)return;
-    if(bq_config_request_write(p,pending_value)==0)s_last_req=pending_slot;
-}
-static void wr_btn_cb(lv_event_t *e){
-    uint8_t slot=(uint8_t)(intptr_t)lv_event_get_user_data(e);
-    if(slot>=s_slot_cnt || !s_loaded || !editable())return;
-    uint8_t p=s_slot_param[slot];
-    pending_slot=slot;
-    pending_param=p;
-    pending_value=s_rows[p].is_float?s_edit_f[p]:(float)s_edit_i[p];
-    char title[96];
-    snprintf(title,sizeof(title),"%s  /  %s",lang_bq_write(),s_rows[p].name_fn());
-    solis_confirm(title,lv_label_get_text(s_rows_ui[slot].val),write_confirmed);
-}
-
-/* 子页返回 -> 分类首页（会话保持） */
-static void list_back_cb(lv_event_t * e)
-{
-    (void)e;
-    if(s_cat_screen != NULL) lv_scr_load_anim(s_cat_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
-}
-
-/* BAL_CFG 位编辑（仿 BQ 工具，一位一个钮） */
-/* bit0 CB | bit1 CBM | bit2 CBR | bit3 CEW | bit4 REW | bit5 CBS | bit6/7 保留 */
-static void bc_bits_refresh(void)
-{
-    uint32_t v = ((uint32_t)s_edit_i[BQCFG_P_BAL_CFG]) & 0xFFU;
-    for(uint8_t b = 0; b < 6; b++)
-    {
-        if(s_bc_btn[b] == NULL) continue;
-        lv_obj_set_style_bg_color(s_bc_btn[b], sol(((v >> b)&1U)?WARN:ACTION), 0);
+static const lv_font_t *font(int n){
+    switch(n){
+    case 14:return &cfg14_font;
+    case 16:return &cfg16_font;
+    case 20:return &cfg20_font;
+    case 24:return &lv_font_montserrat_24;
+    case 36:return &lv_font_montserrat_36;
+    default:return &lv_font_montserrat_16;
     }
 }
-
-static void bc_bit_cb(lv_event_t * e)
-{
-    uint8_t b = (uint8_t)(intptr_t)lv_event_get_user_data(e);
-    uint8_t st = bq_config_get_status();
-    if(b >= 6 || !s_loaded) return;
-    if(st != BQCFG_ST_READY && st != BQCFG_ST_WR_OK && st != BQCFG_ST_WR_FAIL) return;
-    s_edit_i[BQCFG_P_BAL_CFG] ^= (int32_t)(1U << b);
-    bc_bits_refresh();
-}
-
-/* 把位编辑面板搬进 BAL_CFG 行(或藏掉)，行控件跟着调整 */
-static void bc_panel_place(uint8_t slot_cnt)
-{
-    uint8_t found = 0xFF;
-    for(uint8_t k = 0; k < slot_cnt; k++)
-        if(s_slot_param[k] == BQCFG_P_BAL_CFG) { found = k; break; }
-    for(uint8_t k = 0; k < BQ_SLOT_MAX; k++)
-    {
-        if(s_rows_ui[k].row == NULL) continue;
-        uint8_t is_bc = (k == found);
-        lv_obj_t * nm = s_rows_ui[k].name;
-        if(nm != NULL) { if(is_bc) lv_obj_align(nm, LV_ALIGN_TOP_LEFT, 8, 4); else lv_obj_align(nm, LV_ALIGN_LEFT_MID, 8, 0); }
-        lv_obj_t * m = s_rows_ui[k].minus;
-        lv_obj_t * v = s_rows_ui[k].val;
-        lv_obj_t * p = s_rows_ui[k].plus;
-        lv_obj_t * w = s_rows_ui[k].wr;
-        if(m != NULL) { if(is_bc) lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(m, LV_OBJ_FLAG_HIDDEN); }
-        if(v != NULL) { if(is_bc) lv_obj_add_flag(v, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(v, LV_OBJ_FLAG_HIDDEN); }
-        if(p != NULL) { if(is_bc) lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(p, LV_OBJ_FLAG_HIDDEN); }
-        if(w != NULL)
-        {
-            if(is_bc) { lv_obj_set_size(w, 90, 40); lv_obj_align(w, LV_ALIGN_TOP_RIGHT, -4, 4); }
-            else      { lv_obj_set_size(w, 90, 40); lv_obj_align(w, LV_ALIGN_LEFT_MID, 370, 0); }
-        }
-    }
-    if(s_bc_panel != NULL)
-    {
-        if(found != 0xFF && s_rows_ui[found].row != NULL)
-        {
-            lv_obj_set_parent(s_bc_panel, s_rows_ui[found].row);
-            lv_obj_clear_flag(s_bc_panel, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(s_bc_panel, 8, 45);   /* 102px BAL_CFG 卡的第二行 */
-            bc_bits_refresh();
-        }
-        else
-        {
-            lv_obj_add_flag(s_bc_panel, LV_OBJ_FLAG_HIDDEN);
-            if(s_list_screen != NULL) lv_obj_set_parent(s_bc_panel, s_list_screen);
-        }
-    }
-}
-
-/* 进分类：该分类的行填进槽位，切到子页 */
-static void enter_category(uint8_t cat)
-{
-    uint8_t p, k;
-    if(s_list_screen == NULL) return;
-    s_active_cat = cat;
-    s_slot_cnt = 0;
-    for(p = 0; p < BQCFG_P_NUM && s_slot_cnt < BQ_SLOT_MAX; p++)
-    {
-        if(s_rows[p].cat != cat) continue;
-        if(s_rows[p].name_fn == NULL) continue;   /* 无 UI 行的参数 */
-        s_slot_param[s_slot_cnt++] = p;
-    }
-    uint16_t yextra = 0;
-    for(k = 0; k < BQ_SLOT_MAX; k++)
-    {
-        if(s_rows_ui[k].row == NULL) continue;
-        if(k < s_slot_cnt)
-        {
-            uint8_t tall = (s_slot_param[k] == BQCFG_P_BAL_CFG);
-            lv_obj_clear_flag(s_rows_ui[k].row, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_size(s_rows_ui[k].row, 468, (lv_coord_t)(tall ? 102 : 48));
-            lv_obj_set_pos(s_rows_ui[k].row, 6, (lv_coord_t)(k * 54 + yextra));
-            lv_label_set_text(s_rows_ui[k].name, s_rows[s_slot_param[k]].name_fn());
-            row_value_refresh(k);
-            if(tall) yextra += 54;   /* BAL_CFG 卡占两行行距 */
-        }
-        else
-        {
-            lv_obj_add_flag(s_rows_ui[k].row, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-    bc_panel_place(s_slot_cnt);
-    /* "BQ连接"开关行：只在其他设置(BQCAT_MISC)子页显示，排在参数行后 */
-    if(s_bqconn_row != NULL)
-    {
-        if(cat == BQCAT_MISC)
-        {
-            uint8_t kpos = (s_slot_cnt < BQ_SLOT_MAX) ? s_slot_cnt : (uint8_t)(BQ_SLOT_MAX - 1);
-            lv_obj_clear_flag(s_bqconn_row, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(s_bqconn_row, 6, (lv_coord_t)(kpos * 54 + yextra));
-            if(g_sys_config.bq_connected) lv_obj_add_state(s_bqconn_sw, LV_STATE_CHECKED);
-            else                          lv_obj_clear_state(s_bqconn_sw, LV_STATE_CHECKED);
-        }
-        else
-        {
-            lv_obj_add_flag(s_bqconn_row, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-    if(s_title != NULL) lv_label_set_text(s_title, s_cat_fn[cat]());
-    lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
-    lv_scr_load_anim(s_list_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
-    if(cat == BQCAT_CAL) bq_config_request_live_read(); /* 预读 BQ 实测值 */
-}
-
-/* 点卡片进分类 */
-static void cat_card_cb(lv_event_t * e)
-{
-    enter_category((uint8_t)(intptr_t)lv_event_get_user_data(e));
-}
-
-/* 向导退出: 重新载入设置主页(会话保持) */
-void bq_config_ui_cat_reload(void)
-{
-    if(s_cat_screen != NULL)
-    {
-        texts_refresh();
-        lv_scr_load_anim(s_cat_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
-    }
-    else
-    {
-        bq_config_ui_open();
-    }
-}
-
-/* 200ms 定时：语言切换/状态变化/写结果/自动重试 */
-static void ui_timer_cb(lv_timer_t * t)
-{
-    (void)t;
-    static bqcfg_status_t last_st = BQCFG_ST_IDLE;
-    static uint8_t last_open_seq = 0U;
-    static uint8_t last_seq = 0;
-    static language_t last_lang = LANG_ZH;
-
-    language_t lg = language_get();
-    if(lg != last_lang) { last_lang = lg; texts_refresh(); }
-
-    bqcfg_status_t st = bq_config_get_status();
-    if(st != last_st)
-    {
-        last_st = st;
-        status_refresh();
-        if(st == BQCFG_ST_READY) load_caches();
-        else if(st != BQCFG_ST_WRITING && st != BQCFG_ST_UNLOCKING) caches_invalidate();   /* 含复位后的 IDLE */
-        set_ui_enable(st == BQCFG_ST_READY || st == BQCFG_ST_WR_OK || st == BQCFG_ST_WR_FAIL);
-    }
-    if(bq_config_get_open_seq() != last_open_seq)
-    {
-        last_open_seq = bq_config_get_open_seq();
-        load_caches();   /* 进页探测重读了参数：刷行 */
-    }
-    if(bq_config_get_wr_seq() != last_seq)
-    {
-        last_seq = bq_config_get_wr_seq();
-        row_value_refresh(s_last_req);   /* 写完成：刷该行 */
-    }
-    /* 校准页：BQ 实测值预装进编辑缓存 */
-    {
-        static uint8_t last_live = 0;
-        if(bq_config_get_live_seq() != last_live)
-        {
-            last_live = bq_config_get_live_seq();
-            if(s_active_cat == BQCAT_CAL)
-            {
-                s_edit_i[BQCFG_P_CAL_CURRENT] = bq_config_get_live_cur();
-                s_edit_i[BQCFG_P_CAL_CELLV]   = bq_config_get_live_cell1();
-                s_edit_i[BQCFG_P_CAL_PACKV]   = bq_config_get_live_pack();
-                for(uint8_t k = 0; k < s_slot_cnt; k++) row_value_refresh(k);
-            }
-        }
-    }
-}
-
-/* BQ 复位按钮（走 bq_config 状态机的 Device Reset） */
-static bool resetting;
-static void rst_execute(void)
-{
-    if(!editable())return;
-    resetting=true;
-    bq_config_request_reset();   /* Device Reset 后重新上锁，I2C 任务里跑 */
-    bq_config_ui_close();   /* 立刻离开 BQ 页：免得掉电时残留对话框 */
-}
-
-/* 前置声明：解锁按钮打开下面这个密码框 */
-static void pw_btn_cb(lv_event_t * e);
-
-static void rst_btn_cb(lv_event_t * e)
-{
-    (void)e;
-    bqcfg_status_t st = bq_config_get_status();
-    if(st == BQCFG_ST_READY || st == BQCFG_ST_WR_OK || st == BQCFG_ST_WR_FAIL)
-    {
-        solis_confirm(lang_bq_reset_title(),lang_bq_reset_msg(),rst_execute);
-        return;
-    }
-    /* 锁定/离线/上次解锁失败：按钮打开密码框，不输数字直接确认就用存的密码解锁
-     * (没存过则用出厂预置的那个) */
-    if(st == BQCFG_ST_IDLE || st == BQCFG_ST_UNLOCK_FAIL || st == BQCFG_ST_OFFLINE)
-    {
-        pw_btn_cb(NULL);
-    }
-}
-
-/* 解锁密码框（打码输入，不出现明文） */
-
-static void pw_disp_refresh(void)
-{
-    if(s_pw_disp == NULL) return;
-    if(s_pw_buf[0] == 0)
-    {
-        lv_label_set_text(s_pw_disp, "********");   /* 存的密码，打码显示 */
-        lv_obj_set_style_text_color(s_pw_disp, sol(INK), 0);
-    }
-    else
-    {
-        char dots[9];
-        uint8_t n = 0;
-        while(s_pw_buf[n] != 0 && n < 8) { dots[n] = '*'; n++; }
-        dots[n] = 0;
-        lv_label_set_text(s_pw_disp, dots);
-        lv_obj_set_style_text_color(s_pw_disp, sol(INK), 0);
-    }
-}
-
-static void pw_dlg_close(void)
-{
-    if(s_pw_dlg != NULL) { lv_scr_load(s_cat_screen); lv_obj_del(s_pw_dlg); s_pw_dlg = NULL; }
-    s_pw_disp = NULL;
-    s_pw_buf[0] = 0;
-}
-
-static void pw_close_cb(lv_event_t * e)
-{
-    (void)e;
-    pw_dlg_close();
-}
-
-static void pw_ok(void)
-{
-    if(s_pw_buf[0] != 0)
-    {
-        bq_config_set_password(s_pw_buf, (uint8_t)strlen(s_pw_buf));
-    }
-    pw_dlg_close();
-    /* 用存下的密码马上试解锁 */
-    bqcfg_status_t st = bq_config_get_status();
-    if(st == BQCFG_ST_IDLE || st == BQCFG_ST_UNLOCK_FAIL || st == BQCFG_ST_OFFLINE)
-    {
-        bq_config_request_open();
-    }
-}
-
-static void pw_kb_cb(lv_event_t * e)
-{
-    lv_obj_t * km = lv_event_get_current_target(e);
-    const char * txt;
-    uint8_t n = (uint8_t)strlen(s_pw_buf);
-    txt = lv_btnmatrix_get_btn_text(km, lv_btnmatrix_get_selected_btn(km));
-    if(txt == NULL) return;
-    if(strcmp(txt, "OK") == 0)       { pw_ok(); }   /* 不输 = 用存的密码 */
-    else if(strcmp(txt, "DEL") == 0) { if(n > 0) { s_pw_buf[n - 1] = 0; pw_disp_refresh(); } }
-    else if(n < 8)                   { s_pw_buf[n] = txt[0]; s_pw_buf[n + 1] = 0; pw_disp_refresh(); }
-}
-
-static void pw_btn_cb(lv_event_t * e)
-{
-    lv_obj_t * panel, * title, * disp, * km;
-    static const char * kb_map[] = { "1", "2", "3", "\n", "4", "5", "6", "\n",
-                                     "7", "8", "9", "\n", "DEL", "0", "OK", "" };
-    (void)e;
-    if(s_pw_dlg != NULL || s_cat_screen == NULL) return;
-    s_pw_buf[0] = 0;
-
-    panel = lv_obj_create(NULL);
-    lv_obj_set_size(panel, 480, 320);
-    lv_scr_load(panel);
-    lv_obj_set_style_bg_color(panel, sol(PAPER), 0);
-    lv_obj_set_style_bg_opa(panel, 255, 0);
-    lv_obj_set_style_radius(panel, 0, 0);
-    lv_obj_set_style_border_width(panel, 1, 0);
-    lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    s_pw_dlg = panel;
-
-    title = lv_label_create(panel);
-    lv_label_set_text(title, lang_bq_pw_input());
-    lv_obj_set_style_text_font(title, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_color(title, sol(INK), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
-
-    disp = lv_label_create(panel);
-    s_pw_disp = disp;
-    lv_obj_set_width(disp, 220);
-    lv_obj_set_style_text_font(disp, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_align(disp, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(disp, LV_ALIGN_TOP_MID, 0, 40);
-    pw_disp_refresh();
-
-    solis_back(panel,pw_close_cb,0,0,56,44);
-    lv_obj_set_style_text_color(disp,sol(INK),0);
-
-    km = lv_btnmatrix_create(panel);
-    lv_btnmatrix_set_map(km, kb_map);
-    lv_obj_set_size(km, 372, 230);
-    lv_obj_set_style_text_font(km,&lv_font_montserrat_16,LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(km,sol(PANEL),LV_PART_ITEMS);
-    lv_obj_set_style_text_color(km,sol(INK),LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(km,sol(LINE),LV_PART_ITEMS|LV_STATE_PRESSED);
-    lv_obj_set_style_shadow_width(km,0,LV_PART_ITEMS);
-    lv_obj_align(km, LV_ALIGN_BOTTOM_MID, 0, -8);
-    lv_obj_set_style_bg_opa(km, 0, 0);
-    lv_obj_set_style_border_width(km, 0, 0);
-    lv_obj_add_event_cb(km, pw_kb_cb, LV_EVENT_VALUE_CHANGED, NULL);
-}
-
-/* ================= 界面搭建 ================= */
-
-/* 分类列表固定锁状态，九项参数单独滚动 */
-static void build_categories(lv_obj_t *pane)
-{
-    s_cat_screen = lv_scr_act(); /* owned by settings */
-    s_cat_status=lv_label_create(pane);
-    lv_obj_set_pos(s_cat_status,12,12);
-    lv_obj_set_style_text_font(s_cat_status,&lv_font_SourceHanSerifSC_Regular_20,0);
-    s_rst_btn=lv_btn_create(pane);
-    lv_obj_remove_style_all(s_rst_btn);
-    lv_obj_set_size(s_rst_btn,98,38);
-    lv_obj_set_pos(s_rst_btn,230,4);
-    lv_obj_set_style_radius(s_rst_btn,9,0);
-    lv_obj_set_style_bg_opa(s_rst_btn,LV_OPA_COVER,0);
-    lv_obj_set_style_bg_opa(s_rst_btn,LV_OPA_60,LV_STATE_DISABLED);
-    lv_obj_add_event_cb(s_rst_btn,rst_btn_cb,LV_EVENT_CLICKED,NULL);
-    s_rst_lbl=lv_label_create(s_rst_btn);
-    lv_obj_set_style_text_font(s_rst_lbl,&lv_font_SourceHanSerifSC_Regular_20,0);
-    lv_obj_set_style_text_color(s_rst_lbl,sol(WHITE),0);
-    lv_obj_center(s_rst_lbl);
-    /* Keep the connection status and lock action visible while scrolling. */
-    lv_obj_t *categories=lv_obj_create(pane);
-    lv_obj_remove_style_all(categories);
-    lv_obj_set_pos(categories,0,48);
-    lv_obj_set_size(categories,340,256);
-    lv_obj_set_scroll_dir(categories,LV_DIR_VER);
-    lv_obj_clear_flag(categories,LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_style_width(categories,3,LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(categories,sol(SUB),LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(categories,LV_OPA_70,LV_PART_SCROLLBAR);
-    for(int i=0;i<BQCAT_NUM;i++){
-        int id=s_cat_order[i];
-        lv_obj_t *row=lv_btn_create(categories);
-        lv_obj_remove_style_all(row);
-        lv_obj_set_pos(row,0,i*51);
-        lv_obj_set_size(row,334,48);
-        lv_obj_set_style_bg_opa(row,LV_OPA_COVER,0);
-        lv_obj_set_style_bg_color(row,sol(PANEL),0);
-        lv_obj_set_style_bg_color(row,sol(SOFT),LV_STATE_PRESSED);
-        lv_obj_set_style_radius(row,9,0);
-        lv_obj_add_event_cb(row,cat_card_cb,LV_EVENT_CLICKED,(void*)(intptr_t)id);
-        lv_obj_t *lbl=s_cat_lbls[id]=lv_label_create(row);
-        lv_obj_set_style_text_font(lbl,&lv_font_SourceHanSerifSC_Regular_20,0);
-        lv_obj_set_style_text_color(lbl,sol(INK),0);
-        lv_obj_align(lbl,LV_ALIGN_LEFT_MID,13,0);
-        lv_obj_t *arrow=lv_label_create(row);
-        lv_label_set_text(arrow,LV_SYMBOL_RIGHT);
-        lv_obj_set_style_text_font(arrow,&lv_font_montserrat_14,0);
-        lv_obj_set_style_text_color(arrow,sol(SUB),0);
-        lv_obj_align(arrow,LV_ALIGN_RIGHT_MID,-15,0);
-    }
-}
-
-/* 参数子页：标题 + 返回(回分类) + 行槽位 + 状态标签 */
-/* Avoid allocating a transition per button when 16 rows lock together. */
-static lv_obj_t *row_button(lv_obj_t *parent){
-    lv_obj_t *o = lv_btn_create(parent);
+static lv_obj_t *box(lv_obj_t *parent,int x,int y,int w,int h,int bg){
+    lv_obj_t *o=lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_color(o, sol(WHITE), 0);
-    lv_obj_set_style_text_color(o, sol(SUB), LV_STATE_DISABLED);
-    lv_obj_set_style_bg_opa(o, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o,x,y);
+    lv_obj_set_size(o,w,h);
+    lv_obj_set_style_radius(o,h>16?10:0,0);
+    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
+    lv_obj_set_style_bg_color(o,sol(bg),0);
     return o;
 }
+static lv_obj_t *button(lv_obj_t *parent,int x,int y,int w,int h,int bg,lv_event_cb_t cb,int id){
+    lv_obj_t *o=box(parent,x,y,w,h,bg);
+    lv_obj_add_flag(o,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(o,sol(LINE),LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o,sol(SOFT),LV_STATE_DISABLED);
+    // Keep parameter 0 distinguishable from a missing event binding.
+    lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,(void*)(intptr_t)(id+1));
+    return o;
+}
+static lv_obj_t *label(lv_obj_t *parent,const char *s,int size,int role,lv_align_t align,int x,int y){
+    lv_obj_t *o=lv_label_create(parent);
+    lv_obj_set_style_text_font(o,font(size),0);
+    lv_obj_set_style_text_color(o,sol(role),0);
+    lv_label_set_text(o,s);
+    lv_obj_align(o,align,x,y);
+    return o;
+}
+static lv_obj_t *key(lv_obj_t *parent,int x,int y,int w,int h,const char *s,int size,
+                     int bg,int fg,lv_event_cb_t cb,int id){
+    lv_obj_t *b=button(parent,x,y,w,h,bg,cb,id);
+    label(b,s,size,fg,LV_ALIGN_CENTER,0,0);
+    return b;
+}
+static void enable(lv_obj_t *o,bool yes){
+    if(yes)lv_obj_clear_state(o,LV_STATE_DISABLED);
+    else lv_obj_add_state(o,LV_STATE_DISABLED);
+    lv_obj_set_style_text_color(lv_obj_get_child(o,0),sol(yes?WHITE:SUB),0);
+}
+static void header(const char *name,bool with_back){
+    if(with_back)solis_back(ui.screen,back,0,0,50,48);
+    label(ui.screen,name,language_get()==LANG_EN?16:20,INK,LV_ALIGN_LEFT_MID,with_back?53:14,-136);
+    if(!ui.online || ui.view==PASSWORD || ui.view==WRITING || ui.view==RESULT)return;
+    bool ready=available();
+    label(ui.screen,ready?TR("已解锁","已解鎖","Unlocked"):TR("只读","唯讀","Read only"),
+          16,ready?GREEN:SUB,LV_ALIGN_RIGHT_MID,-12,-136);
+}
+static void number_text(char *buf,size_t len,int p,float v){
+    if(!isfinite(v)){snprintf(buf,len,"--");return;}
+    if(p==P(BAL_CFG))snprintf(buf,len,"0x%02X",(unsigned)v&255);
+    else if(p==P(TS2_MODE))snprintf(buf,len,"%s",v?"FET":TR("内部","內部","Internal"));
+    else snprintf(buf,len,"%.*f",fields[p].decimals,(double)v);
+}
+static void value_text(char *buf,size_t len,int p,float v){
+    char value[24];
+    number_text(value,sizeof value,p,v);
+    snprintf(buf,len,"%s%s%s",value,*fields[p].unit?" ":"",fields[p].unit);
+}
+static void show_value(lv_obj_t *o,int p,float v,int w,int y,bool center,int role){
+    char text[24];
+    number_text(text,sizeof text,p,v);
+    const char *unit=fields[p].unit;
+    int uw=*unit?lv_txt_get_width(unit,strlen(unit),font(14),0,LV_TEXT_FLAG_NONE)+5:0;
+    int n=p==P(TS2_MODE)?20:24;
+    while(n>14 && lv_txt_get_width(text,strlen(text),font(n),0,LV_TEXT_FLAG_NONE)+uw>w-10)
+        n=n==24?20:n==20?16:14;
+    int nw=lv_txt_get_width(text,strlen(text),font(n),0,LV_TEXT_FLAG_NONE);
+    int x=center?(w-uw-nw)/2:13;
+    label(o,text,n,role,LV_ALIGN_LEFT_MID,x,y);
+    if(uw)label(o,unit,14,role==INK?SUB:role,LV_ALIGN_LEFT_MID,x+nw+5,y+2);
+}
 
-static void build_list_screen(void)
-{
-    lv_obj_t * scr = lv_obj_create(NULL);
-    lv_obj_set_size(scr, 480, 320);
-    lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_bg_opa(scr, 255, LV_PART_MAIN|LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(scr, sol(PAPER), LV_PART_MAIN|LV_STATE_DEFAULT);
-    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-    s_list_screen = scr;
+static void connect_cb(lv_event_t *e){
+    bool on=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);
+    if(on==!!g_sys_config.bq_connected)return;
+    if(!on)bq_config_request_close();
+    g_sys_config.bq_connected=on;
+    sys_config_save();
+    g_bq_detect_req=on?1:2;
+    ui.loaded=ui.online=ui.live=false;
+    // Let the switch finish dispatching VALUE_CHANGED before rebuilding its parent.
+    ui.refresh_menu=true;
+}
+static void category(lv_event_t *e){
+    if(!online())return;
+    ui.group=arg(e);
+    ui.tab=ui.sub=0;
+    if(ui.group==CAL)refresh_live();
+    render(LIST);
+}
+static void menu(void){
+    lv_obj_t *p=ui.pane;
+    bool connected=g_sys_config.bq_connected,ready=available();
+    ui.detecting=g_bq_detect_req!=0;
+    ui.busy=bq_config_df_busy();
+    ui.refresh_menu=false;
+    const char *state=!connected?TR("未启用","未啟用","Off"):
+        g_bq_detect_req?TR("检测中","檢測中","Checking"):
+        !ui.online?TR("离线","離線","Offline"):TR("在线","在線","Online");
+    lv_obj_t *bar=box(p,0,0,334,53,PANEL);
+    label(bar,TR("BQ 连接","BQ 連線","BQ link"),20,INK,LV_ALIGN_LEFT_MID,12,0);
+    label(bar,state,16,ui.online?GREEN:SUB,LV_ALIGN_RIGHT_MID,-82,0);
+    lv_obj_t *sw=lv_switch_create(bar);
+    lv_obj_set_style_bg_color(sw,sol(GREEN),LV_PART_INDICATOR|LV_STATE_CHECKED);
+    lv_obj_set_size(sw,54,31);
+    lv_obj_set_ext_click_area(sw,7);
+    lv_obj_set_style_bg_color(sw,sol(LINE),0);
+    lv_obj_set_style_bg_color(sw,sol(WHITE),LV_PART_KNOB);
+    lv_obj_align(sw,LV_ALIGN_RIGHT_MID,-11,0);
+    if(connected)lv_obj_add_state(sw,LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw,connect_cb,LV_EVENT_VALUE_CHANGED,NULL);
 
-    /* 返回按钮(回分类首页) */
-    solis_back(scr,list_back_cb,0,0,50,46);
-
-    /* 标题(进分类时设置) */
-    s_title = lv_label_create(scr);
-    lv_label_set_text(s_title, lang_bq_setting());
-    lv_obj_set_style_text_font(s_title, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_color(s_title, sol(INK), 0);
-    lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 55, 11);
-
-    lv_obj_t * list = lv_obj_create(scr);
-    lv_obj_set_size(list, 480, 264);
-    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 48);
-    lv_obj_set_style_bg_opa(list, 0, 0);
-    lv_obj_set_style_border_width(list, 0, 0);
-    lv_obj_set_style_pad_all(list, 0, 0);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    s_list = list;
-
-    /* BQ_SLOT_MAX 套行控件(各分类复用) */
-    for(uint8_t k = 0; k < BQ_SLOT_MAX; k++)
-    {
-        lv_obj_t * row = lv_obj_create(list);
-        lv_obj_set_size(row, 468, 48);
-        lv_obj_set_pos(row, 6, (lv_coord_t)(k * 54));
-        lv_obj_set_style_bg_color(row, sol(PANEL), 0);
-        lv_obj_set_style_bg_opa(row, 255, 0);
-        lv_obj_set_style_radius(row, 10, 0);
-        lv_obj_set_style_border_width(row, 0, 0);
-        lv_obj_set_style_border_color(row, sol(LINE), 0);
-        lv_obj_set_style_pad_all(row, 0, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        s_rows_ui[k].row = row;
-
-        /* 参数名 */
-        lv_obj_t * name = lv_label_create(row);
-        lv_label_set_text(name, "--");
-        lv_obj_set_width(name,140);
-        lv_label_set_long_mode(name,LV_LABEL_LONG_SCROLL_CIRCULAR);
-        lv_obj_set_style_text_font(name, &lv_font_SourceHanSerifSC_Regular_20, 0);
-        lv_obj_set_style_text_color(name, sol(INK), 0);
-        lv_obj_align(name, LV_ALIGN_LEFT_MID, 8, 0);
-        s_rows_ui[k].name = name;
-
-        /* 减号钮 44x40 */
-        lv_obj_t * bm = row_button(row);
-        lv_obj_set_size(bm, 44, 40);
-        lv_obj_align(bm, LV_ALIGN_LEFT_MID, 152, 0);
-        lv_obj_set_style_bg_color(bm, sol(SOFT), 0);
-        lv_obj_set_style_text_color(bm, sol(INK), 0);
-        lv_obj_set_style_bg_color(bm, sol(PAPER), LV_STATE_DISABLED);
-        lv_obj_set_style_radius(bm, 8, 0);
-        lv_obj_set_style_shadow_width(bm, 0, 0);
-        lv_obj_t * lm = lv_label_create(bm);
-        lv_label_set_text(lm, LV_SYMBOL_MINUS);
-        lv_obj_center(lm);
-        lv_obj_add_event_cb(bm, minus_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
-        lv_obj_add_event_cb(bm, minus_cb, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)k);
-        s_rows_ui[k].minus = bm;
-
-        /* 值 118 宽居中 */
-        lv_obj_t * val = lv_label_create(row);
-        lv_obj_set_width(val, 118);
-        lv_label_set_text(val, "--");
-        lv_obj_set_style_text_font(val, &lv_font_montserrat_16, 0);
-        lv_obj_set_style_text_color(val, sol(INK), 0);
-        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_align(val, LV_ALIGN_LEFT_MID, 200, 0);
-        s_rows_ui[k].val = val;
-
-        /* 加号钮 44x40 */
-        lv_obj_t * bp = row_button(row);
-        lv_obj_set_size(bp, 44, 40);
-        lv_obj_align(bp, LV_ALIGN_LEFT_MID, 322, 0);
-        lv_obj_set_style_bg_color(bp, sol(SOFT), 0);
-        lv_obj_set_style_text_color(bp, sol(INK), 0);
-        lv_obj_set_style_bg_color(bp, sol(PAPER), LV_STATE_DISABLED);
-        lv_obj_set_style_radius(bp, 8, 0);
-        lv_obj_set_style_shadow_width(bp, 0, 0);
-        lv_obj_t * lp = lv_label_create(bp);
-        lv_label_set_text(lp, LV_SYMBOL_PLUS);
-        lv_obj_center(lp);
-        lv_obj_add_event_cb(bp, plus_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
-        lv_obj_add_event_cb(bp, plus_cb, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)k);
-        s_rows_ui[k].plus = bp;
-
-        /* 写入钮 90x40 */
-        lv_obj_t * bw = row_button(row);
-        lv_obj_set_size(bw, 90, 40);
-        lv_obj_align(bw, LV_ALIGN_LEFT_MID, 370, 0);
-        lv_obj_set_style_bg_color(bw, sol(ACTION), 0);
-        lv_obj_set_style_bg_color(bw, sol(PAPER), LV_STATE_DISABLED);
-        lv_obj_set_style_radius(bw, 8, 0);
-        lv_obj_set_style_shadow_width(bw, 0, 0);
-        lv_obj_t * lw = lv_label_create(bw);
-        lv_label_set_text(lw, lang_bq_write());
-        lv_obj_set_style_text_font(lw, &lv_font_SourceHanSerifSC_Regular_20, 0);
-        lv_obj_center(lw);
-        lv_obj_add_event_cb(bw, wr_btn_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
-        s_rows_ui[k].wr = bw;
+    const char *s=TR("只读","唯讀","Read only");
+    if(!ui.online)s=TR("未连接","未連線","Not connected");
+    else if(ui.status==BQCFG_ST_UNLOCK_FAIL)s=TR("解锁失败","解鎖失敗","Unlock failed");
+    else if(ui.status==BQCFG_ST_UNLOCKING)s=TR("正在解锁","正在解鎖","Unlocking");
+    else if(ready)s=TR("已解锁","已解鎖","Unlocked");
+    else if(ui.busy)s=TR("正在读取","正在讀取","Reading");
+    label(p,s,16,ready?GREEN:SUB,LV_ALIGN_TOP_LEFT,11,68);
+    bool reload=ready || ui.status==BQCFG_ST_WR_FAIL;
+    lv_obj_t *access=key(p,208,59,126,40,reload?TR("重新读取","重新讀取","Refresh"):TR("解锁","解鎖","Unlock"),
+                        16,ACTION,WHITE,unlock,0);
+    enable(access,ui.online && !ui.busy && ui.status!=BQCFG_ST_UNLOCKING);
+    const char *icons[]={LV_SYMBOL_BATTERY_FULL,LV_SYMBOL_CHARGE,LV_SYMBOL_WARNING,
+                         LV_SYMBOL_LIST,LV_SYMBOL_SETTINGS,LV_SYMBOL_REFRESH};
+    for(int i=0;i<GROUPS;i++){
+        lv_obj_t *b=button(p,(i%2)*170,105+(i/2)*68,164,62,PANEL,category,i);
+        label(b,icons[i],16,ui.online?ACCENT:SUB,LV_ALIGN_LEFT_MID,11,0);
+        label(b,title(i),16,ui.online?INK:SUB,LV_ALIGN_LEFT_MID,39,0);
+        label(b,LV_SYMBOL_RIGHT,14,SUB,LV_ALIGN_RIGHT_MID,-10,0);
+        if(!ui.online)lv_obj_add_state(b,LV_STATE_DISABLED);
     }
+}
 
-    /* BAL_CFG 位编辑面板：8 个钮 bit7..bit0(绿=0，棕红=1，保留位灰) */
-    s_bc_panel = lv_obj_create(scr);
-    lv_obj_set_size(s_bc_panel, 446, 56);
-    lv_obj_set_style_bg_opa(s_bc_panel, 0, 0);
-    lv_obj_set_style_border_width(s_bc_panel, 0, 0);
-    lv_obj_set_style_pad_all(s_bc_panel, 0, 0);
-    lv_obj_clear_flag(s_bc_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_bc_panel, LV_OBJ_FLAG_HIDDEN);
-    static const char * bc_lbl[8] = {"CB", "CBM", "CBR", "CEW", "REW", "CBS", "R", "R"};
-    for(uint8_t d = 0; d < 8; d++)
-    {
-        uint8_t b = (uint8_t)(7 - d);
-        lv_obj_t * bb = row_button(s_bc_panel);
-        lv_obj_set_style_bg_color(bb,sol(ACTION),0); lv_obj_set_style_shadow_width(bb,0,0); lv_obj_set_style_pad_all(bb,0,0);
-        lv_obj_set_size(bb, 54, 40);
-        lv_obj_set_pos(bb, (lv_coord_t)(d * 56), 16);
-        lv_obj_t * bh = lv_label_create(s_bc_panel);   /* 位号头 7..0 */
-        lv_label_set_text_fmt(bh, "%u", (unsigned)b);
-        lv_obj_set_width(bh, 54);
-        lv_obj_set_style_text_font(bh, &lv_font_montserrat_12, 0);
-        lv_obj_set_style_text_align(bh, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_text_color(bh, sol(INK), 0);
-        lv_obj_set_pos(bh, (lv_coord_t)(d * 56), 0);
-        lv_obj_set_style_radius(bb, 4, 0);
-        lv_obj_set_style_shadow_width(bb, 0, 0);
-        lv_obj_set_style_pad_all(bb, 0, 0);
-        lv_obj_set_style_bg_color(bb, sol(LINE), LV_STATE_DISABLED);
-        if(b >= 6)
-        {
-            lv_obj_add_state(bb, LV_STATE_DISABLED);   /* 保留位固定灰 */
-            lv_obj_set_style_bg_color(bb, sol(PANEL), 0);
+static void refresh_live(void){
+    ui.live=false;
+    ui.live_seq=bq_config_get_live_seq();
+    if(online())bq_config_request_live_read();
+}
+static void tab_cb(lv_event_t *e){
+    int id=arg(e);
+    if(id>=10)ui.sub=id-10;
+    else{ui.tab=id;ui.sub=0;}
+    if(ui.group==CAL && ui.tab==0)refresh_live();
+    render(LIST);
+}
+static void tabs(const char **names,int count,bool sub){
+    int width=464/count;
+    for(int i=0;i<count;i++){
+        bool active=i==(sub?ui.sub:ui.tab);
+        key(ui.screen,10+i*width,sub?96:50,width-4,42,names[i],16,
+            active?(sub?PANEL:ACTION):SOFT,active?(sub?ACCENT:WHITE):INK,tab_cb,i+(sub?10:0));
+    }
+}
+static float current(int id){
+    if(calibration(id)){
+        if(!ui.live)return NAN;
+        float v=cached(id);
+        return v==0 && id!=P(CAL_CURRENT)?NAN:v;
+    }
+    return available()?cached(id):NAN;
+}
+static void tiles(const uint8_t *ids,int count,int top){
+    int h=(316-top)/((count+1)/2);
+    for(int i=0;i<count;i++){
+        int id=ids[i];
+        lv_obj_t *o=button(ui.screen,10+(i%2)*233,top+(i/2)*h,227,h-6,PANEL,open_field,id);
+        label(o,field_name(id),16,SUB,LV_ALIGN_LEFT_MID,13,-17);
+        label(o,id==P(BAL_SLPT)?TR("只读","唯讀","Read only"):LV_SYMBOL_RIGHT,14,SUB,LV_ALIGN_RIGHT_MID,-13,-17);
+        if(id==P(BAL_SLPT))lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);
+        show_value(o,id,current(id),227,13,false,INK);
+    }
+}
+static void matrix(const char **names,const char **rows,const uint8_t *ids,int n,int cols,int tail){
+    int top=ui.tab==CURRENT?142:94;
+    int h=(315-top-32-(tail==NONE?0:49))/n;
+    int w=369/cols;
+    for(int j=0;j<=cols;j++){
+        int x=j?105+(j-1)*w+(w-5)/2:54;
+        label(ui.screen,names[j],14,SUB,LV_ALIGN_CENTER,x-240,top+14-160);
+    }
+    for(int i=0;i<n;i++){
+        int y=top+32+h*i;
+        label(ui.screen,rows[i],16,INK,LV_ALIGN_CENTER,54-240,y+(h-5)/2-160);
+        for(int j=0;j<cols;j++){
+            int id=ids[i*cols+j];
+            lv_obj_t *o=button(ui.screen,105+w*j,y,w-5,h-5,PANEL,open_field,id);
+            show_value(o,id,current(id),w-5,0,true,INK);
         }
-        lv_obj_t * lb = lv_label_create(bb);
-        lv_label_set_text(lb, bc_lbl[b]);
-        lv_obj_set_style_text_font(lb, &lv_font_montserrat_16, 0);   /* 16px 字才塞得进 54px 钮 */
-        
-        lv_obj_center(lb);
-        lv_obj_add_event_cb(bb, bc_bit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
-        s_bc_btn[b] = bb;
     }
-
-    /* "BQ连接"开关行(只在其他设置子页显示，排参数行后)：
-     * 左标签右开关，状态存 sys_config.bq_connected */
-    s_bqconn_row = lv_obj_create(list);
-    lv_obj_set_size(s_bqconn_row, 468, 48);
-    lv_obj_set_pos(s_bqconn_row, 6, 0);
-    lv_obj_set_style_bg_color(s_bqconn_row, sol(PANEL), 0);
-    lv_obj_set_style_bg_opa(s_bqconn_row, 255, 0);
-    lv_obj_set_style_radius(s_bqconn_row, 10, 0);
-    lv_obj_set_style_border_width(s_bqconn_row, 0, 0);
-    lv_obj_set_style_border_color(s_bqconn_row, sol(LINE), 0);
-    lv_obj_set_style_pad_all(s_bqconn_row, 0, 0);
-    lv_obj_clear_flag(s_bqconn_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_bqconn_row, LV_OBJ_FLAG_HIDDEN);
-    s_bqconn_name = lv_label_create(s_bqconn_row);
-    lv_label_set_text(s_bqconn_name, lang_bq_connect());
-    lv_obj_set_style_text_font(s_bqconn_name, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_set_style_text_color(s_bqconn_name, sol(INK), 0);
-    lv_obj_align(s_bqconn_name, LV_ALIGN_LEFT_MID, 8, 0);
-    s_bqconn_sw = lv_switch_create(s_bqconn_row);
-    lv_obj_set_style_bg_color(s_bqconn_sw, sol(ACTION), LV_PART_INDICATOR|LV_STATE_CHECKED);
-    lv_obj_set_size(s_bqconn_sw, 50, 30);
-    lv_obj_set_ext_click_area(s_bqconn_sw,6);
-    lv_obj_set_style_bg_color(s_bqconn_sw,sol(LINE),0);
-    lv_obj_set_style_bg_color(s_bqconn_sw,sol(WHITE),LV_PART_KNOB);
-    lv_obj_align(s_bqconn_sw, LV_ALIGN_RIGHT_MID, -10, 0);
-    if(g_sys_config.bq_connected) lv_obj_add_state(s_bqconn_sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(s_bqconn_sw, bqconn_sw_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    /* 状态标签 */
-    s_list_status = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_list_status, &lv_font_SourceHanSerifSC_Regular_20, 0);
-    lv_obj_align(s_list_status, LV_ALIGN_TOP_RIGHT, -12, 11);
-
-    set_ui_enable(0);
+    if(tail!=NONE){
+        lv_obj_t *o=button(ui.screen,10,266,460,44,PANEL,open_field,tail);
+        label(o,field_name(tail),16,SUB,LV_ALIGN_LEFT_MID,14,0);
+        char buf[28];value_text(buf,sizeof buf,tail,current(tail));
+        label(o,buf,20,INK,LV_ALIGN_RIGHT_MID,-14,0);
+    }
 }
+static void protections(void){
+    const char *top[]={TR("电压","電壓","Voltage"),TR("电流","電流","Current"),
+                       TR("温度","溫度","Temp"),TR("短路","短路","Short")};
+    tabs(top,4,false);
+    const char *trip=TR("触发阈值","觸發閾值","Threshold"),*delay=TR("延时","延時","Delay");
+    const char *charge=TR("充电","充電","Charge"),*discharge=TR("放电","放電","Discharge");
+    if(ui.tab==VOLT){
+        const char *cols[]={TR("保护项","保護項","Event"),trip,delay,TR("恢复电压","恢復電壓","Recovery")};
+        const char *rows[]={TR("过压","過壓","Over"),TR("欠压","欠壓","Under")};
+        const uint8_t ids[]={P(COV),P(COV_DLY),P(COV_REC),P(CUV),P(CUV_DLY),P(CUV_REC)};
+        matrix(cols,rows,ids,2,3,P(OC_THR));
+    }else if(ui.tab==TEMP){
+        const char *cols[]={TR("过温保护","過溫保護","Overtemp"),trip,delay,TR("恢复温度","恢復溫度","Recovery")};
+        const char *rows[]={charge,discharge,"MOS"};
+        const uint8_t ids[]={P(OTC),P(OTC_DLY),P(OTC_REC),P(OTD),P(OTD_DLY),P(OTD_REC),
+                             P(OTF),P(OTF_DLY),P(OTF_REC)};
+        matrix(cols,rows,ids,3,3,NONE);
+    }else if(ui.tab==SHORT_CIRCUIT){
+        const char *cols[]={TR("短路保护","短路保護","Short"),trip,delay};
+        const char *rows[]={charge,TR("放电 1","放電 1","Disch. 1"),TR("放电 2","放電 2","Disch. 2")};
+        const uint8_t ids[]={P(SCC_MV),P(SCC_US),P(SCD1_MV),P(SCD1_US),P(SCD2_MV),P(SCD2_US)};
+        matrix(cols,rows,ids,3,2,P(SCD_REC));
+    }else{
+        const char *modes[]={TR("充电过流","充電過流","Charge"),TR("放电过流","放電過流","Discharge"),
+            TR("充电差值","充電差值","Chg diff"),TR("预充差值","預充差值","Pre diff")};
+        tabs(modes,4,true);
+        const char *cols[]={ui.sub<2?TR("保护项","保護項","Level"):TR("请求差值","請求差值","Request"),top[1],delay};
+        const char *rows[]={ui.sub<2?TR("一级","一級","Level 1"):TR("触发","觸發","Trigger"),
+                            ui.sub<2?TR("二级","二級","Level 2"):TR("恢复","恢復","Recovery")};
+        static const uint8_t ids[][4]={
+            {P(OCC1),P(OCC1_DLY),P(OCC2),P(OCC2_DLY)},
+            {P(OCD1),P(OCD1_DLY),P(OCD2),P(OCD2_DLY)},
+            {P(CHGC_THR),P(CHGC_DLY),P(CHGC_REC),P(CHGC_RD)},
+            {P(PCHGC_THR),P(PCHGC_DLY),P(PCHGC_REC),P(PCHGC_RD)}};
+        matrix(cols,rows,ids[ui.sub],2,2,NONE);
+    }
+}
+static void reset_prompt(lv_event_t *e){
+    (void)e;
+    if(available() && !bq_config_df_busy())render(RESET_BQ);
+}
+static void reset_do(lv_event_t *e){
+    (void)e;
+    if(ui.view!=RESET_BQ || !available() || bq_config_df_busy())return;
+    ui.resetting=true;
+    bq_config_request_reset();
+    bq_config_ui_close();
+}
+static void list(void){
+    header(title(ui.group),true);
+    static const uint8_t battery[]={P(DESIGN_CAP),P(CELL_CNT),P(DESIGN_VOLT),P(DESIGN_CWH),P(TERM_VOLT),P(QMAX)};
+    static const uint8_t request[]={P(REQ_ALL),P(REQ_PRE),P(CHG_VOLT),P(T3_TEMP)};
+    static const uint8_t balance[][4]={{P(BAL_CFG),P(BAL_DELTA),P(BAL_INTV),P(BAL_RSOC)},
+        {P(BAL_T1),P(BAL_T26),P(BAL_T7),P(BAL_SLPT)}};
+    static const uint8_t measure[]={P(CAL_CURRENT),P(CAL_CELLV),P(CAL_PACKV),P(TS2_MODE)};
+    static const uint8_t gains[]={P(CC_GAIN),P(CAP_GAIN),P(CELL_GAIN),P(PACK_GAIN),P(CC_OFFSET),P(BOARD_OFFSET)};
+    switch(ui.group){
+    case PACK:tiles(battery,LEN(battery),50);break;
+    case REQUEST:tiles(request,LEN(request),50);break;
+    case PROTECTION:protections();break;
+    case BALANCE:{
+        const char *names[]={TR("均衡条件","均衡條件","Conditions"),TR("时间参数","時間參數","Timing")};
+        tabs(names,2,false);tiles(balance[ui.tab],4,98);break;
+    }
+    case CAL:{
+        const char *names[]={TR("实测校准","實測校準","Calibration"),TR("增益与偏移","增益與偏移","Gains & offsets")};
+        tabs(names,2,false);
+        if(ui.tab)tiles(gains,LEN(gains),98);
+        else tiles(measure,LEN(measure),98);
+        break;
+    }
+    case MAINT:{
+        lv_obj_t *o=button(ui.screen,10,50,460,82,PANEL,open_field,P(SCALE));
+        label(o,TR("容量与电流倍率","容量與電流倍率","Capacity / current scale"),16,INK,LV_ALIGN_LEFT_MID,15,0);
+        char text[24];value_text(text,sizeof text,P(SCALE),current(P(SCALE)));
+        label(o,text,20,ACCENT,LV_ALIGN_RIGHT_MID,-16,0);
+        key(ui.screen,10,139,460,82,available()?TR("重新读取参数","重新讀取參數","Refresh settings"):
+            TR("解锁写入","解鎖寫入","Unlock"),20,PANEL,INK,unlock,0);
+        o=key(ui.screen,10,228,460,82,TR("复位保护板","復位保護板","Reset BQ"),20,PANEL,DANGER,reset_prompt,0);
+        if(!available())lv_obj_add_state(o,LV_STATE_DISABLED);
+        break;
+    }
+    default:break;
+    }
+}
+#include "bq_editor.inc"
 
+static void password_key(lv_event_t *e){
+    int k=arg(e);
+    size_t n=strlen(ui.password);
+    if(k==CLEAR)n=0;
+    else if(k==ERASE){if(n)n--;}
+    else if(n<8 && k<=9)ui.password[n++]=(char)('0'+k);
+    ui.password[n]=0;
+    char mask[9]="********";
+    if(n)mask[n]=0;
+    lv_label_set_text(ui.number,mask);
+}
+static void password_ok(lv_event_t *e){
+    (void)e;
+    if(ui.view!=PASSWORD || !online() || bq_config_df_busy())return;
+    if(*ui.password && !bq_config_set_password(ui.password,(uint8_t)strlen(ui.password)))return;
+    memset(ui.password,0,sizeof ui.password);
+    ui.loaded=false;
+    ui.opened=bq_config_get_open_seq();
+    bq_config_request_open();
+    render(MENU);
+}
+static void password(void){
+    header(TR("解锁 BQ","解鎖 BQ","Unlock BQ"),true);
+    lv_obj_t *o=box(ui.screen,10,50,201,198,PANEL);
+    label(o,TR("输入密码","輸入密碼","Password"),20,INK,LV_ALIGN_CENTER,0,-60);
+    ui.number=label(o,"********",24,INK,LV_ALIGN_CENTER,0,-9);
+    label(o,TR("留空使用已存密码","留空使用已存密碼","Blank uses saved key"),14,SUB,LV_ALIGN_CENTER,0,52);
+    key(ui.screen,10,256,201,54,TR("解锁","解鎖","Unlock"),20,ACTION,WHITE,password_ok,0);
+    keypad(password_key,CLEAR);
+}
+static void unlock(lv_event_t *e){
+    (void)e;
+    if(!online() || bq_config_df_busy())return;
+    if(available() || bq_config_get_status()==BQCFG_ST_WR_FAIL){
+        ui.loaded=false;
+        ui.opened=bq_config_get_open_seq();
+        bq_config_request_probe();
+        render(MENU);
+    }else{
+        memset(ui.password,0,sizeof ui.password);
+        render(PASSWORD);
+    }
+}
+static void open_field(lv_event_t *e){
+    int p=arg(e);
+    if(ui.view!=LIST || !online() || p<0 || p>=NONE || !fields[p].unit || p==P(BAL_SLPT))return;
+    if(!available()){unlock(NULL);return;}
+    float v=current(p);
+    if(!isfinite(v)){
+        if(calibration(p))refresh_live();
+        return;
+    }
+    ui.p=p;
+    ui.before=ui.target=v;
+    ui.replace=true;
+    ui.scale=LV_MAX(1,bq_config_get_scale());
+    make_choices(p);
+    number_text(ui.text,sizeof ui.text,p,v);
+    render(EDIT);
+}
+static void finish(result_t outcome){
+    ui.result=outcome;
+    render(RESULT);
+}
+static bool fresh(void){
+    return available() && ui.scale==LV_MAX(1,bq_config_get_scale()) &&
+        (!calibration(ui.p)||ui.live_seq==bq_config_get_live_seq()) &&
+        same(ui.before,current(ui.p));
+}
+static void review_cb(lv_event_t *e){
+    (void)e;
+    if(ui.view!=EDIT || !modified())return;
+    if(!fresh()){finish(STALE);return;}
+    render(REVIEW);
+}
+static void submit(lv_event_t *e){
+    (void)e;
+    if(ui.view!=REVIEW || !modified())return;
+    if(!fresh() || bq_config_df_busy()){finish(STALE);return;}
+    ui.written=bq_config_get_wr_seq();
+    ui.start=lv_tick_get();
+    // The V7 ABI returns zero for an accepted request on both backends.
+    if(bq_config_request_write(ui.p,ui.target)!=0){finish(REJECTED);return;}
+    ui.loaded=false;
+    render(WRITING);
+}
+static bool matches_readback(void){
+    int p=ui.p;
+    if(p==P(REQ_ALL)){
+        const int32_t all[]={bq_config_get_req_low(),bq_config_get_req_med(),bq_config_get_req_high(),
+            bq_config_get_std_l_low(),bq_config_get_std_l_med(),bq_config_get_std_l_high(),
+            bq_config_get_std_h_low(),bq_config_get_std_h_med(),bq_config_get_std_h_high()};
+        for(unsigned i=0;i<LEN(all);i++)if(!same(all[i],ui.target))return false;
+    }
+    if(p==P(COV))for(int i=0;i<5;i++)if(!same(bq_config_get_cov_mv(i),ui.target))return false;
+    // A calibration request contains a measurement, not the programmed gain.
+    if(calibration(p))return true;
+    return same(ui.actual,ui.target);
+}
+static void result_screen(void){
+    bool pending=ui.view==WRITING,ok=ui.result==VERIFIED;
+    const char *msg;
+    if(pending)msg=ui.written==bq_config_get_wr_seq()?TR("正在写入","正在寫入","Writing"):
+        TR("正在回读核对","正在讀回核對","Checking readback");
+    else switch(ui.result){
+    case VERIFIED:msg=calibration(ui.p)?TR("校准完成","校準完成","Calibration complete"):
+                                  TR("回读一致","讀回一致","Readback matched");break;
+    case REJECTED:msg=TR("请求未受理","請求未受理","Request rejected");break;
+    case MISMATCH:msg=TR("回读不一致","讀回不一致","Readback mismatch");break;
+    case STALE:msg=TR("数据已变更","資料已變更","Data changed");break;
+    case LOST:msg=TR("连接已断开","連線已中斷","Disconnected");break;
+    case TIMEOUT:msg=TR("结果未确认","結果未確認","Result unknown");break;
+    default:msg=TR("写入未核实","寫入未核實","Write unverified");break;
+    }
+    header("BQ",!pending);
+    lv_obj_t *o=box(ui.screen,10,50,460,pending?260:198,PANEL);
+    label(o,msg,20,pending?INK:ok?GREEN:DANGER,LV_ALIGN_CENTER,0,-49);
+    label(o,field_name(ui.p),16,SUB,LV_ALIGN_CENTER,0,-11);
+    if(pending||ok)show_value(o,ui.p,ui.target,460,33,true,INK);
+    else if(ui.result==MISMATCH && ui.p==P(REQ_ALL)){
+        label(o,TR("未能核实全部 9 档","未能核實全部 9 檔","Not all nine levels matched"),16,INK,LV_ALIGN_CENTER,0,33);
+    }else if(ui.result==MISMATCH){
+        char a[28],b[28],s[112];
+        value_text(a,sizeof a,ui.p,ui.target);value_text(b,sizeof b,ui.p,ui.actual);
+        snprintf(s,sizeof s,"%s %s    %s %s",TR("目标","目標","Target"),a,TR("回读","讀回","Read"),b);
+        label(o,s,14,INK,LV_ALIGN_CENTER,0,33);
+    }else label(o,TR("请重新读取后核对","請重新讀取後核對","Refresh before making changes"),16,INK,LV_ALIGN_CENTER,0,33);
+    if(!pending)key(ui.screen,10,256,460,54,TR("返回","返回","Back"),20,ACTION,WHITE,back,0);
+}
+static void reset_dialog(void){
+    header(title(MAINT),true);
+    lv_obj_t *o=box(ui.screen,10,50,460,198,PANEL);
+    label(o,TR("复位 BQ 保护板","復位 BQ 保護板","Reset BQ"),20,DANGER,LV_ALIGN_CENTER,0,-24);
+    label(o,TR("复位将中断连接并退出设置","復位將中斷連線並退出設定",
+        "Reset disconnects BQ and closes settings"),16,INK,LV_ALIGN_CENTER,0,22);
+    key(ui.screen,10,256,200,54,TR("取消","取消","Cancel"),20,PANEL,INK,back,0);
+    key(ui.screen,217,256,253,54,TR("确认复位","確認復位","Reset"),20,WARN,WHITE,reset_do,0);
+}
+static void render(bq_ui_view_t v){
+    ui.view=v;
+    if(v==MENU){
+        lv_obj_clean(ui.pane);
+        menu();
+        if(lv_scr_act()!=ui.settings)lv_scr_load(ui.settings);
+        lv_obj_clean(ui.screen);
+        return;
+    }
+    lv_obj_clean(ui.screen);
+    switch(v){
+    case LIST:list();break;
+    case EDIT:editor();break;
+    case REVIEW:render_review();break;
+    case PASSWORD:password();break;
+    case WRITING:case RESULT:result_screen();break;
+    case RESET_BQ:reset_dialog();break;
+    default:break;
+    }
+    if(lv_scr_act()!=ui.screen)lv_scr_load(ui.screen);
+    lv_obj_invalidate(ui.screen);
+}
+static void back(lv_event_t *e){
+    (void)e;
+    switch(ui.view){
+    case REVIEW:render(EDIT);return;
+    case RESULT:
+        if(!available()){render(MENU);return;}
+        if(ui.group==CAL&&!ui.tab)refresh_live();
+        render(LIST);return;
+    case RESET_BQ:case EDIT:render(LIST);return;
+    case PASSWORD:memset(ui.password,0,sizeof ui.password);break;
+    case WRITING:return;
+    default:break;
+    }
+    render(MENU);
+}
+static void poll(lv_timer_t *t){
+    (void)t;
+    bool on=online();
+    bqcfg_status_t st=bq_config_get_status();
+    uint8_t opened=bq_config_get_open_seq();
+    bool changed=st!=ui.status || ui.online!=on;
+    bqcfg_status_t previous=ui.status;
+    ui.status=st;
+    if(ui.online!=on){
+        ui.online=on;
+        ui.loaded=ui.live=false;
+        ui.opened=opened;
+        if(on)bq_config_request_probe();
+        else{
+            memset(ui.password,0,sizeof ui.password);
+            bq_config_request_close();
+            if(ui.view==WRITING || ui.view==EDIT || ui.view==REVIEW)finish(LOST);
+            else render(MENU);
+            return;
+        }
+    }
+    if(ui.view==WRITING){
+        // Sequence advances on failure too. WR_OK precedes the full re-read.
+        bool done=bq_config_get_wr_seq()!=ui.written;
+        if(st==BQCFG_ST_WR_FAIL || st==BQCFG_ST_UNLOCK_FAIL ||
+           st==BQCFG_ST_OFFLINE || st==BQCFG_ST_IDLE){finish(FAILED);return;}
+        if(done && st==BQCFG_ST_READY && opened!=ui.opened){
+            ui.opened=opened;
+            ui.loaded=true;
+            ui.actual=cached(ui.p);
+            finish(matches_readback()?VERIFIED:MISMATCH);
+        }else if(lv_tick_elaps(ui.start)>30000)finish(TIMEOUT);
+        else if(st!=previous && st==BQCFG_ST_WR_OK)render(WRITING);
+        return;
+    }
+    if(ui.view==MENU && (ui.refresh_menu || ui.detecting!=(g_bq_detect_req!=0) ||
+                         ui.busy!=!!bq_config_df_busy()))changed=true;
+    if(!on){if(changed && ui.view==MENU)render(MENU);return;}
+    if(st!=BQCFG_ST_READY)ui.loaded=false;
+    // A preflight READY may only be the SEC mirror. Wait for a full read.
+    if(st==BQCFG_ST_READY && opened!=ui.opened){
+        ui.opened=opened;
+        ui.loaded=true;
+        changed=true;
+    }
+    if(ui.live_seq!=bq_config_get_live_seq() && ui.view==LIST && ui.group==CAL && !ui.tab){
+        ui.live_seq=bq_config_get_live_seq();
+        ui.live=true;
+        changed=true;
+    }
+    if(changed && (ui.view==MENU || ui.view==LIST))render(ui.view);
+    else if(changed && (ui.view==EDIT || ui.view==REVIEW || ui.view==RESET_BQ))render(MENU);
+}
 void bq_config_ui_open(void){solis_bq_page();}
-
-void solis_bq_mount(lv_obj_t *pane)
-{
-    bqcfg_status_t st;
-    build_categories(pane);
-    build_list_screen();
-    s_timer=lv_timer_create(ui_timer_cb,200,NULL);
-    texts_refresh();
-    /* 进页先探测 SEC：已开的芯片重跑参数读取链(完成后刷显示)；上锁的芯片显
-     * "locked"，等手动解锁按钮+密码框，不自动给钥匙 */
-    st = bq_config_get_status();
-    if((st == BQCFG_ST_READY || st == BQCFG_ST_WR_OK || st == BQCFG_ST_WR_FAIL) &&
-       !s_loaded)
-    {
-        load_caches();   /* 重进：控件销毁过，重填缓存 */
-    }
-    bq_config_preflight();   /* 镜像=已解锁 -> 预置 READY，首帧就显解锁 */
-    st = bq_config_get_status();   /* 重读：preflight 可能把 IDLE 翻成 READY */
-    status_refresh();   /* 定时器边沿可能漏掉(static last_st 还留着) */
-    set_ui_enable(st == BQCFG_ST_READY || st == BQCFG_ST_WR_OK || st == BQCFG_ST_WR_FAIL);
-    bq_config_request_probe();   /* 上锁 -> 显 locked；已开 -> 重读参数 */
+void bq_config_ui_cat_reload(void){
+    if(!ui.settings)bq_config_ui_open();
+    else if(ui.view!=WRITING)render(MENU);
 }
-
-void bq_config_ui_close(void)
-{
-    /* 先切回设置菜单，再销毁 */
+void bq_config_ui_close(void){
     extern void bg_selector_back_to_settings(void);
     bg_selector_back_to_settings();
-
 }
-
-void solis_bq_leave(void)
-{
-    if(!s_cat_screen)return;
-    if(!resetting)bq_config_request_close();
-    resetting=false;
-    if(s_timer){lv_timer_del(s_timer);s_timer=NULL;}
-    if(s_pw_dlg)lv_obj_del(s_pw_dlg);
-    s_cat_screen=NULL;
-    if(s_list_screen != NULL)
-    {
-        lv_obj_del(s_list_screen);
-        s_list_screen = NULL;
+void solis_bq_mount(lv_obj_t *pane){
+    ui.settings=lv_scr_act();
+    ui.pane=pane;
+    ui.screen=box(NULL,0,0,480,320,PAPER);
+    lv_obj_set_style_radius(ui.screen,0,0);
+    ui.online=online();
+    ui.opened=bq_config_get_open_seq();
+    if(ui.online){
+        bq_config_preflight();
+        bq_config_request_probe();
     }
-    s_bqconn_name = s_bqconn_row = s_bqconn_sw = NULL;
-    s_title = NULL;
-    s_list = NULL;
-    s_cat_status = NULL;
-    s_list_status = NULL;
-    for(uint8_t i = 0; i < BQCAT_NUM; i++) s_cat_lbls[i] = NULL;
-    memset(s_rows_ui, 0, sizeof(s_rows_ui));
-    s_rst_btn = NULL;
-    s_rst_lbl = NULL;
-    s_pw_dlg = NULL;
-    s_pw_disp = NULL;
-    s_pw_buf[0] = 0;
-    s_bc_panel = NULL;
-    for(uint8_t b = 0; b < 8; b++) s_bc_btn[b] = NULL;
-    s_slot_cnt = 0;
-    s_active_cat = BQCAT_NUM;
-    /* 会话还活着就保留缓存：重进零总线流量直接显示；会话结束(复位/离线/解锁失败)
-     * 才清掉，行显 --（不装假数据） */
-    {
-        bqcfg_status_t cst = bq_config_get_status();
-        if(cst != BQCFG_ST_READY && cst != BQCFG_ST_WR_OK && cst != BQCFG_ST_WR_FAIL)
-        {
-            s_loaded = 0;
-        }
-    }
+    ui.status=bq_config_get_status();
+    render(MENU);
+    ui.timer=lv_timer_create(poll,150,NULL);
+}
+void solis_bq_leave(void){
+    if(!ui.settings)return;
+    if(!ui.resetting)bq_config_request_close();
+    lv_timer_del(ui.timer);
+    if(lv_scr_act()==ui.screen)lv_scr_load(ui.settings);
+    lv_obj_del(ui.screen);
+    memset(&ui,0,sizeof ui);
 }
 #ifdef SOLIS_SIM
-void check_bq(void){
- if(lv_scr_act()!=s_cat_screen)abort();
- snap("bq");
- lv_obj_t *list=lv_obj_get_parent(s_cat_lbls[0]);
- list=lv_obj_get_parent(list);
- lv_obj_scroll_to_y(list,lv_obj_get_scroll_bottom(list),LV_ANIM_OFF);
- snap("bq-more");
- lv_obj_scroll_to_y(list,0,LV_ANIM_OFF);
- rst_btn_cb(NULL);snap("unlock");pw_close_cb(NULL);
- extern int sim_bq_state;
- sim_bq_state=BQCFG_ST_READY;
- ui_timer_cb(NULL);
- rst_btn_cb(NULL);snap("bq-reset");solis_test_answer(false);
- sim_bq_state=BQCFG_ST_IDLE;
- ui_timer_cb(NULL);
- for(int i=0;i<9;i++){
-    lv_event_send(lv_obj_get_parent(s_cat_lbls[i]),LV_EVENT_CLICKED,NULL);
-    if(lv_scr_act()!=s_list_screen || s_active_cat!=i)abort();
-    char n[24];sprintf(n,"bq%d",i);snap(n);
-    if(i==0){
-        extern int sim_bq_state,sim_bq_writes;
-        sim_bq_state=BQCFG_ST_READY;
-        ui_timer_cb(NULL);
-        s_edit_i[s_slot_param[0]]=10000;
-        row_value_refresh(0);
-        int before=sim_bq_writes;
-        lv_event_send(s_rows_ui[0].wr,LV_EVENT_CLICKED,NULL);
-        snap("bq-write");solis_test_answer(false);
-        if(sim_bq_writes!=before)abort();
-        lv_event_send(s_rows_ui[0].wr,LV_EVENT_CLICKED,NULL);
-        solis_test_answer(true);
-        if(sim_bq_writes!=before+1)abort();
-        sim_bq_state=BQCFG_ST_IDLE;
-        ui_timer_cb(NULL);
-    }
-    if(lv_obj_get_scroll_bottom(s_list)>0){
-        lv_obj_scroll_to_y(s_list,lv_obj_get_scroll_bottom(s_list),LV_ANIM_OFF);
-        lv_obj_update_layout(s_list);
-        if(lv_obj_get_scroll_bottom(s_list)>0)abort();
-    }
-    list_back_cb(NULL);
- }
-
-}
+#include "bq_settings_test.inc"
 #endif
