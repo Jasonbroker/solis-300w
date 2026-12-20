@@ -15,7 +15,7 @@ def linker_script(source, target, *, origin=0x08020000, length=3568*1024):
         ('0x08000000, LENGTH = 4032K', f'0x{origin:08x}, LENGTH = {length//1024}K'),
         ('*(.text)', 'KEEP(*(.text.Reset_Handler))\n    *(.text)'),
         ('*(.text*)', '*(.text*)\n    *(i.* .rev16_text .revsh_text .rrx_text)'),
-        ('*(.rodata*)', '*(.rodata*)\n    *(.constdata)'),
+        ('*(.rodata*)', '*(.rodata*)\n    KEEP(*(.solis_id))\n    *(.constdata)'),
     ]:
         if text.count(old) != 1:
             raise ValueError(f'Unexpected SDK linker script at {old}')

@@ -13,15 +13,10 @@ static void about_open(lv_event_t *e){
     (void)e;
     if(prompt)return;
     lv_obj_t *box=dialog();
-    // Keep the full ID contiguous for the PD300 tool's offline BIN check.
-    static const char id[]="Solis " SOLIS_VERSION " / " APP_FW_VERSION;
-    const char *base=id+sizeof("Solis " SOLIS_VERSION " / ")-1;
-    lv_obj_set_pos(sample_text(box,"Solis",&lv_font_montserrat_16,sol(INK)),16,18);
+    lv_obj_align(sample_text(box,"Solis",&lv_font_montserrat_24,sol(INK)),
+                 LV_ALIGN_TOP_MID,0,16);
     lv_obj_align(sample_text(box,SOLIS_VERSION,&lv_font_montserrat_16,sol(ACCENT)),
-                 LV_ALIGN_TOP_RIGHT,-16,18);
-    sample_box(box,16,51,340,1,0,sol(LINE));
-    caption(box,solis_tr("原厂版本","原廠版本","Original firmware"),16,65,SUB);
-    lv_obj_align(sample_text(box,base,&lv_font_montserrat_16,sol(SUB)),LV_ALIGN_TOP_RIGHT,-16,66);
+                 LV_ALIGN_TOP_MID,0,56);
     key(box,12,100,348,46,lang_confirm(),SOFT,INK,close_dialog_cb,0);
 }
 

@@ -60,7 +60,7 @@ def firmware(path, digest, initial_bl2=False, probe_bl2=False, loader_bl2=False)
         require(data[0x20040:0x20048] != b'SLV7BL2\1', 'BL2 初装必须单独指定')
         version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ / V[0-9.]+', data)
     require(version, '找不到 Solis 版本')
-    print(version.group().decode(), len(data), 'bytes', digest, flush=True)
+    print(version.group().partition(b' / ')[0].decode(), len(data), 'bytes', digest, flush=True)
     return data
 
 

@@ -56,6 +56,10 @@ extern void trace_boot(unsigned stage);
 #include "dc_ctrl.h"            /* DC 输出控制 */
 #include "input_ctrl.h"         /* DC 输入/MPPT 控制 */
 
+/* PD300 reads this legacy image identifier directly from the BIN. */
+static const char image_id[] __attribute__((used,section(".solis_id"))) =
+    "Solis " SOLIS_VERSION " / " APP_FW_VERSION;
+
 lv_ui guider_ui;
 
 /* 任务句柄 */
