@@ -77,6 +77,27 @@ class TestDisk(unittest.TestCase):
 
 
 class TestUSB(unittest.TestCase):
+    def test_probe_identity(self):
+        dev={'IOObjectClass':'IOUSBHostDevice','idVendor':0x2e3c,'idProduct':f.APP,
+             'USB Product Name':'Solis BL2','USB Serial Number':'A'*12,'bcdDevice':0x0303}
+        with patch('flash.plist',return_value=[dev]):
+            self.assertEqual(f.detect('A'*12,probe=True),(f.APP,None))
+            with self.assertRaises(ValueError): f.detect('A'*12)
+            dev['bcdDevice']=0x0302
+            with self.assertRaises(ValueError): f.detect('A'*12,probe=True)
+
+    @patch('flash.time.sleep')
+    @patch('flash.check',return_value=None)
+    @patch('flash.detect',side_effect=[(f.BOOT,'disk7s1'),(f.APP,None)])
+    @patch('flash.sp.run')
+    def test_probe_does_not_request_reboot(self,run,*unused):
+        run.return_value=SimpleNamespace(stdout='Solis BL2  '+ 'A'*12+'\nBL2 P01',stderr='',returncode=0)
+        f.run_session(SimpleNamespace(serial='A'*12,bin='mock',sha256='test',check=False,
+                                      initial_bl2=False,probe_bl2=True))
+        cmds=[call.args[0] for call in run.call_args_list]
+        self.assertEqual(cmds[1][-3:],['--probe-bl2','--write','disk7s1'])
+        self.assertEqual([cmd[1] for cmd in cmds],['-v','/usr/bin/python3','--status'])
+
     def test_selection(self):
         device = {'IOObjectClass': 'IOUSBHostDevice', 'idVendor': 0x2e3c, 'idProduct': f.BOOT, 'USB Product Name': 'LBDZ Storage',
                   'USB Serial Number': 'A'*12, 'IORegistryEntryChildren': [{'BSD Name':'disk7s1'}]}

@@ -21,3 +21,12 @@ const uint16_t *capture(unsigned p,unsigned link,unsigned current,unsigned pct,
     assert(lit==1 && writes==updates);
     return &lcd[0][0];
 }
+
+#ifdef BL2_PROBE
+#include "probe.h"
+const uint16_t *probe_frame(unsigned connected,unsigned step,unsigned image){
+    probe_status p={.step=step,.auth=P_OK,.spi=P_OK,.journal=P_EMPTY,.image=image,.mib=8};
+    probe_display(&p,connected);
+    return &lcd[0][0];
+}
+#endif

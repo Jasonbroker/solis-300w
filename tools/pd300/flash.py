@@ -25,7 +25,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def firmware(path, digest, initial_bl2=False):
+def firmware(path, digest, initial_bl2=False, probe_bl2=False):
     data = Path(path).read_bytes()
     require(hashlib.sha256(data).hexdigest() == digest.lower(), '固件 SHA-256 不匹配')
     require(524 <= len(data) < 0x37c000, '固件长度异常')
@@ -33,6 +33,15 @@ def firmware(path, digest, initial_bl2=False):
     require(0x20000000 < vectors[0] <= 0x20060000 and vectors[0] % 8 == 0
             and vectors[1] and all(not x or (x & 1 and 0x8020000 <= x < 0x8020000 + len(data))
                                    for x in vectors[1:]), '不符合 V7 应用向量表')
+    if probe_bl2:
+        require(not initial_bl2 and 572 < len(data) <= 0x20000 and len(data)%4==0 and
+                data[-48:-32]==b'SOLIS-BL2-P01-V7' and
+                hashlib.sha256(data[:-32]).digest()==data[-32:] and
+                all(not v or v < 0x08020000+len(data)-48 for v in vectors[1:]),
+                '仅接受独立 V7 BL2 P01 诊断包')
+        print('Solis BL2 P01 / V7',len(data),'bytes',digest,flush=True)
+        return data
+    require(data[-48:-32]!=b'SOLIS-BL2-P01-V7', 'BL2 P01 需要 --probe-bl2')
     if initial_bl2:
         # The first install is an explicit, separate operation. Neither
         # a raw slot nor a signed update alone is a V7 application.
@@ -167,7 +176,7 @@ def descendants(node):
         yield from descendants(child)
 
 
-def detect(serial):
+def detect(serial, *, probe=False):
     devices = plist('/usr/sbin/ioreg', '-arc', 'IOUSBHostDevice', '-l', '-w0')
     matches = [d for root in devices for d in descendants(root)
                if d.get('IOObjectClass') == 'IOUSBHostDevice' and d.get('idVendor') == 0x2e3c and
@@ -177,6 +186,10 @@ def detect(serial):
         return None, None
     dev = matches[0]
     mode = dev['idProduct']
+    if probe and mode==APP:
+        require(dev.get('USB Serial Number')==serial and dev.get('USB Product Name')=='Solis BL2'
+                and dev.get('bcdDevice')==0x0303, '未匹配 BL2 P01 诊断设备')
+        return APP,None
     require(dev.get('USB Serial Number') == serial and
             dev.get('USB Product Name') == ('Solis 3 USB' if mode == APP else 'LBDZ Storage'),
             'USB 产品名或序列号不匹配')
@@ -214,7 +227,7 @@ def write_device(args):
         size = struct.unpack('<I', fcntl.ioctl(fd, 0x40046418, bytes(4)))[0]
         count = struct.unpack('<Q', fcntl.ioctl(fd, 0x40086419, bytes(8)))[0]
         require((size, count) == (BLOCK, COUNT), '打开的分区块大小或容量不符')
-        data = firmware(args.bin, args.sha256, args.initial_bl2)
+        data = firmware(args.bin, args.sha256, args.initial_bl2, args.probe_bl2)
         writes = plan(fd, data)
         require(not check(args.serial, disk) and stat.S_ISBLK(os.fstat(fd).st_mode)
                 and os.fstat(fd).st_rdev == os.stat(path).st_rdev, '分区变化或重新挂载')
@@ -227,7 +240,11 @@ def write_device(args):
 
 def update(args):
     require(os.geteuid() != 0, '请勿用 sudo 运行主程序')
-    firmware(args.bin, args.sha256, args.initial_bl2)
+    firmware(args.bin, args.sha256, args.initial_bl2, args.probe_bl2)
+    if args.probe_bl2:
+        mode,disk=detect(args.serial)
+        require(mode==BOOT and disk and re.fullmatch(r'disk[0-9]+s1',disk),'P01 仅从已确认的原厂升级分区安装')
+        check(args.serial,disk)
     if args.check:
         print('只读检查', detect(args.serial))
         return
@@ -237,6 +254,7 @@ def update(args):
 
 
 def run_session(args):
+    probe=getattr(args,'probe_bl2',False)
     print('请授权访问升级分区。请开启 USB IAP，停在首页并断开负载。', flush=True)
     sp.run(['/usr/bin/sudo', '-v'], check=True)
     print('等待 PD300 接入，Ctrl+C 可在写入前取消', flush=True)
@@ -244,6 +262,7 @@ def run_session(args):
     sent = False
     while time.monotonic() < deadline:
         mode, disk = detect(args.serial)
+        require(not probe or mode==BOOT, 'P01 仅可手动进入原厂 BL 后安装')
         if mode == APP and not sent:
             sp.run([USB, '--enter', args.serial], check=True, timeout=8)
             sent = True
@@ -256,7 +275,8 @@ def run_session(args):
             require(not check(args.serial, disk), '卸载失败')
             sp.run(['/usr/bin/sudo', '/usr/bin/python3', '-I', HERE / 'flash.py',
                     args.bin, '--serial', args.serial, '--sha256', args.sha256,
-                    *(['--initial-bl2'] if args.initial_bl2 else []), '--write', disk], check=True)
+                    *(['--initial-bl2'] if args.initial_bl2 else []),
+                    *(['--probe-bl2'] if probe else []), '--write', disk], check=True)
             break
         time.sleep(0.5)
     else:
@@ -264,8 +284,13 @@ def run_session(args):
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         time.sleep(1)
-        if detect(args.serial)[0] == APP:
+        if detect(args.serial,probe=probe)[0] == APP:
             status = sp.run([USB, '--status'], capture_output=True, text=True, timeout=8)
+            if probe:
+                if args.serial in status.stdout and 'BL2 P01' in status.stdout and status.returncode==0:
+                    print(status.stdout.strip(),flush=True)
+                    return
+                continue
             if args.initial_bl2 and 'BL2 slot A' not in status.stdout:
                 continue
             if args.serial in status.stdout and ('Ready' in status.stdout or 'Busy.' in status.stderr):
@@ -278,7 +303,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('bin', type=Path)
     parser.add_argument('--serial', required=True)
-    parser.add_argument('--initial-bl2', action='store_true', help='仅用于首次安装经过验证的 V7 BL2+A 组合包')
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument('--probe-bl2', action='store_true', help='仅用于原厂升级分区安装 P01 只读诊断包')
+    variant.add_argument('--initial-bl2', action='store_true', help='仅用于首次安装经过验证的 V7 BL2+A 组合包')
     parser.add_argument('--sha256', required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--check', action='store_true')

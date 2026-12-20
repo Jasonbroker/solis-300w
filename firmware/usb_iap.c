@@ -9,14 +9,15 @@
 static int open_board(libusb_device *dev,libusb_device_handle **out,char serial[64]){
     struct libusb_device_descriptor d;
     if(libusb_get_device_descriptor(dev,&d) || d.idVendor!=0x2e3c ||
-       d.idProduct!=0x5760 || (d.bcdDevice!=0x0300 && d.bcdDevice!=0x0301))return 0;
+       d.idProduct!=0x5760 || (d.bcdDevice!=0x0300 && d.bcdDevice!=0x0301 && d.bcdDevice!=0x0303))return 0;
     struct libusb_config_descriptor *cfg;
     if(libusb_get_active_config_descriptor(dev,&cfg))return 0;
+    int protocol=d.bcdDevice==0x0303 ? 4 : d.bcdDevice==0x0301 ? 2 : 1;
     int ok=cfg->bNumInterfaces==1 && cfg->interface[0].num_altsetting==1;
     if(ok){
         const struct libusb_interface_descriptor *i=cfg->interface[0].altsetting;
         ok=i->bInterfaceNumber==0 && i->bNumEndpoints==0 && i->bInterfaceClass==0xff &&
-           i->bInterfaceSubClass==0x53 && i->bInterfaceProtocol==(d.bcdDevice==0x0301 ? 2 : 1);
+           i->bInterfaceSubClass==0x53 && i->bInterfaceProtocol==protocol;
     }
     libusb_free_config_descriptor(cfg);
     if(!ok)return 0;
@@ -24,14 +25,15 @@ static int open_board(libusb_device *dev,libusb_device_handle **out,char serial[
     int result=libusb_open(dev,&h);
     if(result){fprintf(stderr,"USB: %s\n",libusb_error_name(result));return 0;}
     unsigned char name[64];
-    if(libusb_get_string_descriptor_ascii(h,d.iProduct,name,sizeof name)!=11 ||
-       strcmp((char*)name,"Solis 3 USB") ||
+    const char *product=protocol==4?"Solis BL2":"Solis 3 USB";
+    if(libusb_get_string_descriptor_ascii(h,d.iProduct,name,sizeof name)!=(int)strlen(product) ||
+       strcmp((char*)name,product) ||
        libusb_get_string_descriptor_ascii(h,d.iSerialNumber,(unsigned char*)serial,64)!=12){
         libusb_close(h);
         return 0;
     }
     *out=h;
-    return d.bcdDevice==0x0301 ? 2 : 1;
+    return protocol;
 }
 int main(int argc,char **argv){
     int enter=argc==3 && !strcmp(argv[1],"--enter") && strlen(argv[2])==12;
@@ -54,7 +56,7 @@ int main(int argc,char **argv){
         libusb_device_handle *h;
         int found=open_board(devices[i],&h,serial);
         if(!found)continue;
-        printf("Solis 3 USB  %s\n",serial);
+        printf("%s  %s\n",found==4?"Solis BL2":"Solis 3 USB",serial);
         if((enter || hold || restore) && strcmp(argv[2],serial)){libusb_close(h);continue;}
         if(board){
             libusb_close(h);
@@ -64,6 +66,16 @@ int main(int argc,char **argv){
         protocol=found;
     }
     if(!board){fprintf(stderr,"No matching Solis 3 USB device.\n");goto done;}
+    if(protocol==4){
+        if(enter || hold || restore){fprintf(stderr,"P01 is read-only.\n");goto done;}
+        uint8_t p[16];
+        int n=libusb_control_transfer(board,0xc0,0x63,0x3244,0,p,sizeof p,1500);
+        if(n!=sizeof p || memcmp(p,"SP01",4)){fprintf(stderr,"Invalid P01 reply.\n");goto done;}
+        printf("BL2 P01  stage=%u auth=%u code=%u spi=%u JEDEC=%02X%02X%02X %uMiB journal=%u A=%u\n",
+               p[4],p[5],p[13],p[6],p[10],p[11],p[12],p[9],p[7],p[8]);
+        code=0;
+        goto done;
+    }
     if(protocol==2 && enter){
         fprintf(stderr,"Use loader/send.py for a development application.\n");
         goto done;

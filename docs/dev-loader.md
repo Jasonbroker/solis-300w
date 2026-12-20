@@ -59,7 +59,23 @@ python3 loader/send.py build/loader/slot-B.sdev --check \
   --serial "$SERIAL" --sha256 "$SHA256" --public-key build/loader/signer.pub
 ```
 
-## 上板前还要确认
+## P01 独立启动诊断
+
+2026-12-20 在一块 V7 上，原厂 BL 写入 BL2 + A 组合包后重启黑屏。硬件 RESET 能回原厂升级。随后单独装入 63,032 字节的 P01，同一设备从原厂入口启动并回报授权通过、EF4017（8 MiB）、启动记录空白、A 区验签通过。该 A 区来自先前的组合包。空白日志不能证明整个虚拟盘空闲，也不能证明 A 应用可运行。尚未确认黑屏根因。
+
+P01 停在只读诊断页，不执行应用、不开启充电任务、不接受固件传输。退出依赖硬件进入原厂 BL。只在空载实验板上使用。P01 需要上次签名所用的公钥文件，不能用新生成的临时公钥判断旧 A 区。先保存原始组合包、应用和公钥。编译时检查链接结果，不允许包含升级写入和跳转函数。
+
+```sh
+python3 loader/build_loader.py --probe /path/to/previous/signer.pub
+(cd build/loader/probe && shasum -a 256 -c SHA256SUMS)
+../tools/pd300/pd300 build/loader/probe/probe-v7.bin --probe-bl2 --serial "$SERIAL" --sha256 "$SHA256" --check
+```
+
+仅在确认设备已进入原厂升级并核对预检结果后去掉 --check 执行一次。异常时停止。启动后用 tools/pd300/build/usb_iap --status 读取 P01，实际顺序为 2 屏幕初始化、1 授权检查、3 读取片外芯片、4 读取日志、5 验证已有 A、6 停留诊断页。结果 0 表示待检查，1 通过，2 异常，3 未发现固件头，4 空白日志，5 和 6 对应已记录的 A 和 B。P01 不能参与 A/B 传输。
+
+可选的 python3 loader/test_arm_start.py 需要 Unicorn 2.1.4 和 pyelftools。使用编译好的 BL2 与两个签名应用，从模拟的稳定记录开始执行 ARM 指令，检查选区、验签、向量表、堆栈与到达应用 SystemInit 入口。测试不模拟原厂启动、板级授权和外设初始化。
+
+## 下一步实机验证
 
 - 原厂 BL 对应用头、长度及整包校验的实际要求，特别是写入备用区后能否再次跳转。确认独立于应用的原厂恢复入口可用后才做初装实验。
 - 实际 Flash 型号、虚拟盘占用及现有数据备份。若已有文件系统，先规划分区迁移。首次安装和替换旧 BL2 版本时还要核对残留的槽位状态。

@@ -1,4 +1,7 @@
 #include "loader.h"
+#ifdef BL2_PROBE
+#include "probe.h"
+#endif
 #include "at32f435_437_board.h"
 #include "at32f435_437_clock.h"
 #include "spi_flash.h"
@@ -8,6 +11,7 @@ static int writable=-1;
 const uint8_t *slot_data(unsigned slot){
     return (const uint8_t *)(uintptr_t)slot_base(slot);
 }
+#ifndef BL2_PROBE
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame){
     if(slot>1 || (int)slot!=writable || offset%FRAME || offset>SLOT_LEN-FRAME)
         return false;
@@ -46,9 +50,13 @@ static void start(unsigned slot){
                    : : "r"(v[0]),"r"(v[1]),"r"(0u) : "memory");
     __builtin_unreachable();
 }
+#endif
 int main(void){
     SCB->VTOR=BL2_BASE;
     wk_system_clock_config();
+#ifdef BL2_PROBE
+    probe_run();
+#else
     if(app_uid_verify_check())for(;;)__WFI();
     spi_flash_init();
     boot_state s;
@@ -77,4 +85,5 @@ int main(void){
         start((unsigned)slot);
     }
     for(;;)__WFI();
+#endif
 }

@@ -1,6 +1,11 @@
 // Vendor EP0, no MSC or host block device. Only the main loop writes flash.
 #include "loader.h"
+#ifdef BL2_PROBE
+#include "probe.h"
+static const probe_status *probe;
+#else
 #include "signer.h"
+#endif
 #include "monitor.h"
 #include "at32f435_437_board.h"
 #include "at32f435_437_clock.h"
@@ -30,10 +35,14 @@ static usbd_desc_t *none(void){return NULL;}
 static usbd_desc_handler desc;
 
 enum { FREE, FILLING, READY, PROCESSING };
-static volatile unsigned mailbox, index_rx, next, state;
+static volatile unsigned mailbox;
+#ifndef BL2_PROBE
+static volatile unsigned index_rx, next, state;
 static unsigned target;
-static volatile bool connected;
+
 static uint8_t frame[FRAME] __attribute__((aligned(4)));
+#endif
+static volatile bool connected;
 static usb_sts_type configured(void *ctx){
     (void)ctx;
     connected=true;
@@ -55,8 +64,10 @@ static usb_sts_type event(void *ctx,usbd_event_type e){
 static usb_sts_type setup(void *ctx,usb_setup_type *q){
     usbd_core_type *dev=ctx;
     static uint32_t zero;
+#ifndef BL2_PROBE
     static uint8_t answer[12] __attribute__((aligned(4)))={'S','L','B','2',1};
     if(mailbox==FILLING)mailbox=FREE; // superseded SETUP
+#endif
     if(dev->conn_state==USB_CONN_STATE_CONFIGURED){
         if(q->bmRequestType==0x81 && !q->wIndex && !q->wValue &&
            ((q->bRequest==10 && q->wLength==1)||(q->bRequest==0 && q->wLength==2))){
@@ -65,6 +76,15 @@ static usb_sts_type setup(void *ctx,usb_setup_type *q){
         }
         if(q->bmRequestType==1 && q->bRequest==11 && !q->wIndex && !q->wValue && !q->wLength)
             return USB_OK;
+#ifdef BL2_PROBE
+        if(q->bmRequestType==0xc0 && q->bRequest==0x63 && q->wValue==0x3244 &&
+           !q->wIndex && q->wLength==sizeof *probe){
+            static probe_status snapshot __attribute__((aligned(4)));
+            snapshot=*probe;
+            usbd_ctrl_send(dev,(uint8_t *)&snapshot,sizeof snapshot);
+            return USB_OK;
+        }
+#else
         if(q->bmRequestType==0xc0 && q->bRequest==0x60 && q->wValue==0x3244 &&
            !q->wIndex && q->wLength==sizeof answer){
             answer[5]=target;
@@ -87,10 +107,12 @@ static usb_sts_type setup(void *ctx,usb_setup_type *q){
             usbd_ctrl_recv(dev,frame,FRAME);
             return USB_OK;
         }
+#endif
     }
     usbd_ctrl_unsupport(dev);
     return USB_FAIL;
 }
+#ifndef BL2_PROBE
 static usb_sts_type received(void *ctx){
     usbd_core_type *dev=ctx;
     if(mailbox==FILLING){
@@ -105,17 +127,15 @@ static usb_sts_type received(void *ctx){
     }
     return USB_OK;
 }
+#endif
 static usbd_class_handler control={
     .init_handler=configured,.clear_handler=clear,.setup_handler=setup,
-    .ept0_rx_handler=received,.event_handler=event
+#ifndef BL2_PROBE
+    .ept0_rx_handler=received,
+#endif
+    .event_handler=event
 };
-static void verifying(uint32_t length){
-    unsigned kib=(length+1023)/1024;
-    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0});
-}
-void usb_receive(boot_state s){
-    receiver r={.state=s,.before_verify=verifying};
-    target=s.slot^1;
+static void connect_usb(void){
     desc=cdc_msc_desc_handler;
     desc.get_device_descriptor=dev_desc;
     desc.get_device_configuration=cfg_desc;
@@ -124,8 +144,6 @@ void usb_receive(boot_state s){
     desc.get_device_interface_string=name_desc;
     desc.get_device_qualifier=none;
     desc.get_device_other_speed=none;
-    panel_begin();
-    screen_render((screen_view){.phase=WAIT_USB,.current=s.slot,.seconds=USB_TIMEOUT_MS/1000});
     usb_gpio_config();
     crm_periph_clock_enable(OTG_CLOCK,TRUE);
     usb_clock48m_select(USB_CLK_HICK);
@@ -134,6 +152,27 @@ void usb_receive(boot_state s){
     __enable_irq();
     usbd_init(&otg_core_struct,USB_FULL_SPEED_CORE_ID,USB_ID,&control,&desc);
     usb_connect(otg_core_struct.usb_reg);
+}
+
+#ifdef BL2_PROBE
+void probe_connect(const probe_status *status){
+    probe=status;
+    device[12]=3;
+    config[16]=4;
+    connect_usb();
+}
+bool probe_connected(void){return connected;}
+#else
+static void verifying(uint32_t length){
+    unsigned kib=(length+1023)/1024;
+    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0});
+}
+void usb_receive(boot_state s){
+    receiver r={.state=s,.before_verify=verifying};
+    target=s.slot^1;
+    panel_begin();
+    screen_render((screen_view){.phase=WAIT_USB,.current=s.slot,.seconds=USB_TIMEOUT_MS/1000});
+    connect_usb();
     uint32_t last=ms, start=ms, painted=ms;
     bool was_connected=false;
     for(;;){
@@ -182,3 +221,4 @@ void usb_receive(boot_state s){
     }while(ms-shown<(ok?1800u:3500u));
     usb_disconnect(otg_core_struct.usb_reg);
 }
+#endif

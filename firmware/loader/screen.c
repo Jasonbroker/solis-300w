@@ -1,6 +1,9 @@
 // Same strip renderer on the MCU and in the host preview. Coordinates use
 // inclusive starts and exclusive ends. Only changed strips cross SPI1.
 #include "screen.h"
+#ifdef BL2_PROBE
+#include "probe.h"
+#endif
 #include <stddef.h>
 
 enum face { HAN, NOTE, TEXT, LOGO, DIGIT, PERCENT, SLOT };
@@ -195,3 +198,45 @@ void screen_render(screen_view v){
     painted=true;
     prev=v;
 }
+
+#ifdef BL2_PROBE
+static void row(int base,const uint16_t *name,unsigned result,unsigned mib){
+    label(37,base,TEXT,name,SUB);
+    const uint16_t *s;
+    unsigned color=GREEN;
+    switch(result){
+        case P_OK:s=u"通过";break;
+        case P_FAIL:s=u"未通过";color=RED;break;
+        case P_ABSENT:s=u"未发现";color=SUB;break;
+        case P_EMPTY:s=u"空白";color=SUB;break;
+        case P_SLOT_A:s=u"A 区";break;
+        case P_SLOT_B:s=u"B 区";break;
+        default:s=u"待检查";color=SUB;break;
+    }
+    if(mib){
+        int x=442-label(0,0,TEXT,u" MiB",0)-number(0,0,TEXT,mib,0);
+        x=number(x,base,TEXT,mib,GREEN);
+        label(x,base,TEXT,u" MiB",GREEN);
+    }else label(442-label(0,0,TEXT,s,0),base,TEXT,s,color);
+}
+
+void probe_display(const probe_status *p,bool connected){
+    static bool lit;
+    header(connected);
+    begin(62,92);
+    row(99,u"硬件授权",p->auth,0);
+    row(140,u"片外存储",p->spi,p->mib);
+    present();
+    begin(154,92);
+    row(181,u"启动记录",p->journal,0);
+    row(222,u"A 区验签",p->image,0);
+    present();
+    begin(246,74);
+    label(22,291,HAN,BIG("引导程序已启动"),WHITE);
+    const uint16_t *msg=p->step==STOPPED?u"P01  只读诊断":p->step==AUTH?u"正在验证授权":
+        p->step==SPI?u"正在初始化存储":p->step==JOURNAL?u"正在读取记录":u"正在验证固件";
+    label(458-label(0,0,TEXT,msg,0),290,TEXT,msg,AMBER);
+    present();
+    if(!lit){panel_light();lit=true;}
+}
+#endif

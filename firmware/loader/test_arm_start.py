@@ -1,0 +1,55 @@
+"""Trace the built BL2's slot selection and handoff, stopping before peripheral init.
+
+Optional: Unicorn 2.1.4, pyelftools and a completed A/B build. This cannot
+test the factory BL, physical state journal, hardware UID or clock startup.
+"""
+import os
+from pathlib import Path
+import struct
+from elftools.elf.elffile import ELFFile
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
+from unicorn.arm_const import (UC_CPU_ARM_CORTEX_M4, UC_ARM_REG_SP, UC_ARM_REG_LR,
+                               UC_ARM_REG_R0, UC_ARM_REG_PC)
+
+os.chdir(Path(__file__).resolve().parents[1])
+out = Path('build/loader')
+if not __debug__: raise RuntimeError('Requires asserts')
+
+
+def symbols(path):
+    with path.open('rb') as stream:
+        table = ELFFile(stream).get_section_by_name('.symtab')
+        return {s.name: s['st_value'] for s in table.iter_symbols() if s.name}
+
+
+def trace(slot):
+    boot = symbols(out/'boot.elf')
+    app = symbols(out/'AB'[slot]/'app.elf')
+    base = (0x08040000, 0x08200000)[slot]
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
+    cpu.mem_map(0x08000000, 0x400000)
+    cpu.mem_map(0x20000000, 0x60000)
+    cpu.mem_map(0xe000e000, 0x2000)
+    cpu.mem_write(0x08020000, (out/'boot.bin').read_bytes())
+    cpu.mem_write(base, (out/f"slot-{'AB'[slot]}.sdev").read_bytes())
+    cpu.mem_write(boot['_sdata'], bytes(cpu.mem_read(boot['_sidata'],boot['_edata']-boot['_sdata'])))
+    cpu.reg_write(UC_ARM_REG_SP, 0x2005fff8)
+    cpu.reg_write(UC_ARM_REG_LR, 0x08000101)
+    cpu.reg_write(UC_ARM_REG_R0, 0x20050000)
+    # Entry point for this test is a decoded STABLE record. The real
+    # choose_image() still has to validate the entire signed slot.
+    cpu.mem_write(0x20050000, struct.pack('<3I',0,slot,0))
+    cpu.emu_start(boot['choose_image']|1, 0x08000100, timeout=12000000)
+    assert cpu.reg_read(UC_ARM_REG_PC)==0x08000100 and cpu.reg_read(UC_ARM_REG_R0)==slot
+    init = app['SystemInit'] & ~1
+    cpu.emu_start(boot['start']|1, init, timeout=2000000)
+    vtor, = struct.unpack('<I', cpu.mem_read(0xe000ed08,4))
+    assert vtor == base+1024 and cpu.reg_read(UC_ARM_REG_PC)==init
+    assert cpu.reg_read(UC_ARM_REG_SP)==app['_estack']
+    print('slot', 'AB'[slot], 'VTOR', hex(vtor), 'entered SystemInit', hex(init))
+
+
+if __name__=='__main__':
+    trace(0)
+    trace(1)

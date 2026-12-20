@@ -40,19 +40,25 @@ def signed(key,slot,data):
 
 def run(*cmd): sp.run(cmd,check=True)
 
-def build(key,install=False):
+def build(key,install=False,probe_pub=None):
+    probe=probe_pub is not None
+    out=OUT/'probe' if probe else OUT
+    out.mkdir(exist_ok=True)
+    if probe and (install or key or len(probe_pub)!=32):
+        raise ValueError('Probe only needs the previously used 32-byte public key')
     mono=crypto()
-    glyphs.generate(OUT)
-    public=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
-    (OUT/'signer.h').write_text('static const unsigned char signer[32] __attribute__((aligned(4)))={'+','.join(map(str,public))+'};\n')
-    (OUT/'signer.pub').write_bytes(public)
+    glyphs.generate(out)
+    public=probe_pub if probe else key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
+    (out/'signer.h').write_text('static const unsigned char signer[32] __attribute__((aligned(4)))={'+','.join(map(str,public))+'};\n')
+    (out/'signer.pub').write_bytes(public)
     inputs=json.loads((OUT/'A/inputs.json').read_text())
     cc=inputs['cc']
     opts=[cc,*inputs['cpu']]
-    flags=[*inputs['flags'],'-I'+str(mono),'-I'+str(mono/'optional'),'-I'+str(OUT),
+    flags=[*inputs['flags'],'-I'+str(mono),'-I'+str(mono/'optional'),'-I'+str(out),
            '-Os','-ffunction-sections','-fdata-sections','-fshort-enums','-fshort-wchar',
            '-fno-strict-aliasing','-fcommon','-Werror=implicit-function-declaration']
-    sysfile=OUT/'startup.c'
+    if probe:flags.append('-DBL2_PROBE')
+    sysfile=out/'startup.c'
     system=(OUT/'A/system_at32f435_437.c').read_bytes()
     if system.count(b'0x40400')!=1: raise ValueError('Unexpected startup code')
     sysfile.write_bytes(system.replace(b'0x40400',b'0x20000'))
@@ -64,7 +70,7 @@ def build(key,install=False):
     # The SDK startup pulls every IRQ implementation from the single-object
     # power library, including LCD DMA and RTOS handlers. BL2 enables only USB
     # and SysTick. Keep the vendor vector positions, reserved zeros and CRT.
-    startup=OUT/'vectors.s'
+    startup=out/'vectors.s'
     template=Path(inputs['template']).parent.parent/'startup_at32f435_437.s'
     def handler(match):
         name=match.group(2)
@@ -73,25 +79,42 @@ def build(key,install=False):
         return match.group(1)+b'BL2_Default'
     code=re.sub(rb'(?m)^([ \t]*\.word[ \t]+)(\w+Handler)\b',handler,template.read_bytes())
     startup.write_bytes(code+b'\n.thumb_set BL2_Default,Default_Handler\n')
-    for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in ('state','receiver','usb','boot','screen','panel','monitor')],
+    modules=['state','receiver','usb','boot','screen','panel','probe' if probe else 'monitor']
+    for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in modules],
                 mono/'monocypher.c',mono/'optional/monocypher-ed25519.c']:
-        dest=OUT/(src.name+'.o')
+        dest=out/(src.name+'.o')
         run(*opts,*flags,'-c',src,'-o',dest)
         objects.append(dest)
-    script=OUT/'boot.ld'
+    script=out/'boot.ld'
     linker_script(Path(inputs['template']),script,origin=BL2,length=BASES[0]-BL2)
-    elf=OUT/'boot.elf'
-    run(*opts,'-T'+str(script),'-Wl,--gc-sections,-Map='+str(OUT/'boot.map'),
+    elf=out/'boot.elf'
+    run(*opts,'-T'+str(script),'-Wl,--gc-sections,-Map='+str(out/'boot.map'),
         '--specs=nosys.specs',*objects,inputs['library'],'-lm','-o',elf)
     run(cc[:-3]+'size',elf)
-    run(cc[:-3]+'objcopy','-O','binary',elf,OUT/'boot.bin')
-    bl=(OUT/'boot.bin').read_bytes()
+    run(cc[:-3]+'objcopy','-O','binary',elf,out/'boot.bin')
+    bl=(out/'boot.bin').read_bytes()
     words=struct.unpack_from('<131I',bl)
     if (not 524<len(bl)<=BASES[0]-BL2 or words[0]!=0x2005fff8 or not words[1] or
         len(set((words[1],words[2],words[15],words[83])))!=4 or
         not all(v==0 or (BL2<=v<BL2+len(bl) and v%2) for v in words[1:]) or
         public not in bl or struct.pack('<I',0x0839e000) in bl):
         raise ValueError('BL2 vector, public key or legacy marker check')
+    if probe:
+        # GC must remove *all* mutating APIs from this executable.
+        names={line.split()[-1] for line in sp.check_output([cc[:-3]+'nm',elf],text=True).splitlines() if line.split()}
+        forbidden={'slot_write','state_save','receive_frame','choose_image','start','flash_unlock',
+                   'flash_sector_erase','flash_word_program','spi_flash_write','spi_flash_sector_erase',
+                   'spi_flash_write_enable','usb_receive'}
+        if forbidden & names or not {'probe_run','probe_display','app_uid_verify_check','image_valid'}<=names:
+            raise ValueError(f'Probe access check: {sorted(forbidden & names)}')
+        data=bl+b'SOLIS-BL2-P01-V7'
+        target=out/'probe-v7.bin'
+        target.write_bytes(data+hashlib.sha256(data).digest())
+        if target.stat().st_size>BASES[0]-BL2:raise ValueError('Probe crosses into slot A')
+        digest=hashlib.sha256(target.read_bytes()).hexdigest()
+        (out/'SHA256SUMS').write_text(f'{digest}  {target.name}\n')
+        print('BL2 P01 read-only',target,target.stat().st_size,digest)
+        return
     outputs=[]
     for i,name in enumerate('AB'):
         data=(OUT/name/'app.bin').read_bytes()
@@ -112,7 +135,15 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--key',type=Path,help='External Ed25519 PEM file, never stored in the project')
     parser.add_argument('--initial',action='store_true',help='Explicitly package BL2+A for a first install')
+    parser.add_argument('--probe',type=Path,metavar='SIGNER.PUB',help='Standalone read-only P01 boot, no APP or private key')
     args=parser.parse_args()
+    if args.probe:
+        if args.initial or args.key:parser.error('Probe and signing options are mutually exclusive')
+        public=args.probe.read_bytes()
+        os.chdir(ROOT)
+        if not (OUT/'A/inputs.json').exists():run(sys.executable,'build.py','--power','beta','--dev-slot','A')
+        build(None,probe_pub=public)
+        sys.exit(0)
     if args.initial and not args.key:parser.error('An initial install requires a persistent external key')
     if args.key:
         if args.key.resolve().is_relative_to(ROOT.parent):parser.error('Keep the key outside this repository')
