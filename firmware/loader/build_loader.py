@@ -52,9 +52,12 @@ def first_manifest(image):
     (OUT/'first_a.h').write_text(f'#define FIRST_A_LENGTH {len(image)}u\n#define FIRST_BLOCK {block_size}u\n'+
         array('first_prefix',image[:32])+array('first_hashes',b''.join(blocks)))
 
-def build(key,install=False,probe_pub=None,standalone=False):
+def build(key,install=False,probe_pub=None,standalone=False,entry=False,inherit=False):
     probe=probe_pub is not None
-    out=OUT/'probe' if probe else OUT
+    if entry and not probe:raise ValueError('PB1 requires a probe public key')
+    base=BASES[1]+1024 if entry else BL2
+    if inherit and not entry:raise ValueError('Clock probe requires B')
+    out=OUT/'clock-B' if inherit else OUT/'entry-B' if entry else OUT/'probe' if probe else OUT
     out.mkdir(exist_ok=True)
     if probe and (install or key or len(probe_pub)!=32):
         raise ValueError('Probe only needs the previously used 32-byte public key')
@@ -70,13 +73,15 @@ def build(key,install=False,probe_pub=None,standalone=False):
            '-Os','-ffunction-sections','-fdata-sections','-fshort-enums','-fshort-wchar',
            '-fno-strict-aliasing','-fcommon','-Werror=implicit-function-declaration']
     if probe:flags.append('-DBL2_PROBE')
+    if entry:flags.append('-DBL2_ENTRY_B')
+    if inherit:flags.append('-DBL2_CLOCK_B')
     if not probe:
         first_manifest(signed(key,0,(OUT/'A/app.bin').read_bytes()))
     if standalone:flags.append('-DBL2_FIRST_A')
     sysfile=out/'startup.c'
     system=(OUT/'A/system_at32f435_437.c').read_bytes()
     if system.count(b'0x40400')!=1: raise ValueError('Unexpected startup code')
-    sysfile.write_bytes(system.replace(b'0x40400',b'0x20000'))
+    sysfile.write_bytes(system.replace(b'0x40400',hex(base-0x08000000).encode()))
     # Only startup, device peripheral drivers and USB stack objects are shared.
     objects=[Path(o) for o in inputs['objects'] if
              (Path(o).name.startswith('at32f435_437_') and not o.endswith('_int.c.o')) or
@@ -93,18 +98,23 @@ def build(key,install=False,probe_pub=None,standalone=False):
             return match.group()
         return match.group(1)+b'BL2_Default'
     code=re.sub(rb'(?m)^([ \t]*\.word[ \t]+)(\w+Handler)\b',handler,template.read_bytes())
+    if entry:
+        if code.count(b'Reset_Handler:')!=1:raise ValueError('SDK reset handler')
+        code=code.replace(b'Reset_Handler:',b'Reset_Handler:\n'+Path('loader/entry_b.inc').read_bytes())
     startup.write_bytes(code+b'\n.thumb_set BL2_Default,Default_Handler\n')
     modules=['state','receiver','usb','boot','screen','panel','probe' if probe else 'monitor']
     if not probe:modules.append('splash')
+    if inherit:modules.append('inherit_clock')
     for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in modules],
                 mono/'monocypher.c',mono/'optional/monocypher-ed25519.c']:
         dest=out/(src.name+'.o')
         run(*opts,*flags,'-c',src,'-o',dest)
         objects.append(dest)
     script=out/'boot.ld'
-    linker_script(Path(inputs['template']),script,origin=BL2,length=BASES[0]-BL2)
+    linker_script(Path(inputs['template']),script,origin=base,length=BASES[0]-BL2)
     elf=out/'boot.elf'
-    run(*opts,'-T'+str(script),'-Wl,--gc-sections,-Map='+str(out/'boot.map'),
+    wrap=['-Wl,--wrap=SystemInit,--wrap=wk_system_clock_config'] if inherit else []
+    run(*opts,*wrap,'-T'+str(script),'-Wl,--gc-sections,-Map='+str(out/'boot.map'),
         '--specs=nosys.specs',*objects,inputs['library'],'-lm','-o',elf)
     run(cc[:-3]+'size',elf)
     run(cc[:-3]+'objcopy','-O','binary',elf,out/'boot.bin')
@@ -112,7 +122,7 @@ def build(key,install=False,probe_pub=None,standalone=False):
     words=struct.unpack_from('<131I',bl)
     if (not 524<len(bl)<=BASES[0]-BL2 or words[0]!=0x2005fff8 or not words[1] or
         len(set((words[1],words[2],words[15],words[83])))!=4 or
-        not all(v==0 or (BL2<=v<BL2+len(bl) and v%2) for v in words[1:]) or
+        not all(v==0 or (base<=v<base+len(bl) and v%2) for v in words[1:]) or
         public not in bl or struct.pack('<I',0x0839e000) in bl):
         raise ValueError('BL2 vector, public key or legacy marker check')
     if probe:
@@ -123,6 +133,12 @@ def build(key,install=False,probe_pub=None,standalone=False):
                    'spi_flash_write_enable','usb_receive'}
         if forbidden & names or not {'probe_run','probe_display','app_uid_verify_check','image_valid'}<=names:
             raise ValueError(f'Probe access check: {sorted(forbidden & names)}')
+        if entry:
+            if names & {'developer_confirm','vTaskStartScheduler','developer_request'}:raise ValueError('PB1 not isolated')
+            if inherit and (names & {'wk_system_clock_config','SystemInit','crm_reset'} or
+                            not {'__wrap_SystemInit','__wrap_wk_system_clock_config'}<=names):
+                raise ValueError('Unexpected clock reset in PB2')
+            return bl
         data=bl+b'SOLIS-BL2-P01-V7'
         target=out/'probe-v7.bin'
         target.write_bytes(data+hashlib.sha256(data).digest())

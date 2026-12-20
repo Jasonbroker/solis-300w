@@ -17,7 +17,10 @@ parser.add_argument('--dev', action='store_true', help='Include RGB565 calibrati
 parser.add_argument('--power', choices=['vendor','beta'], default='vendor')
 parser.add_argument('--core-dist', type=Path, help='Verified private build/dist package, beta only')
 parser.add_argument('--dev-slot', choices=['A','B'], help='BL2 development app only, see loader/build_loader.py')
+parser.add_argument('--trace-boot',action='store_true',help='Isolated slot B diagnostic build with startup stage labels')
 args = parser.parse_args()
+if args.trace_boot and (args.dev_slot!='B' or args.dev):
+    parser.error('Boot diagnostics require a dedicated BL2 B application')
 if args.dev_slot and args.power!='beta':
     parser.error('BL2 requires --power beta')
 if args.core_dist and args.power!='beta':
@@ -28,7 +31,7 @@ root = Path(__file__).resolve().parent
 os.chdir(root)
 out = Path('build') / (('beta-' if beta else '') + ('dev' if args.dev else 'release'))
 if args.dev_slot:
-    out = Path('build/loader')/args.dev_slot
+    out = Path('build/loader')/('trace-B' if args.trace_boot else args.dev_slot)
 out.mkdir(parents=True, exist_ok=True)
 sdk = Path(os.environ.get('SOLIS_SDK', Path.home()/'Downloads/LBDZ_300W_APP_OpenPt')).expanduser().resolve()
 mdk = sdk/'LBDZ_APP_300W/mdk_v5'
@@ -79,6 +82,13 @@ template=startup/'linker/AT32F435xM_FLASH.ld'
 if args.dev_slot:
     linker_script(template,out/'app.ld',origin=origin,length=0x19bc00)
     sources.append(Path('loader/state.c'))
+    if args.trace_boot:
+        from loader.trace_boot import generate
+        generate(out)
+        flags.append('-DSOLIS_BOOT_TRACE=1')
+        sources.append(Path('loader/trace_boot.c'))
+    else:
+        sources.append(Path('loader/inherit_clock.c'))
 else:
     linker_script(template,out/'app.ld')
 if beta:
@@ -116,7 +126,13 @@ def compile_source(src):
 with ThreadPoolExecutor(6) as pool:
     objects = list(pool.map(compile_source, sources))
 elf = out/'app.elf'
-subprocess.run([cc,*cpu,*(['-Wl,-z,max-page-size=1024'] if args.dev_slot else []),'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
+slot_flags=[]
+if args.dev_slot:
+    # The diagnostic trace build reproduces the original startup. All other
+    # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
+    slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit']
+    if not args.trace_boot:slot_flags.append('-Wl,--wrap=wk_system_clock_config')
+subprocess.run([cc,*cpu,*slot_flags,'-T'+str(out/'app.ld'),f'-Wl,--gc-sections,-Map={out}/app.map',
                 '--specs=nosys.specs',*objects,library,'-lm','-o',elf],check=True)
 subprocess.run([prefix+'size',elf],check=True)
 subprocess.run([prefix+'objcopy','-O','binary',elf,out/'app.bin'],check=True)
@@ -140,6 +156,11 @@ if (uses_vendor, uses_core) != (not beta, beta):
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
 if args.dev_slot:
+    if not args.trace_boot:
+        names={line.split()[-1] for line in symbols.splitlines() if line.split()}
+        if names & {'SystemInit','wk_system_clock_config','crm_reset','trace_boot'} or not {
+            '__wrap_SystemInit','__wrap_wk_system_clock_config'}<=names:
+            raise RuntimeError('Unexpected BL2 clock startup')
     import json
     if 'developer_request' not in symbols or bytes.fromhex('00e03908') in (out/'app.bin').read_bytes():
         raise RuntimeError('Unsafe loader target or legacy flag address')

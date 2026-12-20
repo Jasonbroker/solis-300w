@@ -168,8 +168,13 @@ static void connect_usb(void){
 #ifdef BL2_PROBE
 void probe_connect(const probe_status *status){
     probe=status;
+#ifdef BL2_ENTRY_B
+    device[12]=4;
+    config[16]=5;
+#else
     device[12]=3;
     config[16]=4;
+#endif
     connect_usb();
 }
 bool probe_connected(void){return connected;}

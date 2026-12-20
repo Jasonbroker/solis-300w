@@ -17,6 +17,15 @@ static void stage(enum probe_step step){
 _Noreturn void probe_run(void){
     // Start the same read-only USB status path before bringing up the LCD.
     // If the panel stalls, the host can still localise the fault.
+#ifdef BL2_ENTRY_B
+    report.magic[2]='B';
+#ifdef BL2_CLOCK_B
+    report.magic[3]='2';
+    report.reserved[1]=system_core_clock==288000000;
+#endif
+    report.reserved[0]=SCB->VTOR==SLOT_B+HEADER;
+    wdt_counter_reload();
+#endif
     probe_connect(&report);
     report.step=DISPLAY;
     panel_begin();
@@ -46,6 +55,11 @@ _Noreturn void probe_run(void){
     stage(STOPPED);
     bool link=probe_connected();
     for(;;){
+#ifdef BL2_ENTRY_B
+        // Remain a read-only diagnostic until a normal power cycle. The
+        // trial journal is untouched, so the next boot rolls back to A.
+        wdt_counter_reload();
+#endif
         if(link!=probe_connected()){
             link=probe_connected();
             probe_display(&report,link);

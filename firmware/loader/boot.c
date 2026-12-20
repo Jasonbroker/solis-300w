@@ -67,7 +67,11 @@ _Noreturn static void receive(boot_state s,bool manual,bool first){
 }
 #endif
 int main(void){
+#ifdef BL2_ENTRY_B
+    SCB->VTOR=SLOT_B+HEADER;
+#else
     SCB->VTOR=BL2_BASE;
+#endif
     wk_system_clock_config();
 #ifdef BL2_PROBE
     probe_run();

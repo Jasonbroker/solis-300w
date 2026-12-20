@@ -38,6 +38,7 @@ class Cable:
         self.active=self.count=0
         self.writes=0
         self.first=False
+        self.ready=True
 
     def find(self,serial,mode):
         assert serial=='000000000001'
@@ -52,7 +53,7 @@ class Cable:
         if self.mode==send.APP:
             if cmd==0x51:
                 assert t==0xc0 and value==0x534c
-                return b'SOLIS3'+bytes([2+self.active,1,88,0,1,0])
+                return b'SOLIS3'+bytes([2+self.active,int(self.ready),88,0,1,0])
             if cmd==0x55:
                 assert t==0xc0 and data==32
                 return (a,b)[self.active][:32]
@@ -154,6 +155,19 @@ class TestLoader(unittest.TestCase):
                     self.assertEqual(nor.reboot_test(),target)
                     with self.assertRaises(ValueError):
                         send.update('000000000001',blob,target,False,pub)
+
+    def test_busy_after_boot_still_requires_running_signature(self):
+        cable=Cable()
+        cable.mode=send.BOOT
+        cable.ready=False
+        self.assertTrue(nor.request_test())
+        # Model an elapsed status timeout, without issuing a new update.
+        with patch.object(send,'find',cable.find), patch.object(send.time,'monotonic',side_effect=range(0,999999,21)):
+            send.update('000000000001',b,1,False,pub)
+            self.assertEqual(cable.active,1)
+            self.assertEqual(cable.writes,(len(b)+1023)//1024)
+            with self.assertRaisesRegex(ValueError,'Busy'):
+                send.update('000000000001',a,0,False,pub)
 
     def test_reject_wrong_signer_before_first_frame(self):
         cable=Cable()

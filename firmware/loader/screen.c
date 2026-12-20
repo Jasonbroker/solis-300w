@@ -242,7 +242,9 @@ void probe_display(const probe_status *p,bool connected){
     present();
     begin(246,74);
     label(22,291,HAN,BIG("引导程序已启动"),WHITE);
-    const uint16_t *msg=p->step==STOPPED?u"P01  只读诊断":p->step==AUTH?u"正在验证授权":
+    const uint16_t *msg=p->step==STOPPED?(p->magic[3]=='2'?u"PB2  只读诊断":
+        p->magic[2]=='B'?u"PB1  只读诊断":u"P01  只读诊断"):
+        p->step==AUTH?u"正在验证授权":
         p->step==SPI?u"正在初始化存储":p->step==JOURNAL?u"正在读取记录":u"正在验证固件";
     label(458-label(0,0,TEXT,msg,0),290,TEXT,msg,AMBER);
     present();

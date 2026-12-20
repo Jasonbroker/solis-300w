@@ -21,11 +21,11 @@ def symbols(path):
         table = ELFFile(stream).get_section_by_name('.symtab')
         # Local data symbols can share a name with a static function.
         return {s.name: s['st_value'] for s in table.iter_symbols()
-                if s.name and s['st_info']['type'] != 'STT_OBJECT'}
+                if s.name and (s.name != 'start' or s['st_info']['type'] == 'STT_FUNC')}
 
 
-def trace(slot):
-    boot = symbols(out/'boot.elf')
+def trace(slot,loader=out):
+    boot = symbols(loader/'boot.elf')
     app = symbols(out/'AB'[slot]/'app.elf')
     base = (0x08040000, 0x08200000)[slot]
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
@@ -33,7 +33,7 @@ def trace(slot):
     cpu.mem_map(0x08000000, 0x400000)
     cpu.mem_map(0x20000000, 0x60000)
     cpu.mem_map(0xe000e000, 0x2000)
-    cpu.mem_write(0x08020000, (out/'boot.bin').read_bytes())
+    cpu.mem_write(0x08020000, (loader/'boot.bin').read_bytes())
     cpu.mem_write(base, (out/f"slot-{'AB'[slot]}.sdev").read_bytes())
     cpu.mem_write(boot['_sdata'], bytes(cpu.mem_read(boot['_sidata'],boot['_edata']-boot['_sdata'])))
     cpu.reg_write(UC_ARM_REG_SP, 0x2005fff8)
@@ -44,12 +44,23 @@ def trace(slot):
     cpu.mem_write(0x20050000, struct.pack('<3I',0,slot,0))
     cpu.emu_start(boot['choose_image']|1, 0x08000100, timeout=12000000)
     assert cpu.reg_read(UC_ARM_REG_PC)==0x08000100 and cpu.reg_read(UC_ARM_REG_R0)==slot
-    init = app['SystemInit'] & ~1
+    init = app['__wrap_SystemInit'] & ~1
     cpu.emu_start(boot['start']|1, init, timeout=2000000)
     vtor, = struct.unpack('<I', cpu.mem_read(0xe000ed08,4))
     assert vtor == base+1024 and cpu.reg_read(UC_ARM_REG_PC)==init
     assert cpu.reg_read(UC_ARM_REG_SP)==app['_estack']
-    print('slot', 'AB'[slot], 'VTOR', hex(vtor), 'entered SystemInit', hex(init))
+    # Feed the P02 clock configuration to the real application startup.
+    # Model the HICK PLL as stable. Actual analogue stability needs a board.
+    cpu.mem_map(0x40023000,0x2000)
+    crm=struct.pack('<3I',3|(3<<24),1|(144<<6)|(2<<16),10|(4<<10)|(4<<13))
+    cpu.mem_write(0x40023800,crm)
+    end=app['crm_flag_clear']&~1
+    cpu.emu_start(init|1,end,count=30000)
+    assert cpu.reg_read(UC_ARM_REG_PC)==end
+    assert cpu.mem_read(0x40023800,len(crm))==crm
+    assert struct.unpack('<I',cpu.mem_read(app['system_core_clock'],4))[0]==288000000
+    assert struct.unpack('<I',cpu.mem_read(0xe000ed08,4))[0]==vtor
+    print('slot', 'AB'[slot], 'VTOR', hex(vtor), 'reached main with inherited 288 MHz')
 
 
 if __name__=='__main__':

@@ -7,7 +7,7 @@ import re
 import struct
 import time
 
-APP, BOOT = 0x0301, 0x0302
+APP, BOOT, ENTRY = 0x0301, 0x0302, 0x0304
 FRAME = 1024
 BASES = (0x08040000, 0x08200000)
 
@@ -54,7 +54,7 @@ def find(serial, mode):
         it = cfg[(0, 0)]
         require(cfg.bNumInterfaces == 1 and it.bNumEndpoints == 0 and
                 it.bInterfaceClass == 255 and it.bInterfaceSubClass == 0x53 and
-                it.bInterfaceProtocol == (2 if mode == APP else 3) and
+                it.bInterfaceProtocol == {APP:2, BOOT:3, ENTRY:5}[mode] and
                 d.product == ('Solis 3 USB' if mode == APP else 'Solis BL2'), 'Unexpected interface')
         matches.append(d)
     require(len(matches) <= 1, 'Ambiguous serial')
@@ -115,10 +115,12 @@ def transfer(d, data, slot, pub, first=False):
             print(f'BL2 readback: {count}/{(len(data)+FRAME-1)//FRAME} frames',flush=True)
 
 
-def update(serial, data, slot, check, pub, first=False):
+def update(serial, data, slot, check, pub, first=False, entry=False):
+    require(entry == data.endswith((b'SOLIS-B-PROBE-01',b'SOLIS-B-PROBE-02')), 'Entry probe requires --entry-b')
     app = find(serial, APP)
     boot = find(serial, BOOT)
     require((app is None) != (boot is None), 'Expected one provisioned BL2 device')
+    require(not entry or (slot == 1 and boot is not None and not first), 'Entry probe requires BL2 target B')
     require(not first or (slot == 0 and boot is not None), 'First A requires physical BL2 mode')
     if app is not None:
         current, token = app_state(app)
@@ -137,19 +139,35 @@ def update(serial, data, slot, check, pub, first=False):
         require(app.ctrl_transfer(0x40, 0x54, 0x3244, token, None, 2500) == 0, 'Request failed')
         boot = wait_for(serial, BOOT)
     transfer(boot, data, slot, pub, first)
+    if entry:
+        version='PB'+chr(data[-1])
+        print(version,'verified. Waiting for diagnostic USB only.',flush=True)
+        probe=wait_for(serial, ENTRY)
+        deadline=time.monotonic()+15
+        while True:
+            packet=read(probe,0x63,16)
+            require(packet[:4]==b'S'+version.encode(),'Unexpected probe reply')
+            print(serial,version,'stage/auth/spi/journal/A/MiB',list(packet[4:10]),'VTOR ok',packet[14],flush=True)
+            if packet[4]==6:
+                require(packet[5]==1 and packet[14]==1,'Diagnostic check failed')
+                require(version!='PB2' or packet[15]==1,'Clock check failed')
+                return
+            if time.monotonic()>deadline: raise TimeoutError('Probe stopped before completing checks')
+            time.sleep(0.5)
     print('First A verified by BL2. Waiting for APP.' if first else 'Inactive image checked by BL2. Waiting for trial confirmation.', flush=True)
     app = wait_for(serial, APP)
     deadline = time.monotonic()+20
     while True:
         current, token = app_state(app)
         require(current == slot, 'Previous image booted')
-        if token:
+        # The token authorises the NEXT update. A healthy running app may
+        # deny it (idle interlock). 0x55 independently requires dev_ready.
+        if token or time.monotonic() > deadline:
             break
-        if time.monotonic() > deadline:
-            raise TimeoutError('App connected without confirming readiness')
         time.sleep(0.25)
     require(read(app, 0x55, 32) == data[:32], 'Running image mismatch')
-    print('Confirmed', serial, 'slot', 'AB'[slot], hashlib.sha256(data).hexdigest())
+    print('Confirmed', serial, 'slot', 'AB'[slot], hashlib.sha256(data).hexdigest(),
+          'next update: ready' if token else 'next update: busy')
 
 
 if __name__ == '__main__':
@@ -158,6 +176,7 @@ if __name__ == '__main__':
     parser.add_argument('--serial', required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--public-key', required=True, type=Path)
+    parser.add_argument('--entry-b',action='store_true',help='Non-confirming B boot diagnostic only')
     parser.add_argument('--first-a', action='store_true', help='Only for a standalone physical BL2 session with no journal')
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--check', action='store_true')
@@ -167,4 +186,4 @@ if __name__ == '__main__':
     binary = args.image.read_bytes()
     pub = args.public_key.read_bytes()
     target = verify_image(binary, args.sha256, pub)
-    update(args.serial, binary, target, args.check, pub, args.first_a)
+    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b)

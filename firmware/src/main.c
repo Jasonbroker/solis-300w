@@ -1,4 +1,10 @@
 #include "solis.h"
+#ifdef SOLIS_BOOT_TRACE
+extern void trace_boot(unsigned stage);
+#define BOOT_STEP(n) trace_boot(n)
+#else
+#define BOOT_STEP(n) ((void)0)
+#endif
 #ifdef SOLIS_BETA
 #include "bq_view.h"
 #endif
@@ -142,6 +148,7 @@ int main(void)
 
 
 
+    BOOT_STEP(2);
     wk_system_clock_config();
 
     /* 清CRM复位标志(读后清除, 防下次上电误判) */
@@ -149,9 +156,11 @@ int main(void)
 
     /* 加载系统配置(语言/休眠/UI/亮度/LED模式等)提前到LED初始化之前:
      * 319行的LED初始占空比需要读取g_sys_config.led_mode, 关闭模式上电即保持灭灯 */
+    BOOT_STEP(3);
     sys_config_load();
 
     // LVGL心跳
+    BOOT_STEP(4);
     TMR2_TIMX_init(1);
     // 10kHz PWM
     TMR1_PWM_Init(10000);
@@ -160,17 +169,21 @@ int main(void)
     /* LED初始占空比: 关闭模式(led_mode==2)直接灭, 其余模式50%亮作上电指示
      * (呼吸灯任务启动后按g_sys_config.led_mode接管, sys_config_load已在前面完成) */
     TMR1_SetCh2Duty(g_sys_config.led_mode == 2 ? 0 : 50);
+    BOOT_STEP(5);
     ertc_init();
 
     nvic_priority_group_config(NVIC_PRIORITY_GROUP_4);
 
     /* SPI Flash, USB MSC要用 */
+    BOOT_STEP(6);
     spi_flash_init();
 #ifdef SOLIS_DEV_SLOT
+    BOOT_STEP(7);
     boot_state boot;
     if(state_load(&boot))trial_boot=boot.phase==TRIAL && boot.slot!=SOLIS_DEV_SLOT;
 #endif
 
+    BOOT_STEP(8);
     usb_gpio_config();
 
 #ifdef USB_LOW_POWER_WAKUP
@@ -187,6 +200,7 @@ int main(void)
 
     /* (sys_config_load已提前至时钟初始化后, 为LED初始占空比提供led_mode) */
 
+    BOOT_STEP(9);
     language_init();
     sleep_ctrl_init();
     dc_ctrl_init();
@@ -195,6 +209,7 @@ int main(void)
 
     /* 看门狗初始化(在所有任务创建前启动) */
     /* 超时8秒, GUI/I2C2心跳正常时持续喂狗 */
+    BOOT_STEP(10);
     wdt_init_8s();
 
     taskENTER_CRITICAL();
@@ -258,6 +273,7 @@ int main(void)
 
     taskEXIT_CRITICAL();
 
+    BOOT_STEP(11);
     vTaskStartScheduler();
 
     /* 正常情况下不会执行到这里 */
@@ -380,7 +396,9 @@ void task_lvgl_gui_func(void *pvParameters)
     (void)pvParameters;
     vTaskDelay(pdMS_TO_TICKS(10));
 
+    BOOT_STEP(12);
     lv_init();
+    BOOT_STEP(13);
     lv_port_disp_init();
 #ifdef SOLIS_BETA
     lv_disp_t *display = lv_disp_get_default();
@@ -391,13 +409,16 @@ void task_lvgl_gui_func(void *pvParameters)
         drv->flush_cb = flush_area;
     }
 #endif
+    BOOT_STEP(14);
     lv_port_indev_init();
 
     // Reuse LVGL's initial screen. No generated dashboard or floating toolbar.
+    BOOT_STEP(15);
     guider_ui.screen_C=lv_scr_act();
     screen_C_ui_build(&guider_ui);
     bg_selector_init();
     bg_selector_set_main_screen_only(guider_ui.screen_C);
+    BOOT_STEP(16);
     lv_obj_invalidate(guider_ui.screen_C);
 
 
