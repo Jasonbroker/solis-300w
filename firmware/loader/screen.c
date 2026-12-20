@@ -150,13 +150,16 @@ static void progress(screen_view v,unsigned accent){
         int left=442-label(0,0,TEXT,u" KiB/s",0)-number(0,0,TEXT,v.speed_kib,0);
         x=number(left,216,TEXT,v.speed_kib,WHITE);
         label(x,216,TEXT,u" KiB/s",SUB);
+    }else if(v.phase<=WAIT_IMAGE && !v.seconds){
+        const uint16_t *s=u"按键返回应用";
+        label(442-label(0,0,TEXT,s,0),216,TEXT,s,SUB);
     }else if(v.phase<=STALLED){
         int left=442-label(0,0,TEXT,u" 秒后退出",0)-number(0,0,TEXT,v.seconds,0);
         x=number(left,216,TEXT,v.seconds,SUB);
         label(x,216,TEXT,u" 秒后退出",SUB);
     }else{
         const uint16_t *s=v.phase==CHECKING ? u"验证签名":
-                         v.phase==VERIFIED ? u"即将重启":u"保留原固件";
+                         v.phase==VERIFIED ? u"即将重启":v.first?u"安装未完成":u"保留原固件";
         label(442-label(0,0,TEXT,s,0),216,TEXT,s,accent);
     }
     present();
@@ -164,20 +167,26 @@ static void progress(screen_view v,unsigned accent){
 
 static void footer(screen_view v){
     begin(246,74);
-    int x=label(23,290,TEXT,u"当前",SUB);
-    rect(x+9,268,32,30,7,CARD);
-    draw(x+19,290,SLOT,'A'+v.current,WHITE);
-    x+=55;
-    rect(x,282,24,2,0,SUB);
-    for(int i=0;i<=7;i++){
-        rect(x+22-i,282-i,3,2,0,SUB);
-        rect(x+22-i,282+i,3,2,0,SUB);
+    int x;
+    if(v.first){
+        x=label(23,290,TEXT,u"首次安装至",SUB);
+    }else{
+        x=label(23,290,TEXT,u"当前",SUB);
+        rect(x+9,268,32,30,7,CARD);
+        draw(x+19,290,SLOT,'A'+v.current,WHITE);
+        x+=55;
+        rect(x,282,24,2,0,SUB);
+        for(int i=0;i<=7;i++){
+            rect(x+22-i,282-i,3,2,0,SUB);
+            rect(x+22-i,282+i,3,2,0,SUB);
+        }
+        x=label(x+39,290,TEXT,u"目标",SUB);
     }
-    x=label(x+39,290,TEXT,u"目标",SUB);
     rect(x+9,268,32,30,7,AMBER);
-    draw(x+19,290,SLOT,'B'-v.current,INK);
+    draw(x+19,290,SLOT,v.first?'A':'B'-v.current,INK);
     const uint16_t *s=v.phase==WAIT_USB?u"请连接电脑":v.phase==WAIT_IMAGE?u"请从电脑发送固件":
-        v.phase==STALLED?u"等待数据":v.phase==VERIFIED?u"准备试运行":
+        v.phase==STALLED?u"等待数据":v.phase==VERIFIED?(v.first?u"准备启动应用":u"准备试运行"):
+        failed(v.phase) && v.first?u"请检查固件和连接":
         failed(v.phase)?u"即将返回原版本":u"请勿断电或拔线";
     label(457-label(0,0,TEXT,s,0),290,TEXT,s,failed(v.phase)?RED:SUB);
     present();
@@ -193,7 +202,7 @@ void screen_render(screen_view v){
     if(phase || v.percent!=prev.percent || v.written_kib!=prev.written_kib ||
        v.total_kib!=prev.total_kib || v.seconds!=prev.seconds ||
        v.speed_kib!=prev.speed_kib)progress(v,accent);
-    if(phase || v.current!=prev.current)footer(v);
+    if(phase || v.current!=prev.current || v.first!=prev.first)footer(v);
     if(!painted)panel_light();
     painted=true;
     prev=v;
@@ -238,5 +247,82 @@ void probe_display(const probe_status *p,bool connected){
     label(458-label(0,0,TEXT,msg,0),290,TEXT,msg,AMBER);
     present();
     if(!lit){panel_light();lit=true;}
+}
+#endif
+
+#if !defined(BL2_PROBE) || defined(SCREEN_TEST)
+// Centred Solis sunrise. The panel is black after LCD_Init; keep all motion
+// inside two strips and update the key hint only when it changes.
+static unsigned ease(unsigned t,unsigned duration){
+    if(t>=duration)return 256;
+    unsigned x=t*256/duration;
+    return x*x*(768-2*x)/65536;
+}
+static void black_strip(unsigned y,unsigned height){
+    origin=y;
+    rows=height;
+    for(unsigned i=0;i<height*480;i++)strip[i]=0;
+}
+static void centre(int base,const uint16_t *s,unsigned color){
+    label(240-label(0,0,TEXT,s,0)/2,base,TEXT,s,color);
+}
+static void sunrise(unsigned ms){
+    unsigned rise=ease(ms,730);
+    unsigned light=ease(ms,520)*15/256;
+    unsigned extent=12+ease(ms,610)*44/256;
+    int y=157-28*rise/256;
+    black_strip(80,80);
+    // Draw the visible disc above the horizon with subpixel edge coverage.
+    for(int j=89;j<135;j++)for(int i=202;i<278;i++){
+        int dx=2*i-479,dy=2*(j-y)+1;
+        int d=dx*dx+dy*dy;
+        if(d>=75*75)continue;
+        unsigned a=d<=73*73?15:(75*75-d)*15/296;
+        pixel(i,j,mix(0xff36,AMBER,(j-89)/3),a*light/15);
+    }
+    rect(240-extent,140,extent*2,5,3,mix(0,AMBER,light));
+    rect(240-extent*3/4,151,extent*3/2,4,2,mix(0,AMBER,light));
+    present();
+}
+
+void splash_frame(unsigned ms,unsigned hold){
+    static bool lit,holding;
+    if(ms<820 || !lit)sunrise(ms);
+    if(ms<1120 || !lit){
+        unsigned fade=ms>390?ease(ms-390,630):0;
+        black_strip(160,54);
+        int x=240-label(0,0,LOGO,u"SOLIS",0)/2;
+        label(x,193+6*(256-fade)/256,LOGO,u"SOLIS",mix(0,WHITE,fade*15/256));
+        present();
+    }
+    if(!lit){panel_light();lit=true;}
+    if(hold || holding || ms<90){
+        black_strip(243,48);
+        if(hold){
+            centre(261,u"长按进入刷机模式",WHITE);
+            rect(164,278,152,4,2,TRACK);
+            unsigned n=hold>=1000?152:152*hold/1000;
+            if(n)rect(164,278,n,4,n<4?n/2:2,AMBER);
+        }
+        holding=hold!=0;
+        present();
+    }
+}
+
+void splash_status(enum boot_message stage){
+    const uint16_t *msg;
+    switch(stage){
+        case VALIDATING:msg=u"正在验证固件";break;
+        case START_A:msg=u"正在启动 A 区";break;
+        case START_B:msg=u"正在启动 B 区";break;
+        case AUTH_ERROR:msg=u"硬件授权失败";break;
+        case NO_IMAGE:msg=u"未找到有效固件";break;
+        case MEDIA_ERROR:msg=u"启动记录不可用";break;
+        case SCAN_MEDIA:msg=u"正在检查片外存储";break;
+        default:msg=u"正在进入刷机模式";break;
+    }
+    black_strip(243,48);
+    centre(271,msg,stage>=AUTH_ERROR && stage<=MEDIA_ERROR?RED:SUB);
+    present();
 }
 #endif

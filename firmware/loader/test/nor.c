@@ -10,7 +10,7 @@ static uint8_t ext[16<<20], internal[2][SLOT_LEN];
 static int cut, writes, authorised;
 static uint32_t part;
 static receiver r;
-static int running;
+static int running, blocks;
 extern void reset_scan(void);
 extern bool request_b(void),confirm_b(void);
 unsigned app_uid_verify_check(void){return !authorised;}
@@ -39,6 +39,7 @@ void spi_flash_write(uint32_t addr,uint8_t *data,uint32_t n){
 const uint8_t *slot_data(unsigned slot){assert(slot<2);return internal[slot];}
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame){
     assert(slot<2 && slot!=(unsigned)running && offset%FRAME==0 && offset+FRAME<=SLOT_LEN);
+    blocks++;
     if(offset%PAGE==0)memset(internal[slot]+offset,255,PAGE);
     memcpy(internal[slot]+offset,frame,FRAME);
     return true;
@@ -51,7 +52,7 @@ void reset_test(const uint8_t *image,int n,int mb){
     part=mb==8?0xef4017:0xef4018;
     g_spi_flash_size=mb<<20;
     g_spi_flash_ready=authorised=1;
-    running=writes=0;cut=-1;
+    running=blocks=writes=0;cut=-1;
     reset_scan();
     assert(image_valid(0) && !image_valid(1));
 }
@@ -83,3 +84,11 @@ void disturb(int type){
     if(type==6)ext[g_spi_flash_size-5]=1;
     if(type==7)internal[running^1][1030]^=1;
 }
+
+int first_test(void){
+    r=(receiver){.manual=true,.first=true};
+    if(!state_load(&r.state) || !first_available(&r.state))return 0;
+    running=-1;
+    return 1;
+}
+int blocks_test(void){return blocks;}

@@ -18,8 +18,10 @@ cc=['clang','-std=c11','-O2','-fPIC','-Wall','-Wextra','-Werror','-Iloader/test'
 run(*cc,'-DSOLIS_DEV_SLOT=1','-Ddeveloper_storage_ready=storage_b','-Ddeveloper_request=request_b','-Ddeveloper_confirm=confirm_b',
     '-Dstate_save=save_b','-Dstate_load=load_b','-c','loader/state.c','-o',test/'b.o')
 lib=test/'sim.so'
-run(*cc,'-DSOLIS_DEV_SLOT=0','-DNOR_TEST','-shared','loader/state.c','loader/receiver.c','loader/test/nor.c',
-    mono/'monocypher.c',mono/'optional/monocypher-ed25519.c',test/'b.o','-o',lib)
+run(*cc,'-DSOLIS_DEV_SLOT=0','-DNOR_TEST','-Dstate_save=save_a','-Dstate_load=load_a',
+    '-c','loader/state.c','-o',test/'a.o')
+run(*cc,'-DBL2_FIRST_A','-shared','loader/state.c','loader/receiver.c','loader/test/nor.c',
+    mono/'monocypher.c',mono/'optional/monocypher-ed25519.c',test/'a.o',test/'b.o','-o',lib)
 nor=ct.CDLL(str(lib.resolve()))
 for name in ('reset_test','cut_test','disturb'):getattr(nor,name).restype=None
 a,b=[(OUT/('slot-'+s+'.sdev')).read_bytes() for s in 'AB']
@@ -35,6 +37,7 @@ class Cable:
         self.mode=send.APP
         self.active=self.count=0
         self.writes=0
+        self.first=False
 
     def find(self,serial,mode):
         assert serial=='000000000001'
@@ -59,11 +62,16 @@ class Cable:
             self.count=0
             return 0
         assert value==0x3244
+        if cmd==0x64:
+            assert self.first and t==0xc0 and data==32
+            return a[:32]
         if cmd==0x62:
             assert t==0xc0 and data==32
             return pub
         if cmd==0x60:
             assert t==0xc0 and data==12
+            if self.first:
+                return b'SLB2\1'+bytes([0,nor.status_test(),0])+self.count.to_bytes(2,'little')+bytes([1,1])
             return b'SLB2\1'+bytes([1-self.active,nor.status_test(),0])+self.count.to_bytes(4,'little')
         assert t==0x40 and cmd==0x61 and len(data)==1024
         assert index==self.count
@@ -81,6 +89,47 @@ class TestLoader(unittest.TestCase):
             if not nor.frame_test(i,frame(blob,i)):
                 return False
         return True
+
+    def test_key(self):
+        run(*cc,'loader/test/startup_key.c','-o',test/'key')
+        run(test/'key')
+
+    def test_first_a_host(self):
+        cable=Cable()
+        cable.first=True
+        cable.mode=send.BOOT
+        self.assertTrue(nor.first_test())
+        with patch.object(send,'find',cable.find):
+            with self.assertRaises(ValueError):send.update('000000000001',a,0,False,pub)
+            with self.assertRaises(ValueError):send.update('000000000001',b,1,False,pub,True)
+            with self.assertRaises(ValueError):send.update('000000000001',b,0,False,pub,True)
+            send.update('000000000001',a,0,True,pub,True)
+            self.assertEqual(cable.writes,0)
+            send.update('000000000001',a,0,False,pub,True)
+            self.assertEqual(nor.blocks_test(),(len(a)+1023)//1024)
+            self.assertEqual(nor.reboot_test(),0)
+            self.assertFalse(nor.first_test())
+            self.assertTrue(nor.request_test())
+            self.assertTrue(self.feed())
+            self.assertEqual(nor.reboot_test(),1)
+
+    def test_provision_guard(self):
+        for n in (1,2,4,5,6):
+            self.setUp()
+            nor.disturb(n)
+            self.assertFalse(nor.first_test())
+        for n in (0,15,16,(len(a)-1)//1024):
+            self.setUp()
+            self.assertTrue(nor.first_test())
+            bad=bytearray(a)
+            bad[n*1024]^=1
+            self.assertFalse(self.feed(bytes(bad)))
+            self.assertEqual(nor.blocks_test(),n//16*16)
+            self.assertEqual(nor.mutations(),0)
+        self.setUp()
+        self.assertTrue(nor.first_test())
+        self.assertFalse(self.feed(b))
+        self.assertEqual(nor.blocks_test(),0)
 
     def test_progress_and_link_states(self):
         run(*cc,'loader/monitor.c','loader/test/monitor.c','-o',test/'monitor')
@@ -149,6 +198,24 @@ class TestLoader(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         flash.firmware(path,digest,True)
+
+    def test_p02_package_type(self):
+        sys.path.insert(0,str(ROOT.parent/'tools/pd300'))
+        import flash
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        payload=(OUT/'boot.bin').read_bytes()+b'SOLIS-BL2-P02-V7'
+        data=payload+hashlib.sha256(payload).digest()
+        sha=hashlib.sha256(data).hexdigest()
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)/'p02.bin'
+            p.write_bytes(data)
+            self.assertEqual(flash.firmware(p,sha,loader_bl2=True),data)
+            with self.assertRaises(ValueError):flash.firmware(p,sha)
+            with self.assertRaises(ValueError):flash.firmware(p,sha,probe_bl2=True)
+            bad=data[:-1]+bytes([data[-1]^1])
+            p.write_bytes(bad)
+            with self.assertRaises(ValueError):flash.firmware(p,hashlib.sha256(bad).hexdigest(),loader_bl2=True)
 
     def test_no_legacy_fallback(self):
         for issue in range(1,7):

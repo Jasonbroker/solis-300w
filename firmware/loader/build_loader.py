@@ -40,7 +40,19 @@ def signed(key,slot,data):
 
 def run(*cmd): sp.run(cmd,check=True)
 
-def build(key,install=False,probe_pub=None):
+def first_manifest(image):
+    # Bind standalone provisioning to exactly the signed A built alongside BL2.
+    # Authenticate each padded USB block before erasing/programming the MCU.
+    block_size=16*1024
+    padded=image.ljust((len(image)+1023)//1024*1024,b'\xff')
+    blocks=[hashlib.sha512(padded[i:i+block_size]).digest()
+            for i in range(0,len(padded),block_size)]
+    def array(name,data):
+        return 'static const uint8_t '+name+'[] __attribute__((aligned(4)))={'+','.join(map(str,data))+'};\n'
+    (OUT/'first_a.h').write_text(f'#define FIRST_A_LENGTH {len(image)}u\n#define FIRST_BLOCK {block_size}u\n'+
+        array('first_prefix',image[:32])+array('first_hashes',b''.join(blocks)))
+
+def build(key,install=False,probe_pub=None,standalone=False):
     probe=probe_pub is not None
     out=OUT/'probe' if probe else OUT
     out.mkdir(exist_ok=True)
@@ -58,6 +70,9 @@ def build(key,install=False,probe_pub=None):
            '-Os','-ffunction-sections','-fdata-sections','-fshort-enums','-fshort-wchar',
            '-fno-strict-aliasing','-fcommon','-Werror=implicit-function-declaration']
     if probe:flags.append('-DBL2_PROBE')
+    if not probe:
+        first_manifest(signed(key,0,(OUT/'A/app.bin').read_bytes()))
+    if standalone:flags.append('-DBL2_FIRST_A')
     sysfile=out/'startup.c'
     system=(OUT/'A/system_at32f435_437.c').read_bytes()
     if system.count(b'0x40400')!=1: raise ValueError('Unexpected startup code')
@@ -80,6 +95,7 @@ def build(key,install=False,probe_pub=None):
     code=re.sub(rb'(?m)^([ \t]*\.word[ \t]+)(\w+Handler)\b',handler,template.read_bytes())
     startup.write_bytes(code+b'\n.thumb_set BL2_Default,Default_Handler\n')
     modules=['state','receiver','usb','boot','screen','panel','probe' if probe else 'monitor']
+    if not probe:modules.append('splash')
     for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in modules],
                 mono/'monocypher.c',mono/'optional/monocypher-ed25519.c']:
         dest=out/(src.name+'.o')
@@ -123,6 +139,12 @@ def build(key,install=False,probe_pub=None):
         target=OUT/('slot-'+name+'.sdev')
         target.write_bytes(image)
         outputs.append(target)
+    if standalone:
+        target=OUT/'bl2-p02.bin'
+        data=bl+b'SOLIS-BL2-P02-V7'
+        if len(data)+32>BASES[0]-BL2 or len(data)%4:raise ValueError('P02 bounds')
+        target.write_bytes(data+hashlib.sha256(data).digest())
+        outputs.append(target)
     if install:
         initial=OUT/'initial-v7.bl2'
         initial.write_bytes(bl.ljust(BASES[0]-BL2,b'\xff')+outputs[0].read_bytes())
@@ -135,8 +157,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--key',type=Path,help='External Ed25519 PEM file, never stored in the project')
     parser.add_argument('--initial',action='store_true',help='Explicitly package BL2+A for a first install')
+    parser.add_argument('--standalone',action='store_true',help='P02 bootloader only, pin first A to the accompanying signed image')
     parser.add_argument('--probe',type=Path,metavar='SIGNER.PUB',help='Standalone read-only P01 boot, no APP or private key')
     args=parser.parse_args()
+    if args.standalone and (args.probe or args.initial or not args.key):parser.error("P02 requires --key and no other mode")
     if args.probe:
         if args.initial or args.key:parser.error('Probe and signing options are mutually exclusive')
         public=args.probe.read_bytes()
@@ -155,4 +179,4 @@ if __name__=='__main__':
     os.chdir(ROOT)
     for slot in 'AB':
         run(sys.executable,'build.py','--power','beta','--dev-slot',slot)
-    build(key,args.initial)
+    build(key,args.initial,standalone=args.standalone)

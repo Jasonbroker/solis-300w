@@ -2,6 +2,22 @@
 #include <string.h>
 #include "monocypher-ed25519.h"
 #include "signer.h"
+#ifdef BL2_FIRST_A
+#include "first_a.h"
+// Reuse Ed25519's SHA-512. Only this pre-journal path stages grouped frames.
+static uint8_t staging[FIRST_BLOCK] __attribute__((aligned(4)));
+_Static_assert(FIRST_BLOCK%PAGE==0 && FIRST_BLOCK%FRAME==0,"erase boundaries");
+_Static_assert(sizeof first_hashes==64*((FIRST_A_LENGTH+FIRST_BLOCK-1)/FIRST_BLOCK),"manifest");
+const uint8_t *first_image_id(void){return first_prefix;}
+bool first_available(const boot_state *s){
+    if(s->sequence || s->slot || s->phase!=STABLE)return false;
+    const uint8_t *a=slot_data(0);
+    if(memcmp(a,first_prefix,sizeof first_prefix)){
+        for(unsigned i=0;i<HEADER;i++)if(a[i]!=255)return false;
+    }
+    return first_storage_empty();
+}
+#endif
 
 static uint32_t le32(const uint8_t *p){
     return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
@@ -33,17 +49,47 @@ bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame){
     if(r->status>=COMMITTED)return false;
     r->status=REJECTED;
     r->error=RX_PACKET;
-    if(r->state.phase!=TRANSFER || r->state.slot>1 || r->offset>=SLOT_LEN ||
-       index!=r->offset/FRAME || !frame)return false;
+    if(r->state.slot>1 || r->offset>=SLOT_LEN || index!=r->offset/FRAME || !frame)return false;
     unsigned target=r->state.slot^1;
+    if(r->first){
+#ifdef BL2_FIRST_A
+        if(r->state.sequence || r->state.slot || r->state.phase!=STABLE ||
+           r->offset>=FIRST_A_LENGTH)return false;
+        target=0;
+#else
+        return false;
+#endif
+    }else if(r->state.phase!=TRANSFER)return false;
     if(!r->offset)r->length=image_length(target,frame);
     if(r->length<=r->offset || r->length>SLOT_LEN){r->error=RX_HEADER;return false;}
-    if(!slot_write(target,r->offset,frame)){r->error=RX_STORAGE;return false;}
-    r->offset+=FRAME;
+#ifdef BL2_FIRST_A
+    if(r->first){
+        if(r->length!=FIRST_A_LENGTH){r->error=RX_HEADER;return false;}
+        uint32_t pos=r->offset%FIRST_BLOCK, start=r->offset-pos;
+        memcpy(staging+pos,frame,FRAME);
+        r->offset+=FRAME;
+        r->buffered=pos+FRAME;
+        if(r->buffered==FIRST_BLOCK || r->offset>=r->length){
+            uint8_t hash[64];
+            crypto_sha512(hash,staging,r->buffered);
+            if(memcmp(hash,first_hashes+64*(start/FIRST_BLOCK),64)){
+                r->error=RX_VERIFY;return false;
+            }
+            for(unsigned i=0;i<r->buffered;i+=FRAME){
+                if(!slot_write(target,start+i,staging+i)){r->error=RX_STORAGE;return false;}
+            }
+            r->buffered=0;
+        }
+    }else
+#endif
+    {
+        if(!slot_write(target,r->offset,frame)){r->error=RX_STORAGE;return false;}
+        r->offset+=FRAME;
+    }
     if(r->offset<r->length){r->status=RECEIVING;return true;}
     if(r->before_verify)r->before_verify(r->length);
     if(!image_valid(target)){r->error=RX_VERIFY;return false;}
-    if(!state_save(&r->state,PENDING,r->state.slot)){r->error=RX_JOURNAL;return false;}
+    if(!state_save(&r->state,r->first?STABLE:PENDING,r->state.slot)){r->error=RX_JOURNAL;return false;}
     r->status=COMMITTED;
     return true;
 }

@@ -83,7 +83,9 @@ class TestUSB(unittest.TestCase):
         with patch('flash.plist',return_value=[dev]):
             self.assertEqual(f.detect('A'*12,probe=True),(f.APP,None))
             with self.assertRaises(ValueError): f.detect('A'*12)
+            with self.assertRaises(ValueError): f.detect('A'*12,loader=True)
             dev['bcdDevice']=0x0302
+            self.assertEqual(f.detect('A'*12,loader=True),(f.APP,None))
             with self.assertRaises(ValueError): f.detect('A'*12,probe=True)
 
     @patch('flash.time.sleep')

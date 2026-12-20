@@ -11,10 +11,18 @@ typedef struct {
     enum screen_phase phase;
     bool connected;
     unsigned current, percent, written_kib, total_kib, speed_kib, seconds;
+    bool first;
 } screen_view;
 
-// Only the USB receive loop owns the LCD. Neither IRQs nor normal boot draw.
+// Only the foreground loop draws to the LCD.
 void screen_render(screen_view view);
 void panel_begin(void);
 void panel_send(unsigned y, unsigned rows, uint16_t *rgb565);
 void panel_light(void);
+
+bool boot_animation(void);
+bool boot_exit_key(bool locked);
+void splash_frame(unsigned ms,unsigned hold);
+enum boot_message { VALIDATING, START_A, START_B, AUTH_ERROR, NO_IMAGE, MEDIA_ERROR, SCAN_MEDIA, OPEN_USB };
+void splash_status(enum boot_message stage);
+void panel_release(void);

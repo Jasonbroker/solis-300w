@@ -1,4 +1,5 @@
 #include "loader.h"
+#include "screen.h"
 #ifdef BL2_PROBE
 #include "probe.h"
 #endif
@@ -33,10 +34,13 @@ bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame){
     return ok && !memcmp(slot_data(slot)+offset,frame,FRAME);
 }
 
-static void start(unsigned slot){
+__attribute__((noinline,noreturn)) static void start(unsigned slot){
     const uint32_t *v=(const uint32_t *)(slot_data(slot)+HEADER);
     __disable_irq();
     SysTick->CTRL=0;
+    SysTick->LOAD=SysTick->VAL=0;
+    __set_BASEPRI(0);
+    __set_FAULTMASK(0);
     for(unsigned i=0;i<8;i++){
         NVIC->ICER[i]=~0u;
         NVIC->ICPR[i]=~0u;
@@ -50,6 +54,17 @@ static void start(unsigned slot){
                    : : "r"(v[0]),"r"(v[1]),"r"(0u) : "memory");
     __builtin_unreachable();
 }
+
+_Noreturn static void stop(enum boot_message why){
+    splash_status(why);
+    for(;;)__WFI();
+}
+_Noreturn static void receive(boot_state s,bool manual,bool first){
+    writable=first?0:(int)(s.slot^1);
+    usb_receive(s,manual,first);
+    NVIC_SystemReset();
+    for(;;){}
+}
 #endif
 int main(void){
     SCB->VTOR=BL2_BASE;
@@ -57,23 +72,36 @@ int main(void){
 #ifdef BL2_PROBE
     probe_run();
 #else
-    if(app_uid_verify_check())for(;;)__WFI();
+    bool manual=boot_animation();
+    splash_status(manual?OPEN_USB:VALIDATING);
+    if(app_uid_verify_check())stop(AUTH_ERROR);
     spi_flash_init();
     boot_state s;
+    int slot=-1;
     if(!state_load(&s)){
-        // An unreadable journal cannot authorise an update.
-        if(image_valid(0))start(0);
-        for(;;)__WFI();
+        // Unknown storage may boot a signed A but cannot grant write access.
+        if(manual)stop(MEDIA_ERROR);
+        if(image_valid(0))slot=0;
+    }else{
+#ifdef BL2_FIRST_A
+        if(manual && !s.sequence){
+            splash_status(SCAN_MEDIA);
+            if(!first_available(&s))stop(MEDIA_ERROR);
+            receive(s,true,true);
+        }
+#endif
+        // A transfer in progress is never silently resumed after a reset.
+        if(s.phase==REQUEST || (manual && s.phase==STABLE)){
+            if(!image_valid(s.slot))stop(NO_IMAGE);
+            if(!state_save(&s,TRANSFER,s.slot))stop(MEDIA_ERROR);
+            receive(s,manual,false);
+        }
+        slot=choose_image(&s);
     }
-    // Consume the request before enumerating. On a power cut the next boot
-    // sees TRANSFER and returns to the previous image without a second session.
-    if(s.phase==REQUEST && image_valid(s.slot) && state_save(&s,TRANSFER,s.slot)){
-        writable=(int)(s.slot^1);
-        usb_receive(s);
-        NVIC_SystemReset();
-    }
-    int slot=choose_image(&s);
     if(slot>=0){
+        splash_status(slot?START_B:START_A);
+        delay_ms(180);
+        panel_release();
         if(s.phase==TRIAL && (unsigned)slot!=s.slot){
             // Arm before the jump so a crash before main() can roll back.
             wdt_register_write_enable(TRUE);
@@ -84,6 +112,6 @@ int main(void){
         }
         start((unsigned)slot);
     }
-    for(;;)__WFI();
+    stop(NO_IMAGE);
 #endif
 }

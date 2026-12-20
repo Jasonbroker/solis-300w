@@ -73,9 +73,11 @@ def app_state(d):
     return buf[6]-2, int.from_bytes(buf[8:10], 'little') if buf[7] == 1 else 0
 
 
-def boot_state(d, slot):
+def boot_state(d, slot, first=False):
     buf = read(d, 0x60)
     require(buf[:5] == b'SLB2\1' and buf[5] == slot, 'Wrong target slot')
+    require(buf[10] == int(first) and (not first or (slot == 0 and buf[11] == 1)),
+            'Unexpected first-install mode or physical key not held at startup')
     require(buf[6] in (0, 1, 2), 'Device rejected frame or signature')
     return buf[6], buf[7], int.from_bytes(buf[8:10], 'little')
 
@@ -90,16 +92,18 @@ def wait_for(serial, mode):
     raise TimeoutError('No matching device after reset')
 
 
-def transfer(d, data, slot, pub):
-    require(boot_state(d, slot) == (0, 0, 0), 'Session already in progress')
+def transfer(d, data, slot, pub, first=False):
+    require(boot_state(d, slot, first) == (0, 0, 0), 'Session already in progress')
     require(read(d, 0x62, 32) == pub, 'Bootloader signing key mismatch')
+    if first:
+        require(read(d, 0x64, 32) == data[:32], 'Wrong first A image')
     for index, offset in enumerate(range(0, len(data), FRAME)):
         frame = data[offset:offset+FRAME].ljust(FRAME, b'\xff')
         sent = d.ctrl_transfer(0x40, 0x61, 0x3244, index, frame, 5000)
         require(sent == FRAME, 'Short write')
-        deadline = time.monotonic()+10
+        deadline = time.monotonic()+(40 if first and offset+FRAME >= len(data) else 10)
         while True:
-            status, busy, count = boot_state(d, slot)
+            status, busy, count = boot_state(d, slot, first)
             if not busy:
                 require(count == index+1, 'Unexpected acknowledgement')
                 require(status == (2 if offset+FRAME >= len(data) else 1), 'Unexpected phase')
@@ -107,27 +111,33 @@ def transfer(d, data, slot, pub):
             if time.monotonic() > deadline:
                 raise TimeoutError('Frame timeout')
             time.sleep(0.003)
+        if count % 128 == 0 or status == 2:
+            print(f'BL2 readback: {count}/{(len(data)+FRAME-1)//FRAME} frames',flush=True)
 
 
-def update(serial, data, slot, check, pub):
+def update(serial, data, slot, check, pub, first=False):
     app = find(serial, APP)
     boot = find(serial, BOOT)
     require((app is None) != (boot is None), 'Expected one provisioned BL2 device')
+    require(not first or (slot == 0 and boot is not None), 'First A requires physical BL2 mode')
     if app is not None:
         current, token = app_state(app)
         require(current != slot, 'Image targets the active slot')
         require(token, 'Busy, unconfirmed or unavailable')
     else:
-        require(boot_state(boot, slot) == (0, 0, 0), 'Bootloader not ready')
+        require(boot_state(boot, slot, first) == (0, 0, 0), 'Bootloader not ready')
         require(read(boot, 0x62, 32) == pub, 'Bootloader signing key mismatch')
-    print('Checked', serial, 'target', 'AB'[slot], flush=True)
+        if first:
+            require(read(boot, 0x64, 32) == data[:32], 'Wrong first A image')
+    print('Checked', serial, 'target', 'AB'[slot], 'first A' if first else 'inactive',
+          hashlib.sha256(data).hexdigest(), flush=True)
     if check:
         return
     if app is not None:
         require(app.ctrl_transfer(0x40, 0x54, 0x3244, token, None, 2500) == 0, 'Request failed')
         boot = wait_for(serial, BOOT)
-    transfer(boot, data, slot, pub)
-    print('Inactive image checked by BL2. Waiting for trial confirmation.', flush=True)
+    transfer(boot, data, slot, pub, first)
+    print('First A verified by BL2. Waiting for APP.' if first else 'Inactive image checked by BL2. Waiting for trial confirmation.', flush=True)
     app = wait_for(serial, APP)
     deadline = time.monotonic()+20
     while True:
@@ -148,6 +158,7 @@ if __name__ == '__main__':
     parser.add_argument('--serial', required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--public-key', required=True, type=Path)
+    parser.add_argument('--first-a', action='store_true', help='Only for a standalone physical BL2 session with no journal')
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--check', action='store_true')
     action.add_argument('--send', action='store_true')
@@ -156,4 +167,4 @@ if __name__ == '__main__':
     binary = args.image.read_bytes()
     pub = args.public_key.read_bytes()
     target = verify_image(binary, args.sha256, pub)
-    update(args.serial, binary, target, args.check, pub)
+    update(args.serial, binary, target, args.check, pub, args.first_a)

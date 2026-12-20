@@ -14,7 +14,8 @@ void panel_send(unsigned y,unsigned rows,uint16_t *pixels){
 }
 const uint16_t *capture(unsigned p,unsigned link,unsigned current,unsigned pct,
                         unsigned done,unsigned total,unsigned rate,unsigned sec){
-    screen_view view={p,link,current,pct,done,total,rate,sec};
+    screen_view view={p,link,current,pct,done,total,rate,sec,current==2};
+    if(view.first)view.current=0;
     screen_render(view);
     unsigned writes=updates;
     screen_render(view);
@@ -30,3 +31,9 @@ const uint16_t *probe_frame(unsigned connected,unsigned step,unsigned image){
     return &lcd[0][0];
 }
 #endif
+
+const uint16_t *splash_snapshot(unsigned ms,unsigned hold){
+    if(!ms)memset(lcd,0,sizeof lcd);
+    splash_frame(ms,hold);
+    return &lcd[0][0];
+}

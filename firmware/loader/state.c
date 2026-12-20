@@ -101,14 +101,25 @@ bool developer_storage_ready(void){
 }
 #endif
 
+#ifdef BL2_FIRST_A
+bool first_storage_empty(void){
+    if(!geometry())return false;
+    uint32_t n=g_spi_flash_size;
+    return blank(FIRST,n) && geometry() && n==g_spi_flash_size;
+}
+#endif
+
 bool state_save(boot_state *s,enum phase phase,unsigned slot){
     boot_state latest;
     if(slot>1 || phase>TRANSFER || !state_load(&latest) || memcmp(s,&latest,sizeof latest))
         return false;
-    // The app is the sole owner. BL2 cannot create a reservation by itself.
+    // Ordinary BL2 cannot create a reservation. Standalone first install
+    // may seal slot A only after a full scan and successful signature check.
 #ifdef SOLIS_DEV_SLOT
     if(!s->sequence && (phase!=REQUEST || checked!=g_spi_flash_size ||
                         capacity!=g_spi_flash_size))return false;
+#elif defined(BL2_FIRST_A)
+    if(!s->sequence && (phase!=STABLE || slot || !first_storage_empty()))return false;
 #else
     if(!s->sequence)return false;
 #endif

@@ -19,6 +19,7 @@ static otg_core_type otg_core_struct;
 
 static volatile uint32_t ms;
 void SysTick_Handler(void){ms++;}
+uint32_t boot_ms(void){return ms;}
 static uint8_t device[20] __attribute__((aligned(4)))={
     18,1,0,2,0,0,0,USB_MAX_EP0_SIZE,0x3c,0x2e,0x60,0x57,2,3,1,2,3,1
 };
@@ -39,6 +40,7 @@ static volatile unsigned mailbox;
 #ifndef BL2_PROBE
 static volatile unsigned index_rx, next, state;
 static unsigned target;
+static bool provisioning,physical;
 
 static uint8_t frame[FRAME] __attribute__((aligned(4)));
 #endif
@@ -92,9 +94,18 @@ static usb_sts_type setup(void *ctx,usb_setup_type *q){
             answer[7]=mailbox!=FREE;
             answer[8]=next;
             answer[9]=next>>8;
+            answer[10]=provisioning;
+            answer[11]=physical;
             usbd_ctrl_send(dev,answer,sizeof answer);
             return USB_OK;
         }
+#ifdef BL2_FIRST_A
+        if(provisioning && q->bmRequestType==0xc0 && q->bRequest==0x64 &&
+           q->wValue==0x3244 && !q->wIndex && q->wLength==32){
+            usbd_ctrl_send(dev,(uint8_t*)first_image_id(),32);
+            return USB_OK;
+        }
+#endif
         if(q->bmRequestType==0xc0 && q->bRequest==0x62 && q->wValue==0x3244 &&
            !q->wIndex && q->wLength==sizeof signer){
             usbd_ctrl_send(dev,(uint8_t*)signer,sizeof signer);
@@ -165,19 +176,33 @@ bool probe_connected(void){return connected;}
 #else
 static void verifying(uint32_t length){
     unsigned kib=(length+1023)/1024;
-    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0});
+    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0,provisioning});
 }
-void usb_receive(boot_state s){
-    receiver r={.state=s,.before_verify=verifying};
-    target=s.slot^1;
-    panel_begin();
-    screen_render((screen_view){.phase=WAIT_USB,.current=s.slot,.seconds=USB_TIMEOUT_MS/1000});
+void usb_receive(boot_state s,bool manual,bool first){
+    receiver r={.state=s,.before_verify=verifying,.manual=manual,.first=first};
+    target=first?0:s.slot^1;
+    provisioning=first;
+    physical=manual;
+    screen_render(monitor(&r,false,0,0));
     connect_usb();
     uint32_t last=ms, start=ms, painted=ms;
     bool was_connected=false;
     for(;;){
         uint32_t now=ms;
-        if(state==REJECTED || now-last>=USB_TIMEOUT_MS)break;
+        // An idle physical session waits indefinitely. Once any bytes have
+        // been accepted only completion, protocol failure or timeout can end it.
+        if(state==REJECTED || ((!manual || r.offset) && now-last>=USB_TIMEOUT_MS))break;
+        if(manual && boot_exit_key(state!=WAITING || mailbox!=FREE || r.offset)){
+            __disable_irq();
+            bool exit=state==WAITING && mailbox==FREE && !r.offset;
+            if(exit)state=REJECTED;
+            __enable_irq();
+            if(exit){
+                usb_disconnect(otg_core_struct.usb_reg);
+                // Reset consumes TRANSFER and boots the last confirmed slot.
+                return;
+            }
+        }
         if(mailbox==READY){
             mailbox=PROCESSING;
             __DMB();
@@ -205,9 +230,9 @@ void usb_receive(boot_state s){
     if(state!=COMMITTED){
         bool timeout=state!=REJECTED;
         state=REJECTED;
-        if(timeout)r.status=WAITING;
+        if(timeout && !first)r.status=WAITING;
         else r.status=REJECTED;
-        if(!state_save(&r.state,STABLE,s.slot)){
+        if(!first && !state_save(&r.state,STABLE,s.slot)){
             r.error=RX_JOURNAL;
             r.status=REJECTED;
         }
@@ -219,6 +244,7 @@ void usb_receive(boot_state s){
         screen_render(monitor(&r,connected,ok?0:USB_TIMEOUT_MS,now-start));
         __WFI();
     }while(ms-shown<(ok?1800u:3500u));
+    if(first && !ok)for(;;)__WFI(); // No confirmed rollback slot on first install.
     usb_disconnect(otg_core_struct.usb_reg);
 }
 #endif

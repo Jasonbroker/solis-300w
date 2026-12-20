@@ -28,3 +28,16 @@ void panel_send(unsigned y, unsigned rows, uint16_t *rgb565){
     LCD_Address_Set(0,y,479,y+rows-1);
     LCD_Send_16bitData_DMA((lv_color_t *)rgb565,480*rows);
 }
+
+// An application reached via BL2 does not get a hardware peripheral reset.
+// Release only what the splash and the external NOR driver actually used.
+void panel_release(void){
+    TMR1_SetCh1Duty(0);
+    dma_channel_enable(DMA1_CHANNEL3,FALSE);
+    dma_flag_clear(DMA1_GL3_FLAG);
+    spi_enable(SPI1,FALSE);
+    spi_enable(SPI2,FALSE);
+    spi_i2s_reset(SPI1);
+    spi_i2s_reset(SPI2);
+    tmr_reset(TMR1);
+}

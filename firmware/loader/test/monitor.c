@@ -7,6 +7,13 @@ int main(void){
     assert(v.phase==WAIT_USB && !v.connected && v.seconds==30 && v.current==1);
     v=monitor(&r,true,29001,0);
     assert(v.phase==WAIT_IMAGE && v.seconds==1);
+    receiver virgin={.manual=true,.first=true};
+    v=monitor(&virgin,true,500000,500000);
+    assert(v.phase==WAIT_IMAGE && v.first && !v.seconds);
+    virgin.length=993940;virgin.offset=virgin.buffered=1024;
+    v=monitor(&virgin,true,10,100);
+    assert(v.phase==WRITING && !v.written_kib && !v.percent);
+    assert(monitor(&virgin,true,30000,31000).phase==TIMED_OUT);
     r.length=993948;
     r.status=RECEIVING;
     r.offset=661*1024;

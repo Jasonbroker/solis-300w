@@ -35,10 +35,16 @@ enum { WAITING, RECEIVING, COMMITTED, REJECTED };
 enum rx_error { RX_PACKET, RX_HEADER, RX_STORAGE, RX_VERIFY, RX_JOURNAL };
 typedef struct {
     boot_state state;
-    uint32_t offset, length, status;
+    uint32_t offset, length, status, buffered;
     enum rx_error error;
+    bool manual, first; // restricted standalone provisioning, never selected by USB
     void (*before_verify)(uint32_t length);
 } receiver;
 bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame);
 int choose_image(boot_state *state);
-void usb_receive(boot_state state);
+void usb_receive(boot_state state,bool manual,bool first);
+#ifdef BL2_FIRST_A
+const uint8_t *first_image_id(void);
+bool first_available(const boot_state *state);
+bool first_storage_empty(void);
+#endif

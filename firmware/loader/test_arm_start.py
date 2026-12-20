@@ -19,7 +19,9 @@ if not __debug__: raise RuntimeError('Requires asserts')
 def symbols(path):
     with path.open('rb') as stream:
         table = ELFFile(stream).get_section_by_name('.symtab')
-        return {s.name: s['st_value'] for s in table.iter_symbols() if s.name}
+        # Local data symbols can share a name with a static function.
+        return {s.name: s['st_value'] for s in table.iter_symbols()
+                if s.name and s['st_info']['type'] != 'STT_OBJECT'}
 
 
 def trace(slot):
