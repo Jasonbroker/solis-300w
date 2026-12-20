@@ -16,7 +16,12 @@ enum startup_event {
     GUI_VOLTAGE, GUI_CAPACITY, GUI_NONZERO_SOC, GUI_NONZERO_FLOW,
     STARTUP_COUNT
 };
-#ifdef SOLIS_SW1_PROBE
+#if defined(SOLIS_SW1_TRACE)
+enum { PROBE_PAGES=17 };
+uint8_t sw_trace_port(unsigned bus);
+void sw_trace_adc(bool begin);
+const volatile uint32_t *sw1_probe_page(unsigned index);
+#elif defined(SOLIS_SW1_PROBE)
 enum { PROBE_PAGES=3 };
 uint8_t sw1_probe_port(void);
 void sw1_probe_timeout(unsigned bus, unsigned pins);

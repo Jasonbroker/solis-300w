@@ -956,7 +956,9 @@ void task_i2c_hw2_func(void *pvParameters)
         {
             /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
              * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
-#ifdef SOLIS_SW1_PROBE
+#if defined(SOLIS_SW1_TRACE)
+            startup_sw1(SW1_PORT, sw_trace_port(0));
+#elif defined(SOLIS_SW1_PROBE)
             startup_sw1(SW1_PORT, sw1_probe_port());
 #else
             startup_sw1(SW1_PORT, sw6306_read_port_status(&SW6306_Dev1));   /* 先读0x1C+0x1D,更新port_state供adc使用 */
@@ -1105,7 +1107,11 @@ void task_i2c_hw3_func(void *pvParameters)
             g_small_current_req2 = 0xFF;
         }
 
+#ifdef SOLIS_SW1_TRACE
+        sw_trace_port(1);
+#else
         sw6306_read_port_status(&SW6306_Dev2);
+#endif
         {   /* 插拔事件: 端口状态字节翻转立即清V/I与协议缓存(同设备1逻辑, 三通道行为一致便于对照测试) */
             static uint8_t s_hw3_last_ps = 0xFFU;
             uint8_t ps2 = *(uint8_t *)&SW6306_Dev2.data.port_state;

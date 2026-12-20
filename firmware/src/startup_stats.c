@@ -5,6 +5,10 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "lvgl.h"
+#ifdef SOLIS_SW1_TRACE
+void sw_trace_capture(i2c_handle_type *h);
+void sw_trace_result(i2c_handle_type *h,i2c_status_type result);
+#endif
 
 // DWT and SysTick share HCLK. Compare both with the independent 32.768 kHz
 // LEXT counter, including intervals where FreeRTOS scheduling is suspended.
@@ -93,7 +97,13 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 {
     uint32_t start=DWT->CYCCNT;
     volatile uint32_t *rx_log=sw_report(h);
+#ifdef SOLIS_SW1_TRACE
+    if(rx_log)sw_trace_capture(h);
+#endif
     i2c_status_type result=rx_log?wait_sw_rx(h,timeout,rx_log):__real_i2c_wait_end(h,timeout);
+#ifdef SOLIS_SW1_TRACE
+    if(rx_log)sw_trace_result(h,result);
+#endif
     uint32_t elapsed=DWT->CYCCNT-start;
     if(rx_log)rx_log[result==I2C_OK?12:result==I2C_ERR_TIMEOUT?13:14]++;
     uint32_t now=xTaskGetTickCount();
@@ -177,6 +187,9 @@ bool startup_pending(enum startup_event event)
 
 void startup_mark(enum startup_event event)
 {
+#ifdef SOLIS_SW1_TRACE
+    if(event==SW1_ADC_BEGIN || event==SW1_ADC_END)sw_trace_adc(event==SW1_ADC_BEGIN);
+#endif
     volatile stamp *s=&logbook[event];
     if(s->tick_plus_one)return;
 
@@ -228,7 +241,7 @@ uint8_t *startup_page(unsigned page)
     }else if(page>=STAMP_PAGES){
         unsigned i=page-STAMP_PAGES;
         const volatile uint32_t *src;
-#ifdef SOLIS_SW1_PROBE
+#if defined(SOLIS_SW1_PROBE) || defined(SOLIS_SW1_TRACE)
         if(i>=6)src=sw1_probe_page(i-6);
         else
 #endif

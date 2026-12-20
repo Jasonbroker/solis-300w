@@ -172,12 +172,14 @@ def build(key,install=False,probe_pub=None,standalone=False,entry=False,inherit=
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--key',type=Path,help='External Ed25519 PEM file, never stored in the project')
-    parser.add_argument('--sw1-probe',action='store_true',help='Instrument SW1 only in the signed A/B applications')
+    sw = parser.add_mutually_exclusive_group()
+    sw.add_argument('--sw1-probe',action='store_true',help='Instrument SW1 only in the signed A/B applications')
+    sw.add_argument('--sw1-trace',action='store_true',help='Instrument port read timing and IC freshness in A/B applications')
     parser.add_argument('--initial',action='store_true',help='Explicitly package BL2+A for a first install')
     parser.add_argument('--standalone',action='store_true',help='P02 bootloader only, pin first A to the accompanying signed image')
     parser.add_argument('--probe',type=Path,metavar='SIGNER.PUB',help='Standalone read-only P01 boot, no APP or private key')
     args=parser.parse_args()
-    if args.sw1_probe and (args.probe or args.initial or args.standalone):
+    if (args.sw1_probe or args.sw1_trace) and (args.probe or args.initial or args.standalone):
         parser.error('SW1 diagnostics are for existing Next BL installations only')
     if args.standalone and (args.probe or args.initial or not args.key):parser.error("P02 requires --key and no other mode")
     if args.probe:
@@ -196,6 +198,7 @@ if __name__=='__main__':
         key=Ed25519PrivateKey.generate()
         print('Ephemeral test key. No initial installation package.',flush=True)
     os.chdir(ROOT)
+    diagnostic=['--sw1-probe'] if args.sw1_probe else ['--sw1-trace'] if args.sw1_trace else []
     for slot in 'AB':
-        run(sys.executable,'build.py','--power','beta','--dev-slot',slot,*(['--sw1-probe'] if args.sw1_probe else []))
+        run(sys.executable,'build.py','--power','beta','--dev-slot',slot,*diagnostic)
     build(key,args.initial,standalone=args.standalone)

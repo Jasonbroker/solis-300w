@@ -7,7 +7,7 @@ import struct
 import sys
 from pathlib import Path
 from unittest.mock import patch
-from unicorn import UC_HOOK_CODE
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_PC
 from unicorn.arm_const import UC_ARM_REG_R3
 import startup
@@ -127,6 +127,81 @@ def test_sw1_probe(cpu, app, call, port):
     print('SW1 stock/control/long-low, busy skip, stop at 384, return codes and bounded SDA observations OK')
 
 
+def test_trace(cpu, app, call, h, port, rx):
+    pa = 0x40020010
+    clocks = (0x80504c4e,0x80504cef,0x8050ef4e,0x8050efef,0xf0302bef,0xf030efef)
+    def page(index):
+        return struct.unpack('<16I', cpu.mem_read(call('startup_page',index),64))
+
+    # Inject digital transitions during the actual linked wait. No IRQs
+    # required: drive the SDK fields normally written by DMA/STOP/error.
+    edges, seen = [], []
+    def pin(u, kind, addr, size, value, data):
+        if not edges:
+            return
+        level = edges.pop(0)
+        put(u,pa,level)
+        put(u,DWT+4,(word(u,DWT+4)+100)&0xffffffff)
+        if len(edges)==3:
+            put(u,h+8,2)
+            put(u,rx+4,0)
+        if not edges:
+            put(u,h+16,0 if result else 1)
+            put(u,h+20,19 if result else 0)
+
+    def read(u, addr, size, data):
+        assert (u.reg_read(UC_ARM_REG_R0),u.reg_read(UC_ARM_REG_R1),u.reg_read(UC_ARM_REG_R3))==(0x78,0x1c,2)
+        seen.append(word(u,port+16))
+        if n in (0,1):
+            put(u,h+8,0x20002)
+            put(u,rx+4,2)
+            put(u,h+16,0)
+            put(u,h+20,0)
+            put(u,port+4,0x02020478)
+            edges.extend([0,1]*10 + ([0,1] if result else [2,3,2,0,1,3]))
+            u.reg_write(UC_ARM_REG_R0,h)
+            u.reg_write(UC_ARM_REG_R1,5)
+            u.reg_write(UC_ARM_REG_PC,app['__wrap_i2c_wait_end']|1)
+        else:
+            if result==18:
+                put(u,port+16,clocks[0])
+            u.reg_write(UC_ARM_REG_R0,result)
+            u.reg_write(UC_ARM_REG_PC,u.reg_read(UC_ARM_REG_LR))
+    pc=app['I2C2_ReadBytes']&~1
+    handler=cpu.hook_add(UC_HOOK_CODE,read,begin=pc,end=pc)
+    sampler=cpu.hook_add(UC_HOOK_MEM_READ,pin,begin=pa,end=pa)
+    put(cpu,port,0xf01)
+    put(cpu,port+16,clocks[0])
+    for n in range(400):
+        result=(0,18,17,0)[n%4]
+        put(cpu,pa,3)
+        put(cpu,port+24,0x8000 if n==8 else 0)
+        assert call('sw_trace_port',0)==result and not edges
+        k=(n//8)%12
+        group=min(k,11-k) if n<384 and n!=8 else 0
+        assert (len(seen),seen[-1],word(cpu,port+16))==(n+1,clocks[group],clocks[0])
+    cpu.hook_del(sampler)
+    cpu.hook_del(handler)
+    assert page(15)[:3]==(384,0,0)
+    assert page(16)+page(17)[:8]==(32,16,16,0)+(31,16,16,1)+(32,16,16,0)*4
+    for i, expected in enumerate([7,5]):
+        p=page(18+i)
+        assert p[0]>=12 and p[1]==100 and p[-1]&7==expected, p
+        assert p[3]&255==(18 if i else 0)
+    # Only a successful fifth two-byte ADC reception can refresh IC1.
+    put(cpu,h+4,h+120)
+    put(cpu,h+8,2)
+    for sample, rc, count in [(2100,0,5),(2100,18,5),(0xffff,0,5),(2100,0,4)]:
+        put(cpu,h+120,sample)
+        call('sw_trace_adc',1)
+        for i in range(count):
+            cpu.reg_write(UC_ARM_REG_R1,rc if i==4 else 0)
+            call('sw_trace_result',h)
+        call('sw_trace_adc',0)
+    assert page(15)[3:8]==(4,3,1,10000,10000), page(15)
+    print('SW1 six timing groups, busy skip, restore, DMA+STOP/error tails and IC freshness OK')
+
+
 def run(slot, loader):
     cpu, app = arm.trace(slot, loader)
     for base in (DWT, RTC & ~4095, TMR2):
@@ -167,7 +242,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15,18) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18,32) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -212,6 +287,8 @@ def run(slot, loader):
                 test_fault(cpu, app, call, h, port, rx)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
+            if pages == 32:
+                test_trace(cpu, app, call, h, port, rx)
 
         class USB:
             def ctrl_transfer(self, typ, cmd, value, index, size, timeout):
@@ -232,6 +309,8 @@ def run(slot, loader):
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
+            if pages == 32:
+                assert '返回 18，SDK 错误 19' in buf.getvalue() and '正温度有效 1 次' in buf.getvalue()
             assert '等待 3  超时 2' in buf.getvalue()
             assert 'STS=00008004' in buf.getvalue() and 'DMA 剩余 1' in buf.getvalue()
             assert '循环内累计 1.0 ms' in buf.getvalue()

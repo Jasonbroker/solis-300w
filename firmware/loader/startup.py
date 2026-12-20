@@ -80,7 +80,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 32),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -128,6 +128,8 @@ def bus_report(dev, hz, pages):
                 print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
                       f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
                 print('  累计', counts)
+    if pages == 32:
+        trace_report(page, hz)
     if pages == STAMP_PAGES+9:
         p = page(6)
         print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')
@@ -143,6 +145,28 @@ def bus_report(dev, hz, pages):
             print(f'  恢复时 SDA 释放至数字高电平（含程序开销）最快 {best}，'
                   f'≤0.5/1/2/4/>4 µs 分桶 {"/".join(map(str,p[8:13]))}，'
                   f'未见高电平 {p[13]}，跳过 {p[4]}，计时异常 {p[5]}')
+
+
+def trace_report(page, hz):
+    stats = page(6)
+    print(f'USB1/2 端口时序 {stats[0]}/{stats[1]}，各 384 轮，恢复前忙 {stats[2]}')
+    age = f'{(stats[7]-stats[6]) & 0xffffffff} ms' if stats[5] else '尚无有效读数'
+    print(f'USB1 ADC 共 {stats[3]} 轮，IC 接收等待 {stats[4]} 次，正温度有效 {stats[5]} 次，'
+          f'截至 {stats[7]} ms 距上次更新 {age}，已完成的最长间隔 {stats[8]} ms')
+    groups = page(7) + page(8)
+    print('0x1C 端口读，名义 SCL 低/高时长（µs），边沿为数字采样，* 表示 DMA 剩余已为零')
+    for i, name in enumerate(('5/5', '15/5', '5/15', '15/15', '27/5', '27/27', 'USB2 5/5')):
+        ok, timeout, other, skipped = groups[i*4:i*4+4]
+        print(f'  {name} 成功 {ok}/{ok+timeout+other}，超时 {timeout}，其他 {other}，跳过 {skipped}')
+        for result in range(2):
+            p = page(9+2*i+result)
+            if not p[0]:
+                continue
+            # The first stored edge need not be the start of a clock pulse.
+            edges = ' '.join(f'{((n>>3)-(p[4]>>3))*1e6/hz:.2f}:{n&1}{(n>>1)&1}{"*" if n&4 else ""}'
+                             for n in p[4:])
+            print(f'    返回 {p[3]&255}，SDK 错误 {(p[3]>>8)&255}，'
+                  f'尾段最大采样间隔 {p[1]*1e6/hz:.2f} µs，SCL/SDA {edges}')
 
 
 def read_report(dev):
