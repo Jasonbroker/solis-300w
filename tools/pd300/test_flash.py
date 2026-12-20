@@ -87,6 +87,13 @@ class TestUSB(unittest.TestCase):
             dev['bcdDevice']=0x0302
             self.assertEqual(f.detect('A'*12,loader=True),(f.APP,None))
             with self.assertRaises(ValueError): f.detect('A'*12,probe=True)
+            dev['USB Product Name']='Solis 3 USB'
+            with self.assertRaises(ValueError): f.detect('A'*12,loader=True)
+            dev['bcdDevice']=0x0301
+            self.assertEqual(f.detect('A'*12,loader=True),(f.APP,None))
+            with self.assertRaises(ValueError): f.detect('B'*12,loader=True)
+            dev['bcdDevice']=0x0300
+            with self.assertRaises(ValueError): f.detect('A'*12,loader=True)
 
     @patch('flash.time.sleep')
     @patch('flash.check',return_value=None)

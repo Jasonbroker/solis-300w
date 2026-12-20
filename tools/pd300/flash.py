@@ -188,8 +188,12 @@ def detect(serial, *, probe=False, loader=False):
     dev = matches[0]
     mode = dev['idProduct']
     if loader and mode==APP:
-        require(dev.get('USB Serial Number')==serial and dev.get('USB Product Name')=='Solis BL2'
-                and dev.get('bcdDevice')==0x0302, '未匹配 BL2 P02 等待升级界面')
+        # After replacing P02, an existing slot can boot without pausing
+        # at the first-install screen. This is only a post-write check.
+        identity=(dev.get('USB Product Name'),dev.get('bcdDevice'))
+        require(dev.get('USB Serial Number')==serial and
+                identity in (('Solis BL2',0x0302),('Solis 3 USB',0x0301)),
+                '未匹配 Next BL 或分区应用')
         return APP,None
     if probe and mode==APP:
         require(dev.get('USB Serial Number')==serial and dev.get('USB Product Name')=='Solis BL2'
@@ -293,7 +297,7 @@ def run_session(args):
         time.sleep(1)
         if detect(args.serial,probe=probe,loader=loader)[0] == APP:
             if loader:
-                print('同一设备已枚举为 Solis BL2，尚未发送应用。',flush=True)
+                print('同一设备已通过 Next BL 或分区应用回连，本次未发送应用包。',flush=True)
                 return
             status = sp.run([USB, '--status'], capture_output=True, text=True, timeout=8)
             if probe:
