@@ -698,6 +698,7 @@ static void dismiss(void){
     prompt=NULL;
     upgrade_status=NULL;
 }
+static void factory_bl_restart(void);
 #include "developer_settings.inc"
 static void close_dialog_cb(lv_event_t *e){
     (void)e;
@@ -758,13 +759,30 @@ static void fan_save_cb(lv_event_t * e)
 }
 /* ---------- 固件升级触发 ---------- */
 bool solis_restart_idle;
+// V7 factory IAP recognises its erased flag sector. Keep this operation
+// isolated from the Next BL journal and from the slot USB command handler.
+static __attribute__((noinline)) void factory_bl_restart(void){
+    const uint32_t flag=0x0839E000u;
+    flash_unlock();
+    bool ok=flash_sector_erase(flag)==FLASH_OPERATE_DONE;
+    flash_lock();
+#ifndef SOLIS_SIM
+    ok=ok && *(volatile const uint32_t *)flag==UINT32_MAX;
+#endif
+    if(!ok){
+        if(upgrade_status)lv_label_set_text(upgrade_status,
+            solis_tr("原厂升级标记写入失败","原廠升級標記寫入失敗","Factory request failed"));
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    NVIC_SystemReset();
+}
+
 #ifdef SOLIS_DEV_SLOT
 bool solis_dev_ready;
 
-// Both the panel and the USB countdown end here. A failed request must
-// return to the running app, never fall back to the factory erase path.
-void firmware_upgrade_trigger(void)
-{
+// USB and the Next BL menu item only. Never fall back to the factory path.
+void firmware_upgrade_trigger(void){
     if(!restart_allowed() || !developer_request()){
         if(upgrade_status)lv_label_set_text(upgrade_status,restart_error());
         return;
@@ -772,23 +790,9 @@ void firmware_upgrade_trigger(void)
     NVIC_SystemReset();
 }
 #else
-/* 仅供普通版原有 USB IAP 命令使用，面板的两种重启均不经过这里。 */
-#define IAP_JUMP_FLAG_ADDR   0x0839E000
-
-/* 触发固件升级: 清跳转标志B后复位; IAP看标志B, 清了留IAP, 没清跳APP */
-void firmware_upgrade_trigger(void)
-{
-    /* 清标志B: 整扇区擦成0xFFFFFFFF */
-    flash_unlock();
-    flash_sector_erase(IAP_JUMP_FLAG_ADDR);
-    flash_lock();
-
-    /* 延时1s让UI把升级提示显示出来 */
-    vTaskDelay(pdMS_TO_TICKS(1000));
-
-    NVIC_SystemReset();
+void firmware_upgrade_trigger(void){
+    factory_bl_restart();
 }
-
 #endif
 
 #if SOLIS_DEV_MODE
@@ -1251,18 +1255,18 @@ static void check_developer(void){
     ertc_bpr_data_write(ERTC_DT20,0);
 #endif
     solis_restart_idle=true;
-    tap_at(420,128);if(!prompt)abort();
+    tap_at(420,105);if(!prompt)abort();
     snap("restart");tap_at(140,202);
-    tap_at(420,211);if(!prompt)abort();
+    tap_at(420,164);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
-    tap_at(300,130);solis_restart_idle=false;tap_at(320,202);
+    tap_at(300,105);solis_restart_idle=false;tap_at(320,202);
     snap("restart-busy");
     if(sim_resets!=resets)abort();
     solis_restart_idle=true;tap_at(320,202);
     if(sim_resets!=resets+1 || sim_requests!=requests)abort();
     dismiss();
-    tap_at(310,210);
+    tap_at(310,164);
     solis_restart_idle=false;tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
     solis_restart_idle=true;
@@ -1283,6 +1287,30 @@ static void check_developer(void){
     if(ertc_bpr_data_read(ERTC_DT20) || sim_resets!=resets+2)abort();
 #endif
     if(sim_factory_erases!=erases)abort();
+    dismiss();
+
+    // Only an explicit, confirmed factory action may erase the IAP marker.
+    extern bool sim_erase_ok;
+    unsigned before_factory=sim_requests;
+    tap_at(300,230);if(!prompt)abort();
+    snap("factory");tap_at(140,202);
+    if(prompt || sim_factory_erases!=erases || sim_resets!=resets+2)abort();
+    tap_at(420,230);solis_restart_idle=false;tap_at(320,202);
+    if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();
+    solis_restart_idle=true;
+#ifdef SOLIS_DEV_SLOT
+    solis_dev_ready=false;tap_at(320,202);
+    if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();
+    solis_dev_ready=true;
+#endif
+    sim_erase_ok=false;tap_at(320,202);
+    if(sim_factory_erases!=erases+1 || sim_resets!=resets+2)abort();
+    tap_at(140,202);sim_erase_ok=true;
+    tap_at(300,230);tap_at(320,202);
+    if(sim_factory_erases!=erases+2 || sim_resets!=resets+3 || sim_requests!=before_factory)abort();
+#ifndef SOLIS_DEV_SLOT
+    if(ertc_bpr_data_read(ERTC_DT20))abort();
+#endif
     dismiss();
 }
 void next_theme(void){
@@ -1418,13 +1446,15 @@ void check_settings(void){
         nav_tap(DISPLAY);snap("display-en");
         nav_tap(POWER);snap("power-en");
         nav_tap(DEVELOPER);snap("developer-en");
-        tap_at(300,210);snap("upgrade-en");tap_at(140,202);
+        tap_at(300,164);snap("upgrade-en");tap_at(140,202);
+        tap_at(300,230);snap("factory-en");tap_at(140,202);
         tap_at(300,282);snap("about-en");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,86);
         if(language_get()!=LANG_ZH_TW)abort();
         nav_tap(DISPLAY);snap("display-tw");
         nav_tap(DEVELOPER);snap("developer-tw");
-        tap_at(300,210);snap("upgrade-tw");tap_at(140,202);
+        tap_at(300,164);snap("upgrade-tw");tap_at(140,202);
+        tap_at(300,230);snap("factory-tw");tap_at(140,202);
         tap_at(300,282);snap("about-tw");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,30);
         if(language_get()!=LANG_ZH)abort();

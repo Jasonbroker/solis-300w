@@ -165,8 +165,12 @@ if args.dev_slot:
         if not {'__wrap_LCD_Init','slot_panel_begin','slot_panel_first_frame','LCD_GPIO_Init'}<=names:
             raise RuntimeError('Missing BL2 display handoff')
     import json
-    if 'developer_request' not in symbols or bytes.fromhex('00e03908') in (out/'app.bin').read_bytes():
-        raise RuntimeError('Unsafe loader target or legacy flag address')
+    # Only the explicit factory panel action owns this literal. USB and
+    # normal Next BL updates must stay isolated from the legacy IAP flag.
+    factory = subprocess.check_output([prefix+'objdump','-d','--disassemble=factory_bl_restart',elf],text=True)
+    if ('developer_request' not in symbols or '0839e000' not in factory or
+        (out/'app.bin').read_bytes().count(bytes.fromhex('00e03908')) != 1):
+        raise RuntimeError('Factory flag must appear only in factory_bl_restart')
     if args.dev_slot=='A':
         (out/'inputs.json').write_text(json.dumps(dict(cc=str(cc),cpu=cpu,
             flags=[f for f in flags if not f.startswith('-DSOLIS_DEV_SLOT')],

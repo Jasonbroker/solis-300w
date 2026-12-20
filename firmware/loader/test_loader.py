@@ -208,7 +208,24 @@ class TestLoader(unittest.TestCase):
             for name in ('bg_selector','usb_upgrade'):
                 calls=subprocess.check_output([prefix+'objdump','-r',OUT/target/(name+'.c.o')],text=True)
                 self.assertIn('firmware_upgrade_trigger',calls)
-            self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/target/'app.bin').read_bytes())
+            self.assertNotIn('factory_bl_restart',entry)
+            self.assertNotIn('factory_bl_restart',calls)  # usb_upgrade.c
+            code=subprocess.check_output([prefix+'objdump','-d',OUT/target/'app.elf'],text=True)
+            owner=None
+            callers=[]
+            for line in code.splitlines():
+                if line.endswith('>:'):
+                    owner=line.split('<')[1][:-2]
+                if line.endswith('<factory_bl_restart>'):
+                    callers.append(owner)
+            self.assertEqual(callers,['restart_confirm'])
+            factory=subprocess.check_output([prefix+'objdump','-d',
+                '--disassemble=factory_bl_restart',OUT/target/'app.elf'],text=True)
+            self.assertIn('0839e000',factory)
+            self.assertIn('flash_sector_erase',factory)
+            self.assertNotIn('developer_request',factory)
+            self.assertEqual((OUT/target/'app.bin').read_bytes().count(struct.pack('<I',0x0839e000)),1)
+        self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/'boot.bin').read_bytes())
         v=struct.unpack_from('<131I',(OUT/'boot.bin').read_bytes())
         self.assertEqual({i for i,x in enumerate(v) if x and x!=v[2]}, {0,1,15,83})
 

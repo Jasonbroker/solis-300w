@@ -3,9 +3,8 @@
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
 
-static const char *slot_name(bool inactive){
-    bool b=(SOLIS_DEV_SLOT!=0)^inactive;
-    return b?solis_tr("B 区","B 區","Slot B"):solis_tr("A 区","A 區","Slot A");
+static const char *update_slot(void){
+    return SOLIS_DEV_SLOT==0?solis_tr("B 区","B 區","Slot B"):solis_tr("A 区","A 區","Slot A");
 }
 #endif
 
@@ -36,8 +35,10 @@ static const char *restart_error(void){
                     "Remove loads, turn off DC and MPPT");
 }
 
+typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY } restart_target_t;
+
 static void restart_confirm(lv_event_t *e){
-    bool loader=lv_event_get_user_data(e)!=NULL;
+    restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
     if(!restart_allowed()){
         lv_label_set_text(upgrade_status,restart_error());
         return;
@@ -45,34 +46,59 @@ static void restart_confirm(lv_event_t *e){
     lv_label_set_text(upgrade_status,solis_tr("正在重启","正在重新啟動","Restarting"));
     lv_refr_now(NULL);
     sys_config_flush_now();
-    if(loader){
+    switch(target){
+    case RESTART_APP:
+        NVIC_SystemReset();
+        return;
+    case RESTART_NEXT:
 #ifdef SOLIS_DEV_SLOT
         firmware_upgrade_trigger();
-        return; // A failed journal write must not reboot.
 #else
         mark_next_request();
+        NVIC_SystemReset();
 #endif
+        return;
+    case RESTART_FACTORY:
+        factory_bl_restart();
+        return;
     }
-    NVIC_SystemReset();
 }
 
 static void restart_prompt(lv_event_t *e){
     if(prompt)return;
-    bool loader=lv_event_get_user_data(e)!=NULL;
-    lv_obj_t *box=dialog();
-    const char *title=loader?solis_tr("重启进入 Next BL？","重新啟動進入 Next BL？","Restart into Next BL?")
-                            :solis_tr("重启设备？","重新啟動裝置？","Restart device?");
-    const char *note=solis_tr("重新启动当前应用","重新啟動目前的應用程式","Start the current app again");
+    restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
+    const char *title,*note;
+    switch(target){
+    case RESTART_APP:
+        title=solis_tr("重启设备？","重新啟動裝置？","Restart device?");
+        note=solis_tr("重新启动当前应用","重新啟動目前的應用程式","Start the current app again");
+        break;
+    case RESTART_NEXT:
+        title=solis_tr("重启进入 Next BL？","重新啟動進入 Next BL？","Restart into Next BL?");
 #ifdef SOLIS_DEV_SLOT
-    if(loader)note=solis_tr("30 秒内未收到固件将自动返回","30 秒內未收到韌體將自動返回","Returns after 30 s without data");
+        note=solis_tr("30 秒内未收到固件将自动返回","30 秒內未收到韌體將自動返回","Returns after 30 s without data");
 #else
-    if(loader)note=solis_tr("未进入升级时自动返回首页","未進入升級時自動返回首頁","Returns to Home if no update starts");
+        note=solis_tr("未进入升级时自动返回首页","未進入升級時自動返回首頁","Returns to Home if no update starts");
 #endif
+        break;
+    case RESTART_FACTORY:
+        title=solis_tr("重启进入原厂 BL？","重新啟動進入原廠 BL？","Restart into factory BL?");
+#ifdef SOLIS_DEV_SLOT
+        note=solis_tr("刷入普通固件将覆盖 Next BL","刷入一般韌體將覆蓋 Next BL",
+                      "Flashing APP.BIN replaces Next BL");
+#else
+        note=solis_tr("重启后通过升级盘刷入 APP.BIN","重新啟動後透過升級碟刷入 APP.BIN",
+                      "Use APP.BIN on the USB drive");
+#endif
+        break;
+    default:return;
+    }
+    lv_obj_t *box=dialog();
     upgrade_status=caption(box,title,0,0,INK);
     lv_obj_align(upgrade_status,LV_ALIGN_TOP_MID,0,19);
     lv_obj_align(caption(box,note,0,0,SUB),LV_ALIGN_TOP_MID,0,57);
     key(box,12,100,171,46,lang_cancel(),SOFT,INK,close_dialog_cb,0);
-    key(box,189,100,171,46,lang_confirm(),ACTION,WHITE,restart_confirm,loader);
+    key(box,189,100,171,46,lang_confirm(),target==RESTART_FACTORY?WARN:ACTION,WHITE,restart_confirm,target);
 }
 
 static const char *usb_debug_hint(bool on){
@@ -93,33 +119,32 @@ static void usb_debug_changed(lv_event_t *e){
     sys_config_flush_now();
 }
 
-static void restart_row(int y,bool loader){
-    const char *title=loader?solis_tr("重启进入 Next BL","重新啟動進入 Next BL","Restart into Next BL")
-                            :solis_tr("普通重启","一般重新啟動","Restart");
-    lv_obj_t *row=key(pane,0,y,334,74,title,PANEL,INK,restart_prompt,loader);
-    lv_obj_align(lv_obj_get_child(row,0),LV_ALIGN_TOP_LEFT,16,10);
-    lv_obj_t *note=caption(row,"",16,42,SUB);
+static void restart_row(int y,restart_target_t target,const char *title,const char *icon){
+    bool app=target==RESTART_APP;
+    lv_obj_t *row=key(pane,0,y,334,app?46:60,title,PANEL,INK,restart_prompt,target);
+    lv_obj_align(lv_obj_get_child(row,0),app?LV_ALIGN_LEFT_MID:LV_ALIGN_TOP_LEFT,16,app?0:6);
+    lv_obj_align(sample_text(row,icon,&lv_font_montserrat_16,sol(ACCENT)),LV_ALIGN_RIGHT_MID,-21,0);
+    if(app)return;
+    lv_obj_t *note=caption(row,"",16,33,SUB);
+    if(target==RESTART_FACTORY){
+        lv_label_set_text(note,solis_tr("升级盘  /  APP.BIN","升級碟  /  APP.BIN","USB drive  /  APP.BIN"));
+        return;
+    }
 #ifdef SOLIS_DEV_SLOT
-    const char *detail=loader?solis_tr("通过 USB 更新 %s","透過 USB 更新 %s","Update %s over USB")
-                             :solis_tr("启动当前 %s 应用","啟動目前 %s 應用程式","Start the app in %s");
-    lv_label_set_text_fmt(note,detail,slot_name(loader));
+    lv_label_set_text_fmt(note,solis_tr("USB 直传  /  %s","USB 直傳  /  %s","USB transfer  /  %s"),update_slot());
 #else
-    lv_label_set_text(note,loader?solis_tr("请求 USB 刷机","請求 USB 刷機","Request a USB update")
-                                 :solis_tr("重新启动当前应用","重新啟動目前的應用程式","Start the current app again"));
+    lv_label_set_text(note,solis_tr("USB 直传","USB 直傳","USB transfer"));
 #endif
-    lv_obj_t *icon=sample_box(row,270,15,46,44,12,sol(SOFT));
-    lv_obj_center(sample_text(icon,loader?LV_SYMBOL_DOWNLOAD:LV_SYMBOL_REFRESH,
-                              &lv_font_montserrat_16,sol(ACCENT)));
 }
 
 static void developer_page(void){
-    lv_obj_t *usb=sheet(0,78);
-    caption(usb,solis_tr("USB 调试","USB 偵錯","USB debugging"),16,12,INK);
+    lv_obj_t *usb=sheet(0,68);
+    caption(usb,solis_tr("USB 调试","USB 偵錯","USB debugging"),16,9,INK);
     bool on=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
-    lv_obj_t *note=caption(usb,usb_debug_hint(on),16,46,SUB);
+    lv_obj_t *note=caption(usb,usb_debug_hint(on),16,39,SUB);
     lv_obj_t *sw=lv_switch_create(usb);
     lv_obj_set_size(sw,58,32);
-    lv_obj_set_pos(sw,258,10);
+    lv_obj_set_pos(sw,258,5);
     lv_obj_set_ext_click_area(sw,8);
     lv_obj_set_style_anim_time(sw,0,0);
     lv_obj_set_style_bg_color(sw,sol(LINE),0);
@@ -129,9 +154,10 @@ static void developer_page(void){
     lv_obj_set_style_bg_color(sw,sol(WHITE),LV_PART_KNOB);
     if(on)lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw,usb_debug_changed,LV_EVENT_VALUE_CHANGED,note);
-    restart_row(84,false);
-    restart_row(164,true);
-    lv_obj_t *about=key(pane,0,244,334,60,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
+    restart_row(74,RESTART_APP,solis_tr("普通重启","一般重新啟動","Restart"),LV_SYMBOL_REFRESH);
+    restart_row(126,RESTART_NEXT,solis_tr("重启进入 Next BL","重新啟動進入 Next BL","Restart into Next BL"),LV_SYMBOL_USB);
+    restart_row(192,RESTART_FACTORY,solis_tr("重启进入原厂 BL","重新啟動進入原廠 BL","Restart into factory BL"),LV_SYMBOL_DRIVE);
+    lv_obj_t *about=key(pane,0,258,334,46,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
     lv_obj_align(lv_obj_get_child(about,0),LV_ALIGN_LEFT_MID,16,0);
     lv_obj_align(sample_text(about,"Solis " SOLIS_APP_VERSION,&lv_font_montserrat_14,sol(SUB)),
                  LV_ALIGN_RIGHT_MID,-43,0);

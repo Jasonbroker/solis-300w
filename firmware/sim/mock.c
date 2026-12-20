@@ -1,4 +1,5 @@
 #include "at32f435_437.h"
+#include "at32f435_437_flash.h"
 // Link-only test doubles for hardware calls. Never part of firmware.
 int FT6236_Get_ChipID(void){return 0;}
 int FT6236_Get_Touch_Data(void){return 0;}
@@ -114,7 +115,11 @@ int f_opendir(void){return 0;}
 int f_read(void){return 0;}
 int f_readdir(void){return 0;}
 int flash_lock(void){return 0;}
-int flash_sector_erase(void){sim_factory_erases++;return 0;}
+_Bool sim_erase_ok=1;
+int flash_sector_erase(uint32_t address){
+    if(address==0x0839e000u)sim_factory_erases++;
+    return sim_erase_ok?FLASH_OPERATE_DONE:0;
+}
 int flash_unlock(void){return 0;}
 int flash_word_program(void){return 0;}
 unsigned char g_bq_detect_req[512];

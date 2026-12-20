@@ -12,7 +12,7 @@ clang -Wall -O2 firmware/usb_iap.c -I/opt/homebrew/include/libusb-1.0 -L/opt/hom
 build/usb_iap --status
 ```
 
-核对输出的 12 位序列号和 Ready 状态，将下文 SERIAL 替换为该板序列号。执行 `build/usb_iap --enter SERIAL` 后有 3 秒可在屏上点按取消。若返回 Busy，检查亮屏、首页和各端口状态。USB 复位、挂起或不再满足进入条件会取消请求。普通版若需手动进入原厂引导，使用硬件 RESET 升级入口。面板上的「重启进入 Next BL」只会让普通版重启回到首页。
+核对输出的 12 位序列号和 Ready 状态，将下文 SERIAL 替换为该板序列号。执行 `build/usb_iap --enter SERIAL` 后有 3 秒可在屏上点按取消。若返回 Busy，检查亮屏、首页和各端口状态。USB 复位、挂起或不再满足进入条件会取消请求。要用原厂升级盘，点「设置 → 开发者选项 → 重启进入原厂 BL」并确认，也可用硬件 RESET。普通版点「重启进入 Next BL」会重启回到首页。
 
 普通版的 USB IAP 命令会触发原厂升级。收到传输确认后要等同一台设备切为 2E3C:5720、卷标 LBDZ 300W，核对分区与 Ready.TXT，再按本机刷机记录使用 [PD300 原生工具](../tools/pd300/README.md) 传输。区分电脑写入完成、板端接收和启动。切勿将程序盘当成普通文件盘反复写入。
 
@@ -32,4 +32,4 @@ build/usb_iap --restore SERIAL
 
 ## Next BL 分区版
 
-普通版继续使用上述升级入口。独立编译的 [Next BL 分区版](dev-loader.md) 走签名分区更新，屏幕确认和 USB 请求均不改旧 IAP 标记。`usb_iap --status` 可查看开发区号，`--enter` 明确拒绝开发版。
+普通版继续使用上述升级入口。独立编译的 [Next BL 分区版](dev-loader.md) 通过「重启进入 Next BL」或 USB 请求做分区更新，两者均不改旧 IAP 标记。只有单独确认「重启进入原厂 BL」才会改原厂标记。在升级盘刷入普通 APP.BIN 将覆盖 Next BL。`usb_iap --status` 可查看开发区号，`--enter` 明确拒绝开发版。
