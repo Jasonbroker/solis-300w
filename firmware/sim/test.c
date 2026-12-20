@@ -48,6 +48,10 @@ static void check_link(void){
  assert(!s.requested && !upgrade_accept(&s,t,22));
 }
 #include "BQ40Z80.h"
+#include "xt30.h"
+#include "voltage_chart.h"
+#include <string.h>
+volatile int16_t g_bq_cur_ma;
 static bool online=true;
 extern volatile uint8_t g_bq_cb_active;
 static void sample(const char *name,int16_t mv[6],bool connected,bool balancing){
@@ -58,8 +62,69 @@ static void sample(const char *name,int16_t mv[6],bool connected,bool balancing)
  solis_home_cells(567);
  if(name)snap(name);
 }
+static void test_xt30(void){
+    const uint8_t plug[]={1,1,1,1};
+    const uint8_t dir[]={0,1,0,1};
+    const float watt[]={20,35,60,50};
+    float in,out;
+    for(int i=0;i<2;i++){
+        memset(g_sys_config.reserved_future+14,i?0xff:0,2);
+        assert(!xt30_internal());
+    }
+    port_totals(watt,dir,plug,&in,&out);
+    assert(in==85 && out==80);
+    xt30_set_internal(true);
+    port_totals(watt,dir,plug,&in,&out);
+    assert(in==35 && out==80);
+    port_totals(watt,(uint8_t[]){2,1,2,0},plug,&in,&out);
+    assert(in==35 && out==0);
+    port_totals(watt,(uint8_t[]){0,2,2,1},plug,&in,&out);
+    assert(in==0 && out==20);
+    battery_monitor_t monitor={0};
+    xt30_publish(23640000,1500000);
+    xt30_sample_t s=xt30_sample();
+    assert(s.valid && xt30_pack_ma(s,true,-22)==-22 && xt30_pack_ma(s,false,0)==1500);
+    xt30_pack_monitor(&monitor,s);
+    assert(monitor.state==BATT_STATE_CHARGING && monitor.total_current_ma==1500);
+    solis_xt30_card();
+    assert(!strcmp(lv_label_get_text(g_scui.ch_dir[3]),"CHG"));
+    xt30_publish(23640000,-8800);
+    xt30_pack_monitor(&monitor,xt30_sample());
+    assert(monitor.state==BATT_STATE_RELAX && !monitor.total_current_ma);
+    xt30_publish(23640000,-2200000);
+    xt30_pack_monitor(&monitor,xt30_sample());
+    assert(monitor.state==BATT_STATE_DISCHARGING && monitor.total_current_ma==-2200);
+    solis_xt30_card();
+    assert(!strcmp(lv_label_get_text(g_scui.ch_dir[3]),"DIS"));
+    assert(!strcmp(lv_label_get_text(g_scui.ch_p[3]),"52.0W"));
+    lv_tick_inc(501);solis_xt30_card();
+    assert(!xt30_sample().valid && !strcmp(lv_label_get_text(g_scui.ch_dir[3]),"N/A"));
+    xt30_publish(0,500000);assert(!xt30_sample().valid);
+    // 3.6 A for 500 ms = 500 uAh, even while a USB converter is active.
+    SW6306_Dev1.data.sys_state.discharge=1;
+    SW6306_Dev1.data.adc_data[3]=3.1f;
+    g_vc_state.recording=1;
+    g_vc_state.last_current_tick=g_vc_state.last_save_tick=lv_tick_get();
+    online=false;
+    xt30_publish(23640000,-3600000);
+    lv_tick_inc(500);voltage_chart_task();
+    assert(g_vc_state.cap_accum_uah==500);
+    lv_tick_inc(500);voltage_chart_task();
+    assert(g_vc_state.cap_accum_uah==500);
+    online=true;
+    g_bq_cur_ma=1800;
+    xt30_publish(23640000,3600000);
+    lv_tick_inc(500);voltage_chart_task();
+    assert(g_vc_state.cap_accum_uah==750);
+    g_bq_cur_ma=0;
+    SW6306_Dev1.data.sys_state.discharge=0;
+    SW6306_Dev1.data.adc_data[3]=0;
+    memset(&g_vc_state,0,sizeof g_vc_state);
+    xt30_set_internal(false);
+}
 void run_pages(void){
  check_link();
+ test_xt30();
  uint32_t baseline=0;
  check_theme_config();
  for(int i=0;i<3*SOLIS_THEMES;i++){
@@ -77,6 +142,7 @@ void run_pages(void){
  if(i<SOLIS_THEMES){
   online=false;
   color_reference();
+  check_internal_home();
   sample(NULL,(int16_t[]){3940,3942,3941,3938,3940,3939},true,false);
   check_port_states();
  }

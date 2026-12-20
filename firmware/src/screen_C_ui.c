@@ -7,6 +7,7 @@
 #endif
 screen_C_ui_t g_scui;
 #include "solis.h"
+#include "xt30.h"
 #include "usb_upgrade.h"
 #include "home_icons.h"
 
@@ -227,6 +228,7 @@ extern volatile uint8_t g_bq_cb_active;
 static lv_obj_t *cell_strip, *cell_value[6], *spread_mark;
 static lv_obj_t *fallback, *bq_status, *health_label, *cycles, *estimated;
 static int32_t pack_ma;
+static bool pack_missing;
 static unsigned charge=101;
 #if defined(SOLIS_BETA) || defined(SOLIS_SIM)
 #define BQ_DETAILS 1
@@ -239,8 +241,8 @@ static void home_battery(bool online,int valid,int min,int max){
     unsigned a=pack_ma<0?-pack_ma:pack_ma;
     a=(a+5)/10;
     snprintf(buf,sizeof buf,"%u.%02uA",a/100,a%100);
-    bq_text(home_current,INK,buf);
-    bq_text(flow_text,INK,in?"IN":out?"OUT":"IDLE");
+    bq_text(home_current,INK,pack_missing?"--":buf);
+    bq_text(flow_text,INK,pack_missing?"--":in?"IN":out?"OUT":"IDLE");
     lv_obj_set_style_bg_color(direction_badge,in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB),0);
     visibility(cell_strip,online);
     visibility(fallback,!online);
@@ -248,7 +250,7 @@ static void home_battery(bool online,int valid,int min,int max){
         bq_text(bal_text,SUB,g_sys_config.bq_connected?"BQ offline":"BQ off");
         bq_text(cycles,INK,lv_label_get_text(g_scui.cap_val[2]));
         unsigned n=g_sys_config.cell_count;
-        unsigned mv=soc_get_ina226_voltage_mv();
+        unsigned mv=xt30_internal()?xt30_sample().mv:soc_get_ina226_voltage_mv();
         if(n>=2&&n<=7&&mv&&mv<65535){
             mv=(mv+n/2)/n;
             snprintf(buf,sizeof buf,"%u.%03uV",mv/1000,mv%1000);
@@ -607,6 +609,24 @@ void solis_port(int i,int d,int plug){
  if(direction[i]==d && connected[i]==plug)return;
  direction[i]=d;connected[i]=plug;paint_port(i);
 }
+void solis_xt30_card(void){
+ xt30_sample_t s=xt30_sample();
+ int d=s.ma>50?1:s.ma< -50?0:2;
+ solis_port(3,d,s.valid);
+ lv_label_set_text(g_scui.ch_dir[3],!s.valid?"N/A":d==1?"CHG":d==0?"DIS":"IDLE");
+ lv_label_set_text(g_scui.ch_pill[3],"XT30");
+ if(!s.valid){
+  lv_label_set_text(g_scui.ch_p[3],"--");
+  return;
+ }
+ unsigned ma=s.ma<0?-s.ma:s.ma;
+ unsigned w10=((unsigned)s.mv*ma+50000)/100000;
+ if(w10>=1000)lv_label_set_text_fmt(g_scui.ch_p[3],"%uW",(w10+5)/10);
+ else lv_label_set_text_fmt(g_scui.ch_p[3],"%u.%uW",w10/10,w10%10);
+ unsigned dv=(s.mv+50)/100,ca=(ma+5)/10;
+ lv_label_set_text_fmt(g_scui.ch_v[3],"%u.%uV",dv/10,dv%10);
+ lv_label_set_text_fmt(g_scui.ch_i[3],"%u.%02uA",ca/100,ca%100);
+}
 static bool fan_running;
 static lv_obj_t *net,*net_dir,*net_source,*eta_clock,*q_temp[3][2],*fan_label,*fan_mark;
 static int net_role=SUB;
@@ -627,7 +647,8 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  char buf[40];
  bool active=valid && (watts>0.1f || watts< -0.1f);
  net_role=!active?SUB:watts>0?AMBER:GREEN;
- lv_label_set_text(net_source,measured?LV_SYMBOL_BATTERY_2:"EST");
+ pack_missing=xt30_internal() && !measured && !valid;
+ lv_label_set_text(net_source,measured?LV_SYMBOL_BATTERY_2:xt30_internal()?"XT30":"EST");
  lv_label_set_text(net_dir,!active?"":watts>0?"IN":"OUT");
  if(!valid)strcpy(buf,"--");
  else snprintf(buf,sizeof(buf),"%.1fW",watts<0?-watts:watts);
@@ -678,6 +699,13 @@ static lv_point_t points[2][60];
 static unsigned history[2][60],filled;
 void solis_totals(float input,float output){
  static uint32_t last;
+ static bool previous_role;
+ if(previous_role!=xt30_internal()){
+  previous_role=xt30_internal();
+  memset(history,0,sizeof history);
+  filled=0;
+  for(int i=0;i<2;i++)lv_line_set_points(traces[i],points[i],0);
+ }
  if(filled && lv_tick_elaps(last)<500)return;
  last=lv_tick_get();
  if(filled<60)filled++;
@@ -869,7 +897,7 @@ void screen_C_ui_build(lv_ui*ui){
  rec_dot=box(power,128,87,9,9,5,RED);
  solis_recording(false);
  box(power,14,104,236,1,0,LINE);
- net_source=txt(power,10,114,30,12,INK,"",1);
+ net_source=txt(power,4,114,36,12,INK,"",1);
  lv_obj_set_style_text_font(net_source,&home_montserrat_12,0);
  net_dir=txt(power,42,114,32,12,SUB,"",0);
  net=txt(power,71,111,78,16,INK,"--",0);

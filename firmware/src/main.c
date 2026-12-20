@@ -52,6 +52,7 @@ extern void trace_boot(unsigned stage);
 #include "bq_config.h"          /* BQ40Z80参数配置(DataFlash读写/校准/保护) */
 #include "voltage_chart.h"      /* 电压曲线图表 */
 #include "battery_monitor.h"    /* 电池监控模块 */
+#include "xt30.h"
 #include "soc.h"                /* SOC/SOH/循环次数/剩余时间等 */
 #include "dc_ctrl.h"            /* DC 输出控制 */
 #include "input_ctrl.h"         /* DC 输入/MPPT 控制 */
@@ -339,9 +340,8 @@ static void system_power_off(void)
 }
 
 /* Use the SDK pack voltage in mV, independent of XT30 plug detection. */
-static void pack_voltage_text(char *buf, size_t size)
+static void pack_voltage_text(char *buf, size_t size, uint16_t mv)
 {
-    uint16_t mv = soc_get_ina226_voltage_mv();
     if (mv == 0 || mv == UINT16_MAX) {
         snprintf(buf, size, "--");
         return;
@@ -373,6 +373,11 @@ static void screen_c_battery_refresh(void)
     uint16_t mv=soc_get_ina226_voltage_mv();
     bool measured=bq40z80_is_online();
     int32_t ma=measured?g_bq_cur_ma:battery_get_total_current_ma();
+    if(xt30_internal()){
+        xt30_sample_t s=xt30_sample();
+        mv=s.mv;
+        ma=xt30_pack_ma(s,measured,ma);
+    }
     int ntc[]={g_adc_sample_data.ntc1_temp,g_adc_sample_data.ntc2_temp,
                g_adc_sample_data.ntc3_temp,g_adc_sample_data.ntc4_temp,
                g_adc_sample_data.ntc5_temp,g_adc_sample_data.ntc6_temp};
@@ -381,7 +386,7 @@ static void screen_c_battery_refresh(void)
     solis_live(mv*(float)ma/1000000.0f,measured,mv!=0 && mv!=UINT16_MAX,
                ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
                soc_get_soh(),ntc,ic,g_adc_sample_data.core_temp,fan_state);
-    pack_voltage_text(cbuf, sizeof(cbuf));
+    pack_voltage_text(cbuf,sizeof cbuf,mv);
     lv_label_set_text(g_scui.cap_val[5], cbuf);
     solis_home_cells(ma);
 }
@@ -588,13 +593,9 @@ void task_lvgl_gui_func(void *pvParameters)
                 /* XT30/INA226无插入检测引脚: 同样只认电流(空口带电压不算) */
                 plug[3] = (i_ina_raw > 0.05f) || (i_ina_raw < -0.05f);
 
-                float input=0,output=0;
-                for(ri=0;ri<4;ri++){
-                    if(!plug[ri])continue;
-                    float watts=cw[ri]<0?-cw[ri]:cw[ri];
-                    if(dir[ri]==0)output+=watts;
-                    if(dir[ri]==1)input+=watts;
-                }
+                float input,output;
+                port_totals(cw,dir,plug,&input,&output);
+                /* Keep the physical load test independent of the display role. */
                 bool usb_ok=dir[2]!=0 && !g_dc_output_on && !g_dc_in_on && !g_mppt_in_on;
                 solis_restart_idle=usb_ok && !s_pwoff_cnt && !plug[0] && !plug[1] &&
                                    !plug[3] && (!plug[2] || dir[2]==1);
@@ -615,6 +616,10 @@ void task_lvgl_gui_func(void *pvParameters)
                 solis_port_sample(cw,plug);
                 solis_totals(input,output);
                 for(ri = 0; ri < 4; ri++) {
+                    if(ri==3 && xt30_internal()){
+                        solis_xt30_card();
+                        continue;
+                    }
                     char cbuf[16];
                     /* 功率大字/V/I小字: 未插通道显示"--.-"占位 */
                     if(plug[ri]) {
@@ -659,7 +664,7 @@ void task_lvgl_gui_func(void *pvParameters)
             char tbuf[16];
             /* 电池电压 */
             if(guider_ui.screen_A_label_MBAT_V != NULL) {
-                pack_voltage_text(tbuf, sizeof(tbuf));
+                pack_voltage_text(tbuf,sizeof tbuf,xt30_internal()?xt30_sample().mv:soc_get_ina226_voltage_mv());
                 lv_label_set_text(guider_ui.screen_A_label_MBAT_V, tbuf);
             }
             /* MCU 内核温度 */
@@ -1148,7 +1153,8 @@ void task_i2c_sw_func(void *pvParameters)
         /* 软件I2C读INA226时序敏感, 期间关TMR2中断(不关USB OTG, 不影响LVGL) */
         /* INA226测量节拍: 每50ms采集一次; 为电池监控/SOC算法提供数据 */
         if(ina226_dev.Config.mInitialized) {
-            INA226_MeasureAll(&ina226_dev);
+            if(INA226_MeasureAll(&ina226_dev)==INA226_OK)
+                xt30_publish(ina226_dev.Result.BusVoltage_uV,ina226_dev.Result.Current_uA);
         } else {
             static uint8_t ina_retry = 0;
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
@@ -1240,7 +1246,11 @@ void task_system_aux_func(void *pvParameters)
         }
 
         battery_monitor_update();
-        soc_update();
+        if(xt30_internal() && !bq40z80_is_online()){
+            xt30_sample_t s=xt30_sample();
+            xt30_pack_monitor(&g_battery,s);
+            if(s.valid)soc_update();
+        }else soc_update();
         voltage_chart_task();
 
         /* 系统配置处理(Flash参数变更同步与UI状态机,不阻塞LVGL刷新) */

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "solis.h"
 #include "sys_config.h"
+#include "xt30.h"
 void lv_fs_fatfs_init(void){}
 
 static lv_color_t pix[480*320],buf[480*40];
@@ -224,4 +225,21 @@ void check_port_states(void){
   solis_totals(i<15?25:i<29?62:100,i<20?18:i<36?45:83);
  }
  verify_ports(7);
+}
+
+void check_internal_home(void){
+ xt30_set_internal(true);
+ port_sample(1);
+ g_sys_config.bq_connected=0;
+ for(int j=0;j<60;j++){
+  lv_tick_inc(500);
+  solis_totals(0,j<20?15:j<40?45:65);
+ }
+ xt30_publish(23640000,-2930000);
+ solis_xt30_card();
+ solis_live(-2.93f*23.64f,false,true,183,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+ solis_home_cells(-2930);
+ snap("internal-home");
+ g_sys_config.bq_connected=1;
+ xt30_set_internal(false);
 }

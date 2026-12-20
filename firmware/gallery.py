@@ -5,6 +5,7 @@ pages=dict(line.split() for line in """home 首页·78%
 idle 首页·四路空闲
 mixed 首页·两路工作
 active 首页·四路工作
+internal-home 首页·XT30内置
 full 首页·100%
 half 首页·50%
 yellow 首页·30%
@@ -40,13 +41,25 @@ power 电源设置
 voltage 电源·欠压门限
 chemistry 电源·电池类型
 language 语言
-usb 高级·USB开关
+usb 开发者·USB调试
 discard 放弃修改
-light 背光与指示灯
-advanced 高级设置
-upgrade 升级确认
+light 通用·亮度与风扇
+advanced 高级·外部端口
+internal 高级·内置电源
+developer-off 开发者选项
+about 开发者·关于
+factory 开发者·原厂BL
+restart 开发者·普通重启
+upgrade 开发者·NextBL
 bq BQ·电池管理
-bq-more BQ·下滚
+bq-more BQ·已解锁
+bq-keypad BQ·数字键盘
+bq-decimal BQ·温度输入
+bq-verified BQ·回读一致
+bq-series BQ·串数
+bq-charge BQ·充电请求
+bq-delay BQ·延时档位
+bq-flags BQ·均衡配置
 unlock BQ·解锁
 bq2 BQ·过欠压
 bq1 BQ·过流
@@ -55,8 +68,8 @@ bq7 BQ·短路
 bq6 BQ·校准
 bq8 BQ·均衡
 bq0 BQ·电池参数
-bq4 BQ·其他设置
-bq5 BQ·高级设置""".splitlines())
+bq4 BQ·维护
+bq5 BQ·增益与偏移""".splitlines())
 themes={
  'day':('月白','#f1f2eb'),'clay':('日光','#cb633c'),'apricot':('杏粉','#efb79d'),'wheat':('麦芽','#efcc88'),
  'graphite':('深灰','#424243'),'walnut':('深棕','#72533c'),'carbon':('炭橙','#f19a68'),'dune':('砂岩','#9c896e')
@@ -99,7 +112,7 @@ function show(id,m=mode){
  page=id; mode=m;picker.value=id==='whites'?'balance_color':id;const img=$('#screenImg');img.src='data:image/png;base64,'+data[m+'-'+id];img.alt=id==='whites'?'卡片白色':names[id];
  for(const b of document.querySelectorAll('button[data-id],nav button'))b.setAttribute('aria-pressed',String(b.id===mode||b.dataset.id===page));
  view.querySelectorAll('button').forEach(b=>b.remove());
- const dashboard=['neutral','corrected','home','idle','mixed','active','full','half','yellow','red','empty','offline','equal','partial','balance'].includes(id);
+ const dashboard=['neutral','corrected','home','idle','mixed','active','internal-home','full','half','yellow','red','empty','offline','equal','partial','balance'].includes(id);
  $('#loads').style.display=dashboard?'flex':'none';
  $('.links button[data-id="home"]').style.display=dashboard?'none':'block';
  if(dashboard){
@@ -107,29 +120,35 @@ function show(id,m=mode){
  const edges=[8,124,240,356,472];
  ['port1','port2','dc','temperature'].forEach((key,i)=>hit(edges[i],213,edges[i+1]-edges[i],101,key));return;
  }
- const sections=['settings','themes','power','bq','advanced','language'];
- if([...sections,'light','voltage','usb','bq-more','themes-more'].includes(id)){
+ const sections=['settings','themes','power','bq','advanced','language','developer-off'];
+ if([...sections,'light','voltage','usb','internal','bq-more','themes-more'].includes(id)){
   hit(6,6,42,44,'home');
-  sections.forEach((key,i)=>hit(11,57+i*42,111,41,key));
+  sections.forEach((key,i)=>hit(11,57+i*36,111,35,key));
   const bottom=id.endsWith('-more');
   if(id==='themes'||id==='themes-more'){
    if(!bottom){hit(136,8,164,40,'photo');hit(306,8,164,40,'balance_color');}
    modes.forEach((mode,i)=>{let y=(bottom?10:54)+Math.floor(i/2)*77;hit(136+i%2*170,y,164,Math.min(71,312-y),mode)});
   }
   if(id==='bq'||id==='bq-more'){
-   hit(366,12,98,38,'unlock');
-   (bottom?[6,8,0,4,5]:[2,1,3,7,6]).forEach((n,i)=>hit(136,(bottom?60:56)+i*51,334,48,'bq'+n));
+   hit(344,67,126,40,bottom?'bq-more':'unlock');
+   ['bq0','bq-charge','bq2','bq8','bq6','bq4'].forEach((target,i)=>
+     hit(136+i%2*170,113+Math.floor(i/2)*68,164,62,bottom?target:'unlock'));
   }
   if(id==='power')hit(261,70,199,38,'chemistry');
-  if(id==='advanced'||id==='usb'){
-   hit(370,115,88,44,id==='usb'?'advanced':'usb');
-   hit(136,181,334,72,'upgrade');
-   if(id==='usb')hit(136,268,132,44,'advanced');
+  if(id==='advanced'||id==='internal'){
+   hit(146,53,154,48,'advanced');hit(306,53,154,48,'internal');
+   hit(136,268,132,44,'advanced');
+   if(id==='internal')hit(274,268,196,44,'internal-home');
+  }
+  if(id==='developer-off'||id==='usb'){
+   hit(386,9,82,44,id==='usb'?'developer-off':'usb');
+   ['restart','upgrade','factory','about'].forEach((target,i)=>
+     hit(136,[82,134,200,266][i],334,[46,60,60,46][i],target));
   }
   return;
  }
  if(id==='chemistry'){hit(0,0,480,320,'power');return}
- if(id==='discard'){hit(66,180,171,46,'usb');hit(243,180,171,46,'power');return}
+ if(id==='discard'){hit(66,180,171,46,'internal');hit(243,180,171,46,'developer-off');return}
  if(id==='photo'){hit(0,0,46,44,'themes');return;}
  if(id==='balance_color'){
   hit(0,0,56,44,'themes');if(m==='clay'){hit(376,3,96,41,'whites');return;}hit(10,265,226,46,'neutral');hit(244,265,226,46,'themes');return;
@@ -144,21 +163,37 @@ function show(id,m=mode){
   if(id==='record')hit(8,110,464,147,'chart-first');
   return;
  }
- const dialogs={'dc-confirm':['dc','output'],'replace':['chart','record'],'bq-reset':['bq','bq'],'bq-write':['bq0','bq0']};
+ const dialogs={'dc-confirm':['dc','output'],'replace':['chart','record']};
  if(dialogs[id]){
   hit(52,191,184,48,dialogs[id][0]);hit(244,191,184,48,dialogs[id][1]);return;
  }
- if(id==='unlock'){hit(0,0,56,44,'bq');return}
- if(id==='upgrade'){hit(66,180,171,46,'advanced');return}
- hit(0,0,65,46,id.startsWith('bq')?'bq':'home');
+ if(id==='unlock'){hit(0,0,56,44,'bq');hit(10,256,201,54,'bq-more');return}
+ if(['upgrade','restart','factory','about'].includes(id)){hit(66,180,348,46,'developer-off');return}
+ if(id.startsWith('bq')){
+  const back={'bq-keypad':'bq0','bq-series':'bq0','bq-write':'bq-keypad','bq-reset':'bq4',
+    'bq-flags':'bq8','bq-delay':'bq7','bq-decimal':'bq3','bq-verified':'bq0'}[id];
+  hit(0,0,54,48,back||'bq-more');
+  const tabs=['bq2','bq1','bq3','bq7'];
+  if(tabs.includes(id))tabs.forEach((t,i)=>hit(10+i*116,50,112,42,t));
+  if(id==='bq6'||id==='bq5'){hit(10,50,228,42,'bq6');hit(242,50,228,42,'bq5')}
+  if(id==='bq0'){hit(10,50,227,82,'bq-keypad');hit(243,50,227,82,'bq-series')}
+  if(id==='bq3')hit(105,126,118,58,'bq-decimal');
+  if(id==='bq7')hit(289,218,179,41,'bq-delay');
+  if(id==='bq8')hit(10,98,227,103,'bq-flags');
+  if(id==='bq4')hit(10,228,460,82,'bq-reset');
+  if(back)hit(10,256,201,54,id==='bq-keypad'?'bq-write':back);
+  if(id==='bq-write'||id==='bq-verified')hit(217,256,253,54,id==='bq-write'?'bq-verified':'bq0');
+  return;
+ }
+ hit(0,0,65,46,'home');
  if(id==='dc'||id==='output')hit(244,52,226,50,id==='dc'?'dc-confirm':'dc');
 }
 function scrollPane(up){
- const pair=[['power','voltage'],['themes','themes-more'],['bq','bq-more']].find(p=>p.includes(page));
+ const pair=[['power','voltage'],['themes','themes-more']].find(p=>p.includes(page));
  if(pair)show(pair[up?0:1]);
 }
 view.addEventListener('wheel',e=>{
- if(['power','voltage','themes','themes-more','bq','bq-more'].includes(page)){
+ if(['power','voltage','themes','themes-more'].includes(page)){
   e.preventDefault();scrollPane(e.deltaY<0);
  }
 },{passive:false});

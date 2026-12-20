@@ -15,6 +15,8 @@
 #include "language.h"
 #include "sleep_ctrl.h"
 #include "sys_config.h"
+#include "xt30.h"
+#include "voltage_chart.h"
 #include "soc.h"
 #include "SW6306.h"
 #include "at32f435_437_clock.h"
@@ -75,10 +77,10 @@ static lv_obj_t *sample_text(lv_obj_t *parent,const char *text,const lv_font_t *
 }
 
 
-typedef enum {DISPLAY, THEMES, POWER, GAUGE, FAN_SETTINGS, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
+typedef enum {GENERAL, THEMES, POWER, GAUGE, ADVANCED, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
 static page_t page=PAGE_COUNT;
 static lv_obj_t *rail,*pane,*actions,*save_key,*nav[PAGE_COUNT],*prompt;
-static lv_obj_t *s_adv_fan_slider;
+static lv_obj_t *fan_slider;
 static void show_page(page_t next);
 static void edit_cb(lv_event_t *e);
 static void rebuild(page_t next);
@@ -605,29 +607,57 @@ static void brightness_slider_cb(lv_event_t * e)
     }
 }
 
-static void bright_save_cb(lv_event_t * e)
+static void general_save(void)
 {
-    (void)e;
     g_sys_config.brightness = current_brightness;
     /* LED指示灯模式一并保存: 0=心跳闪 1=呼吸灯 2=关闭
      * 呼吸灯任务下个10ms周期读取led_mode自动切换灯效 */
     if(led_mode_dd != NULL) {
         g_sys_config.led_mode = (uint8_t)lv_dropdown_get_selected(led_mode_dd);
     }
+    bool fan_changed=g_fan_on_temp!=g_sys_config.fan_on_temp;
+    if(fan_changed){
+        g_sys_config.fan_on_temp=g_fan_on_temp;
+        g_sys_config.fan_enable=1;
+    }
     sleep_ctrl_set_screen_timeout(lv_dropdown_get_selected(time_screen_dd));
     sleep_ctrl_set_sleep_timeout(lv_dropdown_get_selected(time_sleep_dd));
     sys_config_save();
+    if(fan_changed)sys_config_flush_now();
 }
 
-static void display_page(void){
+static void fan_slider_cb(lv_event_t *e){
+    g_fan_on_temp=35+5*lv_slider_get_value(lv_event_get_target(e));
+    lv_label_set_text_fmt(fan_label,"%d°C",g_fan_on_temp);
+}
+
+static void general_page(void){
     current_brightness=load_brightness();
-    lv_obj_t *light=sheet(0,78);
-    caption(light,lang_brightness(),12,9,INK);
-    bright_label=caption(light,"",0,0,ACCENT);
+    lv_obj_t *light=sheet(0,46);
+    caption(light,lang_brightness(),12,11,INK);
+    bright_label=sample_text(light,"",&lv_font_montserrat_16,sol(ACCENT));
     lv_label_set_text_fmt(bright_label,"%d%%",current_brightness);
-    lv_obj_align(bright_label,LV_ALIGN_TOP_RIGHT,-14,9);
-    slider(light,21,48,292,10,100,current_brightness,brightness_slider_cb);
-    led_mode_dd=field(84,lang_led_light(),146);
+    lv_obj_align(bright_label,LV_ALIGN_RIGHT_MID,-11,0);
+    lv_obj_set_ext_click_area(slider(light,116,18,143,10,100,current_brightness,brightness_slider_cb),12);
+
+    // A legacy value such as 43°C stays intact until the slider is touched.
+    g_fan_on_temp=LV_CLAMP(35,g_sys_config.fan_on_temp,90);
+    lv_obj_t *fan=sheet(51,46);
+    caption(fan,solis_tr("风扇启动","風扇啟動","Fan start"),12,11,INK);
+    fan_label=sample_text(fan,"",&lv_font_montserrat_16,sol(ACCENT));
+    lv_label_set_text_fmt(fan_label,"%d°C",g_fan_on_temp);
+    lv_obj_align(fan_label,LV_ALIGN_RIGHT_MID,-11,0);
+    fan_slider=slider(fan,116,18,143,0,11,(g_fan_on_temp-35+2)/5,fan_slider_cb);
+    lv_obj_set_ext_click_area(fan_slider,12);
+    // Tapping the nearest detent also accepts it for a non-grid legacy value.
+    lv_obj_add_event_cb(fan_slider,fan_slider_cb,LV_EVENT_CLICKED,NULL);
+    lv_obj_add_event_cb(fan_slider,edit_cb,LV_EVENT_CLICKED,NULL);
+    for(int i=0;i<=11;i++)sample_box(fan,116+i*13,35,2,4,0,sol(LINE));
+
+    lv_obj_t *led=sheet(102,46);
+    caption(led,lang_led_light(),12,11,INK);
+    led_mode_dd=lv_dropdown_create(led);
+    style_dd(led_mode_dd,146,4,178);
     lv_obj_add_event_cb(led_mode_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     if(language_get() == LANG_ZH) {
         lv_dropdown_set_options(led_mode_dd,
@@ -643,28 +673,16 @@ static void display_page(void){
         lv_dropdown_set_options(led_mode_dd, "Heartbeat\nBreathing\nOff");
     }
     lv_dropdown_set_selected(led_mode_dd, (g_sys_config.led_mode <= 2) ? g_sys_config.led_mode : 0);
-    lv_obj_t *off=sheet(140,50), *sleep=sheet(196,50);
+    lv_obj_t *off=sheet(153,46), *sleep=sheet(204,46);
     caption(off,lang_screen_timeout(),12,12,INK);
     caption(sleep,lang_sleep_timeout(),12,12,INK);
-    time_screen_dd=time_make_dd(off,146,6,178,1);
+    time_screen_dd=time_make_dd(off,146,4,178,1);
     lv_obj_add_event_cb(time_screen_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
-    time_sleep_dd=time_make_dd(sleep,146,6,178,2);
+    time_sleep_dd=time_make_dd(sleep,146,4,178,2);
     lv_obj_add_event_cb(time_sleep_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_dropdown_set_selected(time_screen_dd,sleep_ctrl_get_screen_timeout());
     lv_dropdown_set_selected(time_sleep_dd,sleep_ctrl_get_sleep_timeout());
 }
-static void fan_slider_cb(lv_event_t * e)
-{
-    lv_obj_t * slider = lv_event_get_target(e);
-    int32_t val = lv_slider_get_value(slider);
-    g_fan_on_temp = (uint8_t)val;
-    if(fan_label) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d C", g_fan_on_temp);
-        lv_label_set_text(fan_label, buf);
-    }
-}
-
 /* 获取当前背光亮度设置(UI首帧后点亮用) */
 uint8_t bg_selector_get_brightness(void)
 {
@@ -705,58 +723,8 @@ static void close_dialog_cb(lv_event_t *e){
     dismiss();
 }
 
-static void adv_fan_set(int32_t v)
-{
-    if(v < 35) v = 35;
-    if(v > 90) v = 90;
-    g_fan_on_temp = (uint8_t)v;
-    if(s_adv_fan_slider) lv_slider_set_value(s_adv_fan_slider, g_fan_on_temp, LV_ANIM_OFF);
-    if(fan_label)
-    {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d C", g_fan_on_temp);
-        lv_label_set_text(fan_label, buf);
-    }
-}
+#include "xt30_settings.inc"
 
-/* 风扇温度 +/- 按钮 (user_data: -1 / +1) */
-static void adv_fan_step_cb(lv_event_t * e)
-{
-    int step = (int)(intptr_t)lv_event_get_user_data(e);
-    adv_fan_set((int32_t)g_fan_on_temp + step);
-    edit_cb(e);
-}
-
-
-static void fan_page(void){
-    g_fan_on_temp=LV_MIN(90,LV_MAX(35,g_sys_config.fan_on_temp));
-    lv_obj_t *fan=sheet(0,252);
-    lv_obj_align(caption(fan,solis_tr("风扇启动温度","風扇啟動溫度","Fan start temperature"),
-                         0,0,SUB),LV_ALIGN_TOP_MID,0,25);
-    fan_label=sample_text(fan,"",&lv_font_montserrat_24,sol(ACCENT));
-    lv_obj_align(fan_label,LV_ALIGN_TOP_MID,0,88);
-    key(fan,20,74,62,56,"-",SOFT,INK,adv_fan_step_cb,-1);
-    key(fan,252,74,62,56,"+",SOFT,INK,adv_fan_step_cb,1);
-    s_adv_fan_slider=slider(fan,30,167,274,35,90,g_fan_on_temp,fan_slider_cb);
-    lv_obj_set_pos(sample_text(fan,"35 C",&lv_font_montserrat_14,sol(SUB)),20,201);
-    lv_obj_align(sample_text(fan,"90 C",&lv_font_montserrat_14,sol(SUB)),LV_ALIGN_TOP_RIGHT,-20,201);
-    adv_fan_set(g_fan_on_temp);
-}
-static void fan_save_cb(lv_event_t * e)
-{
-    (void)e;
-    uint8_t changed = 0;
-    /* 风扇启动温度: 保存时提交并启用风扇 */
-    if(g_fan_on_temp != g_sys_config.fan_on_temp) {
-        g_sys_config.fan_on_temp = g_fan_on_temp;
-        g_sys_config.fan_enable = 1;
-        changed = 1;
-    }
-    if(changed) {
-        sys_config_save();
-        sys_config_flush_now(); /* 立刻落盘, 后面可能跟着复位 */
-    }
-}
 /* ---------- 固件升级触发 ---------- */
 bool solis_restart_idle;
 // V7 factory IAP recognises its erased flag sector. Keep this operation
@@ -1057,12 +1025,12 @@ typedef struct { int field[6]; } values_t;
 static values_t initial;
 static values_t values(void){
     switch(page){
-    case DISPLAY:return (values_t){{current_brightness,lv_dropdown_get_selected(led_mode_dd),
-        lv_dropdown_get_selected(time_screen_dd),lv_dropdown_get_selected(time_sleep_dd)}};
+    case GENERAL:return (values_t){{current_brightness,lv_dropdown_get_selected(led_mode_dd),
+        lv_dropdown_get_selected(time_screen_dd),lv_dropdown_get_selected(time_sleep_dd),g_fan_on_temp}};
     case POWER:return (values_t){{lv_dropdown_get_selected(power_type_dd),lv_dropdown_get_selected(batt_type_dd),
         lv_dropdown_get_selected(cell_count_dd),lv_slider_get_value(batt_cap_slider),lv_dropdown_get_selected(life_uv_dd),
         lv_dropdown_get_selected(liion_uv_dd)}};
-    case FAN_SETTINGS:return (values_t){{g_fan_on_temp}};
+    case ADVANCED:return (values_t){{xt30_draft}};
     default:return (values_t){{0}};
     }
 }
@@ -1071,7 +1039,7 @@ static bool changed(void){
     return memcmp(v.field,initial.field,sizeof(v.field))!=0;
 }
 static void leave_page(void){
-    if(page==DISPLAY && current_brightness!=initial.field[0]){
+    if(page==GENERAL && current_brightness!=initial.field[0]){
         current_brightness=load_brightness();
         TMR1_SetCh1Duty(current_brightness);
     }
@@ -1086,8 +1054,12 @@ static void save_cb(lv_event_t *e){
     (void)e;
     if(!changed())return;
     if(page==POWER)power_type_save_cb(NULL);
-    if(page==DISPLAY)bright_save_cb(NULL);
-    if(page==FAN_SETTINGS)fan_save_cb(NULL);
+    if(page==GENERAL)general_save();
+    if(page==ADVANCED){
+        if(g_vc_state.recording)return;
+        xt30_set_internal(xt30_draft);
+        sys_config_save();
+    }
     initial=values();
     edit_cb(e);
 }
@@ -1104,7 +1076,7 @@ static void show_page(page_t next){
         lv_obj_set_style_bg_color(nav[i],sol(i==page?ACTION:PANEL),0);
         lv_obj_set_style_text_color(lv_obj_get_child(nav[i],0),sol(i==page?WHITE:INK),0);
     }
-    bool edit=page==POWER || page==DISPLAY || page==FAN_SETTINGS;
+    bool edit=page==POWER || page==GENERAL || page==ADVANCED;
     lv_obj_set_height(pane,edit?254:304);
     if(edit){
         lv_obj_clear_flag(actions,LV_OBJ_FLAG_HIDDEN);
@@ -1117,11 +1089,11 @@ static void show_page(page_t next){
         lv_obj_add_state(save_key,LV_STATE_DISABLED);
     }else lv_obj_add_flag(actions,LV_OBJ_FLAG_HIDDEN);
     switch(page){
-    case DISPLAY:display_page();break;
+    case GENERAL:general_page();break;
     case POWER:power_page();break;
     case THEMES:themes_page();break;
     case GAUGE:solis_bq_mount(pane);break;
-    case FAN_SETTINGS:fan_page();break;
+    case ADVANCED:advanced_page();break;
     case DEVELOPER:developer_page();break;
     case LANGUAGE:language_page();break;
     default:break;
@@ -1157,9 +1129,9 @@ static void back_cb(lv_event_t *e){
     request_page(PAGE_COUNT);
 }
 static void open_settings(page_t first){
-    const char *items[]={solis_tr("显示","顯示","Display"),solis_tr("主题","主題","Theme"),
+    const char *items[]={solis_tr("通用","通用","General"),solis_tr("主题","主題","Theme"),
         solis_tr("电源","電源","Power"),"BQ",
-        solis_tr("风扇","風扇","Fan"),solis_tr("语言","語言","Language"),
+        solis_tr("高级","進階","Advanced"),solis_tr("语言","語言","Language"),
         solis_tr("开发者选项","開發者選項","Developer")};
     _Static_assert(sizeof items/sizeof items[0]==PAGE_COUNT,"Missing settings entry");
     settings_scr=sample_box(NULL,0,0,480,320,0,sol(PAPER));
@@ -1177,7 +1149,7 @@ static void open_settings(page_t first){
     show_page(first);
 }
 void bg_selector_open_menu(void){
-    if(!settings_scr)open_settings(DISPLAY);
+    if(!settings_scr)open_settings(GENERAL);
 }
 void bg_selector_close_menu(void){
     if(!settings_scr)return;
@@ -1198,7 +1170,7 @@ void bg_selector_back_to_main(void){
 void bg_selector_back_to_settings(void){
     bg_selector_open_menu();
     lv_scr_load(settings_scr);
-    if(page==GAUGE)show_page(DISPLAY);
+    if(page==GAUGE)show_page(GENERAL);
 }
 void solis_bq_page(void){
     if(!settings_scr)open_settings(GAUGE);
@@ -1229,7 +1201,7 @@ static void check_developer(void){
     lv_event_send(sw,LV_EVENT_VALUE_CHANGED,NULL);
     lv_event_send(sw,LV_EVENT_VALUE_CHANGED,NULL);
     if(sim_config_saves!=saves+1 || !usb_upgrade_enabled(g_sys_config.reserved_bri[0]))abort();
-    nav_tap(FAN_SETTINGS);nav_tap(DEVELOPER);
+    nav_tap(ADVANCED);nav_tap(DEVELOPER);
     snap("developer");snap("usb");
     sw=lv_obj_get_child(lv_obj_get_child(pane,0),2);
     if(!lv_obj_has_state(sw,LV_STATE_CHECKED))abort();
@@ -1401,10 +1373,10 @@ void check_settings(void){
     int cap=lv_slider_get_value(batt_cap_slider);
     tap_at(438,234);
     if(!changed() || lv_slider_get_value(batt_cap_slider)!=cap+1)abort();
-    nav_tap(FAN_SETTINGS);
+    nav_tap(ADVANCED);
     if(!prompt)abort();
     tap_at(322,194);
-    if(page!=FAN_SETTINGS || sim_config_saves!=saves)abort();
+    if(page!=ADVANCED || sim_config_saves!=saves)abort();
     nav_tap(POWER);
     if(lv_slider_get_value(batt_cap_slider)!=cap)abort();
     lv_dropdown_open(batt_type_dd);
@@ -1418,19 +1390,50 @@ void check_settings(void){
     if(changed() || g_sys_config.battery_capacity_ah!=cap || sim_config_saves!=saves)abort();
     lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
     snap("voltage");
-    nav_tap(FAN_SETTINGS);
-    if(page!=FAN_SETTINGS || lv_obj_get_scroll_y(pane))abort();
+    nav_tap(ADVANCED);
+    if(page!=ADVANCED || lv_obj_get_scroll_y(pane))abort();
     snap("advanced");
-    // USB debugging no longer shares the staged fan settings.
-    int temp=g_fan_on_temp;
-    tap_at(temp==90?187:419,110);
+    if(xt30_internal())abort();
+    tap_at(370,75);snap("internal");
+    if(xt30_internal() || !xt30_draft)abort();
     if(!changed() || lv_obj_has_state(save_key,LV_STATE_DISABLED))abort();
     nav_tap(DEVELOPER);
-    if(!prompt || page!=FAN_SETTINGS)abort();
+    if(!prompt || page!=ADVANCED)abort();
     snap("discard");tap_at(120,194);
     if(prompt || !changed())abort();
     tap_at(196,290);
+    if(changed() || xt30_draft || sim_config_saves!=saves)abort();
+    uint8_t saved_theme=g_sys_config.reserved_future[16];
+    tap_at(370,75);tap_at(350,290);saves++;
+    if(!xt30_internal() || changed() || g_sys_config.reserved_future[16]!=saved_theme)abort();
+    nav_tap(GENERAL);nav_tap(ADVANCED);
+    if(!xt30_draft)abort();
+    tap_at(210,75);tap_at(350,290);saves++;
+    if(xt30_internal() || sim_config_saves!=saves)abort();
+    g_vc_state.recording=true;
+    show_page(ADVANCED);
+    if(!lv_obj_has_state(roles[1],LV_STATE_DISABLED))abort();
+    g_vc_state.recording=false;
+    nav_tap(GENERAL);
+    if(lv_obj_get_scroll_bottom(pane)>0)abort();
+    int temp=g_fan_on_temp;
+    for(int i=0;i<=11;i++){
+        lv_slider_set_value(fan_slider,i,LV_ANIM_OFF);
+        lv_event_send(fan_slider,LV_EVENT_VALUE_CHANGED,NULL);
+        if(g_fan_on_temp!=35+5*i || g_sys_config.fan_on_temp!=temp)abort();
+    }
+    tap_at(196,290);
     if(changed() || g_fan_on_temp!=temp || sim_config_saves!=saves)abort();
+    g_sys_config.fan_on_temp=43;
+    show_page(GENERAL);
+    lv_dropdown_set_selected(led_mode_dd,1);lv_event_send(led_mode_dd,LV_EVENT_VALUE_CHANGED,NULL);
+    tap_at(350,290);saves++;
+    if(g_sys_config.fan_on_temp!=43)abort();
+    lv_dropdown_set_selected(led_mode_dd,0);
+    lv_slider_set_value(fan_slider,(temp-35)/5,LV_ANIM_OFF);
+    lv_event_send(fan_slider,LV_EVENT_VALUE_CHANGED,NULL);
+    tap_at(350,290);saves++;
+    if(g_sys_config.fan_on_temp!=temp || !g_sys_config.fan_enable || sim_config_saves!=saves)abort();
     check_developer();
     nav_tap(GAUGE);
     if(page!=GAUGE)abort();
@@ -1443,7 +1446,8 @@ void check_settings(void){
     if(solis_theme()==SOLIS_CLAY){
         tap_at(200,140);
         if(language_get()!=LANG_EN)abort();
-        nav_tap(DISPLAY);snap("display-en");
+        nav_tap(GENERAL);snap("display-en");
+        nav_tap(ADVANCED);tap_at(370,75);snap("internal-en");tap_at(196,290);
         nav_tap(POWER);snap("power-en");
         nav_tap(DEVELOPER);snap("developer-en");
         tap_at(300,164);snap("upgrade-en");tap_at(140,202);
@@ -1451,7 +1455,8 @@ void check_settings(void){
         tap_at(300,282);snap("about-en");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,86);
         if(language_get()!=LANG_ZH_TW)abort();
-        nav_tap(DISPLAY);snap("display-tw");
+        nav_tap(GENERAL);snap("display-tw");
+        nav_tap(ADVANCED);tap_at(370,75);snap("internal-tw");tap_at(196,290);
         nav_tap(DEVELOPER);snap("developer-tw");
         tap_at(300,164);snap("upgrade-tw");tap_at(140,202);
         tap_at(300,230);snap("factory-tw");tap_at(140,202);

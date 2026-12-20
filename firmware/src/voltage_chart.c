@@ -6,6 +6,8 @@
 #include "sys_config.h"
 #include "SW6306.h"
 #include "INA226.h"
+#include "xt30.h"
+#include "BQ40Z80.h"
 #include "gui_guider.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -432,20 +434,7 @@ static void command(lv_event_t *e){
     render();
 }
 
-/* 采样, 在aux任务里调: 间隔g_interval_min分钟, 只更新RAM并置need_refresh
- * recording=1就一直采, 跨页面不中断 */
-void voltage_chart_task(void)
-{
-    if(!g_vc_state.recording) return;
-
-    uint32_t now = xTaskGetTickCount();
-
-    /* === 1. 容量累加(每次调用都执行,500ms一次=每秒2次) === */
-    uint32_t dt_ms = (now - g_vc_state.last_current_tick) * portTICK_PERIOD_MS;
-    g_vc_state.last_current_tick = now;
-    /* 限制dt防止异常(如刚启动记录或任务被阻塞恢复后dt过大) */
-    if(dt_ms > 5000) dt_ms = 500;
-
+static float terminal_current(void){
     /* 计算总电流(带符号): 放电为负, 充电为正 (符合BQ40Z80规范) */
     float total_current_a = 0.0f;
 
@@ -469,6 +458,33 @@ void voltage_chart_task(void)
 
     /* INA226: 硬件接线方向和SW6306相反,需取反使方向一致(充电为正,放电为负) */
     total_current_a -= (float)ina226_dev.Result.Current_uA / 1000000.0f;
+    return total_current_a;
+}
+
+/* 采样, 在aux任务里调: 间隔g_interval_min分钟, 只更新RAM并置need_refresh
+ * recording=1就一直采, 跨页面不中断 */
+void voltage_chart_task(void)
+{
+    if(!g_vc_state.recording) return;
+
+    uint32_t now = xTaskGetTickCount();
+
+    /* === 1. 容量累加(每次调用都执行,500ms一次=每秒2次) === */
+    uint32_t dt_ms = (now - g_vc_state.last_current_tick) * portTICK_PERIOD_MS;
+    g_vc_state.last_current_tick = now;
+    /* 限制dt防止异常(如刚启动记录或任务被阻塞恢复后dt过大) */
+    if(dt_ms > 5000) dt_ms = 500;
+
+    float total_current_a,batt_v;
+    if(xt30_internal()){
+        xt30_sample_t s=xt30_sample();
+        if(!s.valid)return; // No stale voltage sample or integration through a data gap.
+        total_current_a=xt30_pack_ma(s,bq40z80_is_online(),g_bq_cur_ma)/1000.0f;
+        batt_v=s.mv/1000.0f;
+    }else{
+        total_current_a=terminal_current();
+        batt_v=(float)ina226_dev.Result.BusVoltage_uV/1000000.0f;
+    }
 
     /* 累计容量(uAh): 无论充电还是放电,容量都按绝对值递增 */
     /* 横轴是采样序号。累计电量在摘要和明细中展示。 */
@@ -498,7 +514,7 @@ void voltage_chart_task(void)
     }
 
     /* 采样电压: 使用INA226总线电压(电池总电压),除以电池串数得到单体电压 */
-    float batt_v = (float)ina226_dev.Result.BusVoltage_uV / 1000000.0f;
+
     uint8_t cells = g_sys_config.cell_count;
     if(cells < 2) cells = 2;
     float cell_v = batt_v / (float)cells;
