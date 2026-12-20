@@ -1,0 +1,23 @@
+// Desktop LCD sink for the actual RGB565 renderer.
+#include <string.h>
+#include <assert.h>
+#include "screen.h"
+static uint16_t lcd[320][480];
+static unsigned lit, coverage, updates;
+void panel_begin(void){}
+void panel_light(void){ assert(coverage==320);lit++; }
+void panel_send(unsigned y,unsigned rows,uint16_t *pixels){
+    assert(rows<=96 && y+rows<=320);
+    if(!lit){ assert(y==coverage);coverage+=rows; }
+    memcpy(lcd[y],pixels,rows*480*2);
+    updates++;
+}
+const uint16_t *capture(unsigned p,unsigned link,unsigned current,unsigned pct,
+                        unsigned done,unsigned total,unsigned rate,unsigned sec){
+    screen_view view={p,link,current,pct,done,total,rate,sec};
+    screen_render(view);
+    unsigned writes=updates;
+    screen_render(view);
+    assert(lit==1 && writes==updates);
+    return &lcd[0][0];
+}

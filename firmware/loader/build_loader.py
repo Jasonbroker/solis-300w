@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat,
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from prepare import linker_script
+import glyphs
 
 OUT=Path('build/loader')
 DEPS=Path('build/loader-deps')
@@ -41,6 +42,7 @@ def run(*cmd): sp.run(cmd,check=True)
 
 def build(key,install=False):
     mono=crypto()
+    glyphs.generate(OUT)
     public=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
     (OUT/'signer.h').write_text('static const unsigned char signer[32] __attribute__((aligned(4)))={'+','.join(map(str,public))+'};\n')
     (OUT/'signer.pub').write_bytes(public)
@@ -71,7 +73,7 @@ def build(key,install=False):
         return match.group(1)+b'BL2_Default'
     code=re.sub(rb'(?m)^([ \t]*\.word[ \t]+)(\w+Handler)\b',handler,template.read_bytes())
     startup.write_bytes(code+b'\n.thumb_set BL2_Default,Default_Handler\n')
-    for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in ('state','receiver','usb','boot')],
+    for src in [startup,sysfile,*[Path('loader')/(name+'.c') for name in ('state','receiver','usb','boot','screen','panel','monitor')],
                 mono/'monocypher.c',mono/'optional/monocypher-ed25519.c']:
         dest=OUT/(src.name+'.o')
         run(*opts,*flags,'-c',src,'-o',dest)

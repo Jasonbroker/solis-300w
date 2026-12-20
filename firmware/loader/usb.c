@@ -1,6 +1,7 @@
 // Vendor EP0, no MSC or host block device. Only the main loop writes flash.
 #include "loader.h"
 #include "signer.h"
+#include "monitor.h"
 #include "at32f435_437_board.h"
 #include "at32f435_437_clock.h"
 #include "usb_conf.h"
@@ -31,8 +32,15 @@ static usbd_desc_handler desc;
 enum { FREE, FILLING, READY, PROCESSING };
 static volatile unsigned mailbox, index_rx, next, state;
 static unsigned target;
+static volatile bool connected;
 static uint8_t frame[FRAME] __attribute__((aligned(4)));
+static usb_sts_type configured(void *ctx){
+    (void)ctx;
+    connected=true;
+    return USB_OK;
+}
 static usb_sts_type clear(void *ctx){
+    connected=false;
     (void)ctx;
     if(mailbox==FILLING)mailbox=FREE;
     return USB_OK;
@@ -40,6 +48,8 @@ static usb_sts_type clear(void *ctx){
 static usb_sts_type event(void *ctx,usbd_event_type e){
     if(e==USBD_RESET_EVENT || e==USBD_DISCONNECT_EVNET || e==USBD_SUSPEND_EVENT)
         clear(ctx);
+    if(e==USBD_WAKEUP_EVENT)
+        connected=((usbd_core_type *)ctx)->conn_state==USB_CONN_STATE_CONFIGURED;
     return USB_OK;
 }
 static usb_sts_type setup(void *ctx,usb_setup_type *q){
@@ -96,11 +106,15 @@ static usb_sts_type received(void *ctx){
     return USB_OK;
 }
 static usbd_class_handler control={
-    .init_handler=clear,.clear_handler=clear,.setup_handler=setup,
+    .init_handler=configured,.clear_handler=clear,.setup_handler=setup,
     .ept0_rx_handler=received,.event_handler=event
 };
+static void verifying(uint32_t length){
+    unsigned kib=(length+1023)/1024;
+    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0});
+}
 void usb_receive(boot_state s){
-    receiver r={.state=s};
+    receiver r={.state=s,.before_verify=verifying};
     target=s.slot^1;
     desc=cdc_msc_desc_handler;
     desc.get_device_descriptor=dev_desc;
@@ -110,6 +124,8 @@ void usb_receive(boot_state s){
     desc.get_device_interface_string=name_desc;
     desc.get_device_qualifier=none;
     desc.get_device_other_speed=none;
+    panel_begin();
+    screen_render((screen_view){.phase=WAIT_USB,.current=s.slot,.seconds=USB_TIMEOUT_MS/1000});
     usb_gpio_config();
     crm_periph_clock_enable(OTG_CLOCK,TRUE);
     usb_clock48m_select(USB_CLK_HICK);
@@ -118,19 +134,51 @@ void usb_receive(boot_state s){
     __enable_irq();
     usbd_init(&otg_core_struct,USB_FULL_SPEED_CORE_ID,USB_ID,&control,&desc);
     usb_connect(otg_core_struct.usb_reg);
-    uint32_t last=ms;
-    while(ms-last<(state>=COMMITTED?1500u:30000u)){
-        if(mailbox!=READY)continue;
-        mailbox=PROCESSING;
-        __DMB();
-        receive_frame(&r,index_rx,frame);
-        __disable_irq();
-        next=r.offset/FRAME;
-        state=r.status;
-        last=ms;
-        mailbox=FREE;
-        __enable_irq();
+    uint32_t last=ms, start=ms, painted=ms;
+    bool was_connected=false;
+    for(;;){
+        uint32_t now=ms;
+        if(state==REJECTED || now-last>=USB_TIMEOUT_MS)break;
+        if(mailbox==READY){
+            mailbox=PROCESSING;
+            __DMB();
+            if(!r.offset)start=now;
+            receive_frame(&r,index_rx,frame);
+            __disable_irq();
+            next=r.offset/FRAME;
+            state=r.status;
+            last=ms;
+            mailbox=FREE;
+            __enable_irq();
+            if(r.status>=COMMITTED)break;
+        }
+        // The LCD never runs in an IRQ. USB transfers and status requests
+        // remain enabled while DMA sends changed strips at most six times/s.
+        now=ms;
+        if(now-painted>=170 || connected!=was_connected){
+            was_connected=connected;
+            painted=now;
+            screen_render(monitor(&r,was_connected,now-last,now-start));
+        }
     }
+    // Stop accepting frames before drawing the final view. Leave EP0
+    // responsive so the host can read the last acknowledgement.
+    if(state!=COMMITTED){
+        bool timeout=state!=REJECTED;
+        state=REJECTED;
+        if(timeout)r.status=WAITING;
+        else r.status=REJECTED;
+        if(!state_save(&r.state,STABLE,s.slot)){
+            r.error=RX_JOURNAL;
+            r.status=REJECTED;
+        }
+    }
+    uint32_t shown=ms;
+    bool ok=state==COMMITTED;
+    do{
+        uint32_t now=ms;
+        screen_render(monitor(&r,connected,ok?0:USB_TIMEOUT_MS,now-start));
+        __WFI();
+    }while(ms-shown<(ok?1800u:3500u));
     usb_disconnect(otg_core_struct.usb_reg);
-    if(state!=COMMITTED)state_save(&r.state,STABLE,s.slot);
 }

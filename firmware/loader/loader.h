@@ -32,9 +32,12 @@ const uint8_t *slot_data(unsigned slot);
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame);
 bool image_valid(unsigned slot);
 enum { WAITING, RECEIVING, COMMITTED, REJECTED };
+enum rx_error { RX_PACKET, RX_HEADER, RX_STORAGE, RX_VERIFY, RX_JOURNAL };
 typedef struct {
     boot_state state;
     uint32_t offset, length, status;
+    enum rx_error error;
+    void (*before_verify)(uint32_t length);
 } receiver;
 bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame);
 int choose_image(boot_state *state);

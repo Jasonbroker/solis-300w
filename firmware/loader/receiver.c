@@ -32,15 +32,18 @@ bool image_valid(unsigned slot){
 bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame){
     if(r->status>=COMMITTED)return false;
     r->status=REJECTED;
+    r->error=RX_PACKET;
     if(r->state.phase!=TRANSFER || r->state.slot>1 || r->offset>=SLOT_LEN ||
        index!=r->offset/FRAME || !frame)return false;
     unsigned target=r->state.slot^1;
     if(!r->offset)r->length=image_length(target,frame);
-    if(r->length<=r->offset || r->length>SLOT_LEN ||
-       !slot_write(target,r->offset,frame))return false;
+    if(r->length<=r->offset || r->length>SLOT_LEN){r->error=RX_HEADER;return false;}
+    if(!slot_write(target,r->offset,frame)){r->error=RX_STORAGE;return false;}
     r->offset+=FRAME;
     if(r->offset<r->length){r->status=RECEIVING;return true;}
-    if(!image_valid(target)||!state_save(&r->state,PENDING,r->state.slot))return false;
+    if(r->before_verify)r->before_verify(r->length);
+    if(!image_valid(target)){r->error=RX_VERIFY;return false;}
+    if(!state_save(&r->state,PENDING,r->state.slot)){r->error=RX_JOURNAL;return false;}
     r->status=COMMITTED;
     return true;
 }

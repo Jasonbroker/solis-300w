@@ -82,6 +82,13 @@ class TestLoader(unittest.TestCase):
                 return False
         return True
 
+    def test_progress_and_link_states(self):
+        run(*cc,'loader/monitor.c','loader/test/monitor.c','-o',test/'monitor')
+        run(test/'monitor')
+
+    def test_rendered_states(self):
+        run(sys.executable,'loader/preview.py')
+
     def test_both_slots_with_host(self):
         for capacity in (8,16):
             nor.reset_test(a,len(a),capacity)
