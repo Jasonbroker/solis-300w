@@ -417,17 +417,11 @@ static void check(lv_obj_t*o,bool on){
 static lv_obj_t *choice(const char*s,int x,int y,int w,int h,int on,lv_event_cb_t fn){
     lv_obj_t*p=panel(detail,x,y,w,h);
     label(p,s,13,(h-20)/2,INK);
-    lv_obj_t*o=lv_switch_create(p);
-    lv_obj_set_style_anim_time(o,0,0);
+    lv_obj_t*o=solis_switch(p);
     lv_obj_set_size(o,50,30);
     lv_obj_set_ext_click_area(o,6);
     lv_obj_align(o,LV_ALIGN_RIGHT_MID,-12,0);
-    lv_obj_set_style_bg_color(o,sol(LINE),0);
-    lv_obj_set_style_bg_color(o,sol(ACTION),LV_STATE_CHECKED);
-    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,LV_PART_INDICATOR|LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(o,sol(ACTION),LV_PART_INDICATOR|LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(o,sol(SOFT),LV_STATE_DISABLED);
-    lv_obj_set_style_bg_color(o,sol(WHITE),LV_PART_KNOB);
     check(o,on);lv_obj_add_event_cb(o,fn,LV_EVENT_VALUE_CHANGED,NULL);return o;
 }
 

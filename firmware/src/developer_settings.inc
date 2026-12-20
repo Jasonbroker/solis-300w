@@ -76,7 +76,7 @@ static void restart_prompt(lv_event_t *e){
     case RESTART_NEXT:
         title=solis_tr("重启进入 Next BL？","重新啟動進入 Next BL？","Restart into Next BL?");
 #ifdef SOLIS_DEV_SLOT
-        note=solis_tr("30 秒内未收到固件将自动返回","30 秒內未收到韌體將自動返回","Returns after 30 s without data");
+        note=solis_tr("重启后请从电脑发送固件","重新啟動後請從電腦傳送韌體","Send firmware from PC after restart");
 #else
         note=solis_tr("未进入升级时自动返回首页","未進入升級時自動返回首頁","Returns to Home if no update starts");
 #endif
@@ -142,16 +142,10 @@ static void developer_page(void){
     caption(usb,solis_tr("USB 调试","USB 偵錯","USB debugging"),16,9,INK);
     bool on=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
     lv_obj_t *note=caption(usb,usb_debug_hint(on),16,39,SUB);
-    lv_obj_t *sw=lv_switch_create(usb);
+    lv_obj_t *sw=solis_switch(usb);
     lv_obj_set_size(sw,58,32);
     lv_obj_set_pos(sw,258,5);
     lv_obj_set_ext_click_area(sw,8);
-    lv_obj_set_style_anim_time(sw,0,0);
-    lv_obj_set_style_bg_color(sw,sol(LINE),0);
-    lv_obj_set_style_bg_color(sw,sol(ACTION),LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(sw,sol(ACTION),LV_PART_INDICATOR|LV_STATE_CHECKED);
-    lv_obj_set_style_bg_opa(sw,LV_OPA_COVER,LV_PART_INDICATOR|LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(sw,sol(WHITE),LV_PART_KNOB);
     if(on)lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw,usb_debug_changed,LV_EVENT_VALUE_CHANGED,note);
     restart_row(74,RESTART_APP,solis_tr("普通重启","一般重新啟動","Restart"),LV_SYMBOL_REFRESH);

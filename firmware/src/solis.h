@@ -1,6 +1,6 @@
 #pragma once
 #ifdef SOLIS_BETA
-#define SOLIS_APP_VERSION "v0.3.0-beta.2+40"
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+41"
 #else
 #define SOLIS_APP_VERSION "v0.2.2"
 #endif
@@ -53,6 +53,7 @@ lv_color_t solis_swatch(solis_theme_t theme,int role);
 void solis_set_theme(solis_theme_t theme);
 void solis_totals(float input,float output);
 void solis_back(lv_obj_t*,lv_event_cb_t,int,int,int,int);
+lv_obj_t *solis_switch(lv_obj_t *parent);
 
 void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan);
 

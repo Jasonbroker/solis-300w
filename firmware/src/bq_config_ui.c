@@ -202,12 +202,9 @@ static void menu(void){
     lv_obj_t *bar=box(p,0,0,334,53,PANEL);
     label(bar,TR("BQ 连接","BQ 連線","BQ link"),20,INK,LV_ALIGN_LEFT_MID,12,0);
     label(bar,state,16,ui.online?GREEN:SUB,LV_ALIGN_RIGHT_MID,-82,0);
-    lv_obj_t *sw=lv_switch_create(bar);
-    lv_obj_set_style_bg_color(sw,sol(GREEN),LV_PART_INDICATOR|LV_STATE_CHECKED);
+    lv_obj_t *sw=solis_switch(bar);
     lv_obj_set_size(sw,54,31);
     lv_obj_set_ext_click_area(sw,7);
-    lv_obj_set_style_bg_color(sw,sol(LINE),0);
-    lv_obj_set_style_bg_color(sw,sol(WHITE),LV_PART_KNOB);
     lv_obj_align(sw,LV_ALIGN_RIGHT_MID,-11,0);
     if(connected)lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw,connect_cb,LV_EVENT_VALUE_CHANGED,NULL);

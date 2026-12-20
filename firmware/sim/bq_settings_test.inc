@@ -135,6 +135,13 @@ void check_bq(void){
     int before=sim_bq_writes;
     cfg_data();
     snap("bq");
+    lv_obj_t *link=lv_obj_get_child(lv_obj_get_child(ui.pane,0),-1);
+    assert(lv_obj_check_type(link,&lv_switch_class) && lv_obj_has_state(link,LV_STATE_CHECKED));
+    assert(lv_obj_get_style_bg_color(link,LV_PART_MAIN).full==sol(ACTION).full);
+    assert(lv_obj_get_style_bg_color(link,LV_PART_INDICATOR).full==sol(ACTION).full);
+    lv_obj_clear_state(link,LV_STATE_CHECKED);
+    assert(lv_obj_get_style_bg_color(link,LV_PART_MAIN).full==sol(LINE).full);
+    lv_obj_add_state(link,LV_STATE_CHECKED);
     tap(410,84);assert(ui.view==PASSWORD);
     snap("unlock");tap(260,78);assert(!strcmp(lv_label_get_text(ui.number),"*"));
     tap(25,24);assert(!*ui.password);

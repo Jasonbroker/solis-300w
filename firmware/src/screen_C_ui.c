@@ -193,6 +193,19 @@ void solis_back(lv_obj_t *parent,lv_event_cb_t cb,int x,int y,int w,int h){
  lv_obj_center(arrow);
  lv_obj_add_event_cb(btn,cb,LV_EVENT_CLICKED,NULL);
 }
+lv_obj_t *solis_switch(lv_obj_t *parent){
+ lv_obj_t *sw=lv_switch_create(parent);
+ // The LVGL theme animates the indicator separately, even with zero knob time.
+ lv_obj_remove_style(sw,NULL,LV_PART_INDICATOR|LV_STATE_ANY);
+ lv_obj_set_style_radius(sw,LV_RADIUS_CIRCLE,LV_PART_INDICATOR);
+ lv_obj_set_style_anim_time(sw,0,0);
+ lv_obj_set_style_bg_color(sw,sol(LINE),0);
+ lv_obj_set_style_bg_color(sw,sol(ACTION),LV_STATE_CHECKED);
+ lv_obj_set_style_bg_color(sw,sol(ACTION),LV_PART_INDICATOR|LV_STATE_CHECKED);
+ lv_obj_set_style_bg_opa(sw,LV_OPA_COVER,LV_PART_INDICATOR|LV_STATE_CHECKED);
+ lv_obj_set_style_bg_color(sw,sol(WHITE),LV_PART_KNOB);
+ return sw;
+}
 static bool initialized;
 static uint8_t direction[4],connected[4];
 lv_color_t sol(int i){
