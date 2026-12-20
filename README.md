@@ -60,7 +60,7 @@ python3 swatches.py
 
 默认编译 v0.2.2 原厂库版。本分支编译普通 v0.3.0-beta.2+38 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
-**公开发布只提供适配原厂 V7 引导程序的普通 `APP.BIN`，无需安装 BL2。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[BL2 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+**公开发布只提供适配原厂 V7 引导程序的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
 ## 文档与许可
 

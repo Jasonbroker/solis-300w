@@ -2,11 +2,11 @@
 #ifdef SOLIS_BETA
 #ifdef SOLIS_DEV_SLOT
 #ifdef SOLIS_BOOT_TRACE
-#define SOLIS_VERSION "v0.3.0-beta.2+38 BL2-B TRACE"
+#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-B TRACE"
 #elif SOLIS_DEV_SLOT==0
-#define SOLIS_VERSION "v0.3.0-beta.2+38 BL2-A"
+#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-A"
 #else
-#define SOLIS_VERSION "v0.3.0-beta.2+38 BL2-B"
+#define SOLIS_VERSION "v0.3.0-beta.2+38 Next BL-B"
 #endif
 #else
 #define SOLIS_VERSION "v0.3.0-beta.2+38"

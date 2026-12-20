@@ -3,7 +3,10 @@ int FT6236_Get_ChipID(void){return 0;}
 int FT6236_Get_Touch_Data(void){return 0;}
 int FT6236_IIC_ReadREG(void){return 0;}
 unsigned char FT6236_Instance[512];
-int NVIC_SystemReset(void){return 0;}
+unsigned sim_resets,sim_requests;
+_Bool sim_request_ok=1;
+_Bool developer_request(void){sim_requests++;return sim_request_ok;}
+int NVIC_SystemReset(void){sim_resets++;return 0;}
 int TMR1_SetCh1Duty(void){return 0;}
 int battery_soc_ui_pause(void){return 0;}
 int battery_soc_ui_resume(void){return 0;}

@@ -55,7 +55,7 @@ def firmware(path, digest, initial_bl2=False, probe_bl2=False, loader_bl2=False)
         require(0x20000000 < app[0] <= 0x20060000 and app[0] % 8 == 0 and app[1] and
                 all(not v or (v & 1 and base + 1548 <= v < base + length) for v in app[1:]),
                 'BL2 初装应用向量表不符')
-        version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ BL2-A / V[0-9.]+', data[0x20400:])
+        version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ (?:BL2|Next BL)-A / V[0-9.]+', data[0x20400:])
     else:
         require(data[0x20040:0x20048] != b'SLV7BL2\1', 'BL2 初装必须单独指定')
         version = re.search(rb'Solis v[0-9a-zA-Z.+-]+ / V[0-9.]+', data)
@@ -301,7 +301,8 @@ def run_session(args):
                     print(status.stdout.strip(),flush=True)
                     return
                 continue
-            if args.initial_bl2 and 'BL2 slot A' not in status.stdout:
+            if args.initial_bl2 and not any(s in status.stdout.splitlines()
+                                            for s in ('BL2 slot A', 'Next BL slot A')):
                 continue
             if args.serial in status.stdout and ('Ready' in status.stdout or 'Busy.' in status.stderr):
                 print('同一设备已回连并响应。请在屏幕核对版本，USB 不报告版本。')

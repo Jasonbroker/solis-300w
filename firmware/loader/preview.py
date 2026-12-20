@@ -27,6 +27,7 @@ def snapshot(name, *args):
 
 snapshot('waiting',0,0,0,0,0,0,0,30)
 snapshot('linked',1,1,0,0,0,0,0,26)
+snapshot('linked-b',1,1,1,0,0,0,0,26)
 writing=snapshot('writing',2,1,0,68,661,971,127,0)
 snapshot('paused',3,0,0,68,661,971,0,26)
 snapshot('checking',4,1,0,100,971,971,0,0)

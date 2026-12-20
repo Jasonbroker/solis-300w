@@ -100,7 +100,7 @@ static void header(bool connected){
     rect(24,41,27,3,1,AMBER);
     int x=label(66,40,LOGO,u"SOLIS",WHITE);
     rect(x+12,23,1,18,0,TRACK);
-    label(x+26,39,TEXT,u"BL2",SUB);
+    label(x+26,39,TEXT,u"Next BL",SUB);
     const uint16_t *s=connected?u"USB 已连接":u"USB 未连接";
     int left=458-label(0,0,TEXT,s,0);
     rect(left-20,27,10,10,5,connected?GREEN:SUB);

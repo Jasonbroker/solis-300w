@@ -179,7 +179,11 @@ void solis_usb_poll(bool can_attach,bool idle){
     }
     uint32_t ms=lv_tick_elaps(started);
     if(ms<3000){
+#ifdef SOLIS_DEV_SLOT
+        lv_label_set_text_fmt(lv_obj_get_child(notice,0),"Next BL   %d s    /    Tap to cancel",3-(int)(ms/1000));
+#else
         lv_label_set_text_fmt(lv_obj_get_child(notice,0),"USB IAP   %d s    /    Tap to cancel",3-(int)(ms/1000));
+#endif
         return;
     }
     attached=false;

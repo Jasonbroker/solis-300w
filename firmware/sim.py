@@ -1,14 +1,19 @@
 from pathlib import Path
 from home_icons import write_icons
 from home_fonts import write_home_fonts
-import subprocess as sp,os
+import subprocess as sp,os,argparse
+parser=argparse.ArgumentParser()
+parser.add_argument('--next',choices=['A','B'],help='Run Next BL slot UI instead of regular and calibration modes')
+slot=parser.parse_args().next
 v=Path(__file__).resolve().parent
 os.chdir(v)
 import concurrent.futures as cf
 root=Path(os.environ.get("SOLIS_SDK",Path.home()/"Downloads/LBDZ_300W_APP_OpenPt")).expanduser().resolve()/"LBDZ_APP_300W"
 if not root.is_dir(): raise SystemExit("Set SOLIS_SDK to LBDZ_300W_APP_OpenPt")
 lv=root/'LVGL/GUI/lvgl'
-out=v/'build/host';out.mkdir(parents=True,exist_ok=True)
+out=v/'build/host'
+if slot:out=out/('next-'+slot)
+out.mkdir(parents=True,exist_ok=True)
 fonts=root/'LVGL/src/generated/guider_fonts'
 files=[*lv.glob('src/**/*.c'),*fonts.glob('lv_font_OPPO_*.c'),fonts/'lv_font_CJK_10.c']
 files=[f for f in files if f.name!='lv_fs_fatfs.c'];flags=['clang','-DSIM','-O1','-w','-DLV_CONF_INCLUDE_SIMPLE','-I'+str(lv),'-I'+str(lv.parent),'-I'+str(lv/'src'),'-I'+str(root/'LVGL/src/custom'),'-I'+str(root/'src')]
@@ -20,12 +25,13 @@ def compile(f):
 with cf.ThreadPoolExecutor(8) as pool: objs=list(pool.map(compile,files))
 write_icons(out/'home_icons.h')
 write_home_fonts(root, out / 'home_fonts.h')
-sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')],check=True)
+sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')]+(['--next'] if slot else []),check=True)
 sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']
 for d in ['api','inc','LVGL/src/generated','Component/BQ40Z80','Component/BatterySOC','../middlewares/3rd_party/fatfs/source']:flags.append('-I'+str(root/d))
 files=[f for f in (v/'src').glob('*.c') if f.name!='main.c']+[root/'src/custom_icons.c',root/'src/language.c',root/'Component/BQ40Z80/bq_cat_icons.c',fonts/'lv_font_SourceHanSerifSC_Regular_20.c',*list((v/'sim').glob('*.c'))]
-for dev in (0,1):
+if slot:flags+=['-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
+for dev in ((0,) if slot else (0,1)):
  work=v if dev else out/'release'
  (work/'preview').mkdir(parents=True,exist_ok=True)
  binary=out/('sim-dev' if dev else 'sim-release')

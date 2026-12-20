@@ -77,7 +77,7 @@ int main(int argc,char **argv){
         goto done;
     }
     if(protocol==2 && enter){
-        fprintf(stderr,"Use loader/send.py for a development application.\n");
+        fprintf(stderr,"Use loader/enter.py or loader/send.py for Next BL.\n");
         goto done;
     }
     uint8_t reply[12];
@@ -86,7 +86,7 @@ int main(int argc,char **argv){
        (protocol==1 ? reply[6]!=1 : (reply[6]!=2 && reply[6]!=3))){
         fprintf(stderr,"Invalid USB reply (%d).\n",n);goto done;
     }
-    if(protocol==2)printf("BL2 slot %c\n",reply[6]==2?'A':'B');
+    if(protocol==2)printf("Next BL slot %c\n",reply[6]==2?'A':'B');
     if(reply[10]==1)printf("Temporary awake: %u min\n",reply[11]);
     if(hold || restore){
         if(reply[10]!=1){fprintf(stderr,"No awake support on this firmware.\n");goto done;}

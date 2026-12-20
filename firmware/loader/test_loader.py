@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 from build_loader import ROOT, OUT, run, crypto
 import send
+import enter
 
 os.chdir(ROOT)
 if not __debug__: raise RuntimeError('Requires asserts')
@@ -94,6 +95,23 @@ class TestLoader(unittest.TestCase):
     def test_key(self):
         run(*cc,'loader/test/startup_key.c','-o',test/'key')
         run(test/'key')
+
+    def test_enter_only(self):
+        cable=Cable()
+        with patch.object(send,'find',cable.find):
+            enter.enter('000000000001',True)
+            self.assertEqual(cable.writes,0)
+            cable.ready=False
+            with self.assertRaisesRegex(ValueError,'Busy'):
+                enter.enter('000000000001',False)
+            self.assertEqual(cable.writes,0)
+            cable.ready=True
+            enter.enter('000000000001',False)
+            self.assertEqual((cable.mode,cable.writes,cable.count),(send.BOOT,1,0))
+            self.assertEqual(nor.blocks_test(),0)
+            with self.assertRaisesRegex(ValueError,'running Next BL'):
+                enter.enter('000000000001',False)
+            self.assertEqual(cable.writes,1)
 
     def test_first_a_host(self):
         cable=Cable()

@@ -16,7 +16,7 @@ def generate(out):
     for face, chars, size, weight, file in (
         ('HAN', titles, 25, 'Bold', han),
         ('NOTE', (c for c in labels if ord(c)>127), 16, 'SemiBold', han),
-        ('TEXT', '0123456789ABLUSBKib/s.- MP', 17, 'Bold', latin),
+        ('TEXT', '0123456789ABLUSBKib/s.- MPNext', 17, 'Bold', latin),
         ('LOGO', 'SOLIS', 21, 'Bold', latin),
         ('DIGIT', '0123456789', 64, 'Bold', latin),
         ('PERCENT', '%', 32, 'Bold', latin),

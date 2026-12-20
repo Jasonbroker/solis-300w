@@ -92,6 +92,12 @@ def wait_for(serial, mode):
     raise TimeoutError('No matching device after reset')
 
 
+def request_loader(serial, app, token):
+    require(token, 'Busy, unconfirmed or unavailable')
+    require(app.ctrl_transfer(0x40, 0x54, 0x3244, token, None, 2500) == 0, 'Request failed')
+    return wait_for(serial, BOOT)
+
+
 def transfer(d, data, slot, pub, first=False):
     require(boot_state(d, slot, first) == (0, 0, 0), 'Session already in progress')
     require(read(d, 0x62, 32) == pub, 'Bootloader signing key mismatch')
@@ -136,8 +142,7 @@ def update(serial, data, slot, check, pub, first=False, entry=False):
     if check:
         return
     if app is not None:
-        require(app.ctrl_transfer(0x40, 0x54, 0x3244, token, None, 2500) == 0, 'Request failed')
-        boot = wait_for(serial, BOOT)
+        boot = request_loader(serial, app, token)
     transfer(boot, data, slot, pub, first)
     if entry:
         version='PB'+chr(data[-1])
