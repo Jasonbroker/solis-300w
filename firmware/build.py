@@ -21,8 +21,9 @@ parser.add_argument('--trace-boot',action='store_true',help='Isolated slot B dia
 parser.add_argument('--sw1-probe',action='store_true',help='Next BL only: bounded SW1 port-read timing comparison')
 parser.add_argument('--sw1-trace',action='store_true',help='Next BL only: compare SW1 timing and sample the end of both port reads')
 parser.add_argument('--sw1-gap',action='store_true',help='Next BL only: isolate SW1 register-to-read timing')
+parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compare SW1 timing across acquisition rounds')
 args = parser.parse_args()
-probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap))
+probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap,args.sw1_sample))
 if probes and (not args.dev_slot or args.trace_boot or probes>1):
     parser.error('The SW1 probe requires a dedicated Next BL slot build')
 if args.trace_boot and (args.dev_slot!='B' or args.dev):
@@ -96,6 +97,9 @@ if args.dev_slot:
         sources.append(Path('src/sw1_trace.c'))
     if args.sw1_gap:
         flags.append('-DSOLIS_SW1_GAP=1')
+    if args.sw1_sample:
+        flags.append('-DSOLIS_SW1_SAMPLE=1')
+        sources.append(Path('src/sw1_sample.c'))
     if args.trace_boot:
         from loader.trace_boot import generate
         generate(out)

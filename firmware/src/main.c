@@ -956,6 +956,9 @@ void task_i2c_hw2_func(void *pvParameters)
         {
             /* 与设备2/3(硬件I2C3 / 软件I2C4)完全一致: 每tick(50ms)全量采集一次,
              * 不分频、不整套重试、不静默冻结; 偶发失败下一tick自然重读 */
+#ifdef SOLIS_SW1_SAMPLE
+            sw_sample_begin();
+#endif
 #if defined(SOLIS_SW1_TRACE)
             startup_sw1(SW1_PORT, sw_trace_port(0));
 #elif defined(SOLIS_SW1_PROBE)
@@ -983,6 +986,9 @@ void task_i2c_hw2_func(void *pvParameters)
             if(SW6306_Dev1.data.adc_data[4]>0)startup_mark(SW1_IC_VALID);
 #endif
             startup_sw1(SW1_STATUS, sw6306_read_status_all(&SW6306_Dev1));     /* 读0x0E~0x15状态寄存器 */
+#ifdef SOLIS_SW1_SAMPLE
+            sw_sample_end();
+#endif
 
         /* BQ连接开关运行时切换请求(UI开关回调置值): 1=立即探测上线 2=立即离线 */
         if(g_bq_detect_req != 0U)

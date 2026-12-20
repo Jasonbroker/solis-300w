@@ -80,7 +80,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 32),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 23, 32),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -130,6 +130,8 @@ def bus_report(dev, hz, pages):
                 print('  累计', counts)
     if pages == 32:
         trace_report(page, hz)
+    if pages == 23:
+        sample_report(page)
     if pages == STAMP_PAGES+9:
         p = page(6)
         print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')
@@ -145,6 +147,26 @@ def bus_report(dev, hz, pages):
             print(f'  恢复时 SDA 释放至数字高电平（含程序开销）最快 {best}，'
                   f'≤0.5/1/2/4/>4 µs 分桶 {"/".join(map(str,p[8:13]))}，'
                   f'未见高电平 {p[13]}，跳过 {p[4]}，计时异常 {p[5]}')
+
+
+def sample_report(page):
+    p = page(6)
+    if not p[9]:
+        print('USB1 尚未开始采样')
+        return
+    send.require(p[9] == 0x39344153, 'Unknown SW1 acquisition report')
+    print(f'USB1 时序对照 {p[0]}/384，累计 {p[3]} 轮，恢复前忙 {p[2]}，未参与 {p[10]}')
+    freshness = (f'首次 {p[11]} ms，距本轮结束 {(p[7]-p[6]) & 0xffffffff} ms，最长间隔 {p[8]} ms'
+                 if p[5] and (p[7]-p[6]) & 0xffffffff < 0x80000000 else '等待本轮完成')
+    print(f'USB1 IC 尝试 {p[4]} 次，有效正温度 {p[5]} 次，截至 {p[7]} ms，{freshness}')
+    labels = ('27/5', '延长低电平', '缩短高电平', '延长高电平', '增加数据保持时间', '增加数据建立时间', '持续 27/5')
+    for i, name in enumerate(labels):
+        s = page(7+i)
+        if not s[1]:
+            continue
+        print(f'  {name} CLKCTRL={s[0]:08x} 共 {s[1]} 轮，原时序旁路 {s[2]} 笔，'
+              f'端口/系统/状态成功 {s[3]}/{s[4]}/{s[5]}，ADC 完整 {s[15]} 轮，IC 有效/尝试 {s[8]}/{s[7]}')
+        print(f'    ADC 读取完整 {s[6]} 笔，通道 0/1/2/3/9/10 失败或缺字节 ' + '/'.join(map(str,s[9:15])))
 
 
 def trace_report(page, hz):

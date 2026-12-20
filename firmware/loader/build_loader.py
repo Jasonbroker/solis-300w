@@ -176,11 +176,13 @@ if __name__=='__main__':
     sw.add_argument('--sw1-probe',action='store_true',help='Instrument SW1 only in the signed A/B applications')
     sw.add_argument('--sw1-trace',action='store_true',help='Instrument port read timing and IC freshness in A/B applications')
     sw.add_argument('--sw1-gap',action='store_true',help='Compare SW1 repeated START setup in A/B applications')
+    sw.add_argument('--sw1-sample',action='store_true',help='Compare USB1 telemetry and ADC timing in A/B applications')
     parser.add_argument('--initial',action='store_true',help='Explicitly package BL2+A for a first install')
     parser.add_argument('--standalone',action='store_true',help='P02 bootloader only, pin first A to the accompanying signed image')
     parser.add_argument('--probe',type=Path,metavar='SIGNER.PUB',help='Standalone read-only P01 boot, no APP or private key')
     args=parser.parse_args()
-    if (args.sw1_probe or args.sw1_trace or args.sw1_gap) and (args.probe or args.initial or args.standalone):
+    diagnostic=['--'+k.replace('_','-') for k,v in vars(args).items() if k.startswith('sw1_') and v]
+    if diagnostic and (args.probe or args.initial or args.standalone):
         parser.error('SW1 diagnostics are for existing Next BL installations only')
     if args.standalone and (args.probe or args.initial or not args.key):parser.error("P02 requires --key and no other mode")
     if args.probe:
@@ -199,7 +201,6 @@ if __name__=='__main__':
         key=Ed25519PrivateKey.generate()
         print('Ephemeral test key. No initial installation package.',flush=True)
     os.chdir(ROOT)
-    diagnostic=['--sw1-probe'] if args.sw1_probe else ['--sw1-trace'] if args.sw1_trace else ['--sw1-gap'] if args.sw1_gap else []
     for slot in 'AB':
         run(sys.executable,'build.py','--power','beta','--dev-slot',slot,*diagnostic)
     build(key,args.initial,standalone=args.standalone)

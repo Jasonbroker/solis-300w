@@ -129,6 +129,86 @@ def test_sw1_probe(cpu, app, call, port):
     print('SW1 stock/control/long-low, busy skip, stop at 384, return codes and bounded SDA observations OK')
 
 
+def test_sample(cpu, app, call, h, port, rx):
+    # Exercise the actual SW6306 port callback. Only the physical read is
+    # faked, including the wait that reports partial DMA or a complete frame.
+    dev, pa, stock = app['SW6306_Dev1'], 0x40020010, 0x80504c4e
+    original = word(cpu, dev+8)
+    assert original == app['I2C2_ReadBytes'] | 1
+    clocks = [0xf0302bef,0xf0302bff,0xf03027ef,0xf03035ef,0xf0352bef,0xf0c02bef]
+    seen = []
+    def read(u, *args):
+        reg, ptr = u.reg_read(UC_ARM_REG_R1), u.reg_read(UC_ARM_REG_R2)
+        seen.append((reg, word(u,port+16)))
+        if reg==0x31 and u.reg_read(UC_ARM_REG_R0)==0x78 and not result:
+            u.mem_write(ptr,struct.pack('<H',raw))
+            put(u,h+4,ptr)
+            put(u,h+8,2)
+            put(u,rx+4,partial)
+            put(u,h+16,1)
+            put(u,h+20,0)
+            put(u,port+4,0x02020478)
+            u.reg_write(UC_ARM_REG_R0,h)
+            u.reg_write(UC_ARM_REG_R1,5)
+            u.reg_write(UC_ARM_REG_PC,app['__wrap_i2c_wait_end']|1)
+            return
+        if result==18:
+            put(u,port+16,stock)  # driver recovery
+        u.reg_write(UC_ARM_REG_R0,result)
+        u.reg_write(UC_ARM_REG_PC,u.reg_read(UC_ARM_REG_LR))
+
+    def page(i):
+        return struct.unpack('<16I',cpu.mem_read(call('startup_page',i),64))
+
+    def invoke(reg,expected,addr=0x78):
+        cpu.reg_write(UC_ARM_REG_R1,reg)
+        cpu.reg_write(UC_ARM_REG_R2,h+120)
+        cpu.reg_write(UC_ARM_REG_R3,2)
+        n=len(seen)
+        assert call('sample_read',addr)==result
+        assert seen[n:]==[(reg,expected)] and word(cpu,port+16)==stock
+
+    pc=original & ~1
+    handler=cpu.hook_add(UC_HOOK_CODE,read,begin=pc,end=pc)
+    put(cpu,port,0xf01)
+    put(cpu,port+16,stock)
+    put(cpu,pa,3)
+    for n in range(386):
+        result,raw,partial=0,2100,0
+        put(cpu,port+24,0x8000 if n==8 else 0)
+        call('sw_sample_begin')
+        assert word(cpu,dev+8)==app['sample_read'] | 1
+        k=(n//8)%12
+        clk=clocks[min(k,11-k)] if n<384 else clocks[0]
+        before=len(seen)
+        assert call('sw6306_read_port_status',dev)==0
+        assert seen[before:]==[(0x1c,stock if n==8 else clk)]
+        assert word(cpu,port+16)==stock and word(cpu,port)==0xf01
+        if n==0:
+            invoke(0x18,stock,0x16)  # BQ
+            invoke(0x48,stock)       # other register
+            put(cpu,pa,1)
+            invoke(0x18,stock)       # SDA held low
+            put(cpu,pa,3)
+        if n<5:
+            for i in range(6):
+                if i==4:
+                    if n==1:partial=1
+                    if n==2:result=18
+                    if n==3:raw=0xffff
+                invoke(0x31,clk)
+                if result:break
+                raw,partial=2100,0
+        call('sw_sample_end')
+        assert word(cpu,dev+8)==original
+    cpu.hook_del(handler)
+    assert page(15)[:6]==(384,0,0,386,5,2),page(15)
+    assert [page(i)[1] for i in range(16,23)]==[64]*6+[2]
+    assert [page(i)[2] for i in range(16,23)]==[1,1,0,0,0,0,0]
+    assert page(16)[7:]==(5,2,0,0,0,0,2,0,3),page(16)
+    print('SW1 telemetry clock, BQ bypass, busy/held lines, timeout, partial DMA, invalid IC and callback restore OK')
+
+
 def test_gap(cpu, app, call, port):
     # Execute the wrapper and the real command write, including a DWT wrap.
     original_dwt=word(cpu,DWT+4)
@@ -291,7 +371,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15,18,32) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18,23,32) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -336,6 +416,8 @@ def run(slot, loader):
                 test_fault(cpu, app, call, h, port, rx, control)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
+            if pages == 23:
+                test_sample(cpu, app, call, h, port, rx)
             if pages == 32:
                 test_trace(cpu, app, call, h, port, rx, control)
 
@@ -362,6 +444,8 @@ def run(slot, loader):
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
+            if pages == 23:
+                assert '持续 27/5' in buf.getvalue() and '有效正温度 2 次' in buf.getvalue()
             if pages == 32:
                 assert '返回 18，SDK 错误 19' in buf.getvalue() and '正温度有效 1 次' in buf.getvalue()
             assert '等待 3  超时 2' in buf.getvalue()

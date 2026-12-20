@@ -1,5 +1,7 @@
 #pragma once
-#ifdef SOLIS_SW1_GAP
+#ifdef SOLIS_SW1_SAMPLE
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+49"
+#elif defined(SOLIS_SW1_GAP)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+48"
 #elif defined(SOLIS_SW1_TRACE)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+46"
