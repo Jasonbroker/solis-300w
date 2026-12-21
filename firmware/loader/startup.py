@@ -152,6 +152,8 @@ def bus_report(dev, hz, pages):
         if clocks[5] == 0x32354753:
             print(f'USB1 调度保护进入/退出 {clocks[6]}/{clocks[7]}，提前释放 {clocks[8]}，'
                   f'启动读取失败 {clocks[9]}，最长保护 {clocks[10]/288:.2f} µs')
+        if clocks[11] == 0x33354353:
+            print(f'USB1 等待前 STOP {clocks[12]} 次，其中 ADC 完整 {clocks[13]}，拒绝 {clocks[14]}')
     if pages == STAMP_PAGES+9:
         p = page(6)
         print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')

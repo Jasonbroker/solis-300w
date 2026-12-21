@@ -178,6 +178,7 @@ if __name__=='__main__':
     sw.add_argument('--sw1-gap',action='store_true',help='Compare SW1 repeated START setup in A/B applications')
     sw.add_argument('--bus-profile',action='store_true',help='Next BL +51 timing observations')
     sw.add_argument('--sw1-guard',action='store_true',help='Next BL +52 bounded SW1 repeated START scheduling experiment')
+    sw.add_argument('--sw1-completion',action='store_true',help='Next BL +53 SW1 early STOP handling')
     sw.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
     sw.add_argument('--sw1-sample',action='store_true',help='Compare USB1 telemetry and ADC timing in A/B applications')
     parser.add_argument('--initial',action='store_true',help='Explicitly package BL2+A for a first install')

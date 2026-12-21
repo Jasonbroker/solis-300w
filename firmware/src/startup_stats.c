@@ -27,6 +27,9 @@ static volatile uint32_t sw1_init, passes, codes[4];
 #if defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
 void sw_sample_rx(i2c_handle_type *h, i2c_status_type result);
 #endif
+#ifdef SOLIS_SW1_COMPLETION
+bool sw1_completed_read(i2c_handle_type *h);
+#endif
 
 // Pages 9..11 contain the first timeout *before* the library resets the bus.
 // Single writer per controller. No transaction data, pointers or register writes.
@@ -104,6 +107,9 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 {
     uint32_t start=DWT->CYCCNT;
     volatile uint32_t *rx_log=sw_report(h);
+#ifdef SOLIS_SW1_COMPLETION
+    if(!rx_log && sw1_completed_read(h))rx_log=sw_rx[0];
+#endif
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_capture(h);
 #elif defined(SOLIS_BUS_PROFILE)

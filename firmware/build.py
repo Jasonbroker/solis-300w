@@ -24,8 +24,13 @@ parser.add_argument('--sw1-gap',action='store_true',help='Next BL only: isolate 
 parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compare SW1 timing across acquisition rounds')
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
+parser.add_argument('--sw1-completion',action='store_true',help='Next BL +53, retain the USB1 read identity through an early STOP')
 parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
+if args.sw1_completion:
+    if args.sw1_guard:
+        parser.error('Select only one SW1 diagnostic build')
+    args.sw1_guard=True
 if args.sw1_guard:
     if args.bus_profile or args.scheduled:
         parser.error('Select only one scheduled diagnostic build')
@@ -133,6 +138,8 @@ if beta:
         sources.append(Path('src/bus_profile.c'))
     if args.sw1_guard:
         flags.append('-DSOLIS_SW1_GUARD=1')
+    if args.sw1_completion:
+        flags.append('-DSOLIS_SW1_COMPLETION=1')
     flags.append('-DSOLIS_BETA=1')
 else:
     power_archive(mdk/'power_mgr.lib', out, prefix+'ar')

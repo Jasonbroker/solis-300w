@@ -31,11 +31,33 @@ static bool suspend_clock;
 static uint8_t *pending;
 static bool complete;
 
+#ifdef SOLIS_SW1_COMPLETION
+// The SDK's STOP IRQ clears CTRL2.SADDR before setting I2C_END (1).
+// Keep the callback's identity only for this synchronous telemetry read.
+// Classification does not mark the transfer successful or supply any data.
+static uint8_t *active_buf;
+static uint8_t active_len;
+static bool early_stop;
+
+bool sw1_completed_read(i2c_handle_type *h)
+{
+    if(h->i2cx!=I2C2 || h->mode!=I2C_DMA_MA_RX || h->status!=1 ||
+       (h->i2cx->ctrl2&0x3ffu) || !active_buf || h->pbuff!=active_buf ||
+       h->psize!=active_len)return false;
+    early_stop=true;
+    stats[3][12]++;
+    return true;
+}
+#endif
+
 // As in +49, an early STOP with bytes still pending is not fresh ADC data.
 void sw_sample_rx(i2c_handle_type *h,i2c_status_type result)
 {
     if(pending && h->pbuff==pending && h->psize==2 && result==I2C_OK &&
        !h->pcount && !h->dma_rx_channel->dtcnt)complete=true;
+#ifdef SOLIS_SW1_COMPLETION
+    if(early_stop && pending)stats[3][complete?13:14]++;
+#endif
 }
 
 static void set_clock(uint32_t clk)
@@ -56,7 +78,17 @@ static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
     if(change)set_clock(0xf0302bef);
     complete=false;
     pending=reg==0x31?buf:NULL;
+#ifdef SOLIS_SW1_COMPLETION
+    stats[3][11]=0x33354353; // SC53
+    active_buf=buf;
+    active_len=len;
+    early_stop=false;
+#endif
     uint8_t result=I2C2_ReadBytes(addr,reg,buf,len);
+#ifdef SOLIS_SW1_COMPLETION
+    active_buf=NULL;
+    early_stop=false;
+#endif
     if(pending && result==I2C_OK && !complete){
         stats[3][4]++;
         result=I2C_ERR_INTERRUPT;

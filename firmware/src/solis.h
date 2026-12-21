@@ -1,5 +1,7 @@
 #pragma once
-#ifdef SOLIS_SW1_GUARD
+#ifdef SOLIS_SW1_COMPLETION
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+53"
+#elif defined(SOLIS_SW1_GUARD)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+52"
 #elif defined(SOLIS_BUS_PROFILE)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+51"

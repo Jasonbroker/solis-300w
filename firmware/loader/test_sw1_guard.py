@@ -105,6 +105,61 @@ def check(slot,loader):
     run('ok',clock=STOCK)
     assert stats()==[5,5,2,4,455*288],stats()
     print('Guard', 'AB'[slot], 'SDK ACK, DMA enabled before release, error exits, DWT wrap, late/frozen, BQ, USB2, wrong task, stock OK')
+    # Start at the actual ADC callback, then interrupt the calling task
+    # after the SDK armed DMA but before its first call to wait_end.
+    u.mem_map(0x40020000,4096)
+    put(u,0x40020010,3)
+    put(u,app['xTickCount'],11000)
+    call('bus_switch',2)
+    def until(start,stop):
+        u.ctl_flush_tb()
+        u.emu_start(start|1,stop&~1,count=50000)
+        assert u.reg_read(UC_ARM_REG_PC)==stop&~1,hex(u.reg_read(UC_ARM_REG_PC))
+
+    def early_stop(remaining, *, software=None, wrong_buffer=False, wrong_length=False,
+                   other_address=False):
+        put(u,I2C2,1)
+        put(u,I2C2+16,STOCK)
+        put(u,I2C2+24,0x42)
+        u.reg_write(UC_ARM_REG_R0,0x78)
+        u.reg_write(UC_ARM_REG_R1,0x31)
+        u.reg_write(UC_ARM_REG_R2,BUF)
+        u.reg_write(UC_ARM_REG_R3,2)
+        u.reg_write(UC_ARM_REG_LR,EXIT|1)
+        until(app['read_sw1'],app['__wrap_i2c_memory_read_dma'])
+        handle=u.reg_read(UC_ARM_REG_R0)
+        u.mem_write(handle,struct.pack('<8I',I2C2,BUF,2,5,0,0,RX-20,RX))
+        until(app['__wrap_i2c_memory_read_dma'],app['__wrap_i2c_wait_end'])
+        assert word(u,I2C2+4)==0x02022478 and word(u,handle+4)==BUF
+        assert word(u,suspended)==0 and word(u,RX+4)==2
+        ctx=u.context_save()
+        # Model DMA's counters, but let the linked SDK handle STOP itself.
+        put(u,BUF,2100)
+        put(u,RX+4,remaining)
+        put(u,handle+8,2|((remaining if software is None else software)<<16))
+        put(u,I2C2+24,0x21)
+        call('i2c_evt_irq_handler',handle)
+        assert word(u,handle+16)==1 and word(u,I2C2+4)&0x3ff==0
+        if wrong_buffer:put(u,handle+4,BUF+4)
+        if wrong_length:put(u,handle+8,1)
+        if other_address:put(u,I2C2+4,0x16)
+        put(u,I2C2+24,1)
+        u.context_restore(ctx)
+        until(app['__wrap_i2c_wait_end'],EXIT)
+        assert word(u,I2C2+16)==STOCK
+        return u.reg_read(UC_ARM_REG_R0)
+
+    full,partial=early_stop(0),early_stop(1)
+    print('STOP before wait', 'AB'[slot], 'full / partial result',full,partial)
+    legacy=b'v0.3.0-beta.2+52 Next BL-' in (out/'AB'[slot]/'app.bin').read_bytes()
+    assert full==(19 if legacy else 0) and partial==19
+    assert early_stop(0,software=1)==19 and early_stop(1,software=0)==19
+    for bad in ('wrong_buffer','wrong_length','other_address'):
+        assert early_stop(0,**{bad:True})==19
+    if not legacy:
+        snapshot=struct.unpack('<16I',u.mem_read(call('startup_page',18),64))
+        assert snapshot[11:15]==(0x33354353,4,1,3) and snapshot[4]==6,snapshot
+        print('Completion identity, independent DMA/SDK counters, address and buffer checks OK')
 
 
 if __name__=='__main__':
