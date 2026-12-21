@@ -31,7 +31,7 @@ static volatile uint32_t sw1_init, passes, codes[4];
 void sw_sample_rx(i2c_handle_type *h, i2c_status_type result);
 #endif
 #ifdef SOLIS_SW1_COMPLETION
-bool sw1_completed_read(i2c_handle_type *h);
+bool sw_completed_read(i2c_handle_type *h);
 #endif
 
 // Pages 9..11 contain the first timeout *before* the library resets the bus.
@@ -111,7 +111,7 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
     uint32_t start=DWT->CYCCNT;
     volatile uint32_t *rx_log=sw_report(h);
 #ifdef SOLIS_SW1_COMPLETION
-    if(!rx_log && sw1_completed_read(h))rx_log=sw_rx[0];
+    if(!rx_log && sw_completed_read(h))rx_log=sw_rx[h->i2cx==I2C3];
 #endif
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_capture(h);
@@ -131,7 +131,11 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_result(h,result);
 #elif defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
+#ifdef SOLIS_SERVICES
+    if(rx_log)sw_sample_rx(h,result);
+#else
     if(rx_log==sw_rx[0])sw_sample_rx(h,result);
+#endif
 #ifdef SOLIS_BUS_PROFILE
     if(rx_log)bus_received(h,result);
 #endif

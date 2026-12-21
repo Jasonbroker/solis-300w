@@ -31,88 +31,112 @@ const volatile uint32_t *sw1_probe_page(unsigned i)
     return stats[i];
 }
 
-// Preserve +49's post-experiment 27/5 timing, without a sweep or any
-// register-to-read delay. Only USB1 telemetry owns this callback.
-static bool suspend_clock;
-static uint8_t *pending;
-static bool complete;
+// Per-owner state survives a task switch between DMA setup and STOP.
+typedef struct {
+    bool suspend_clock, complete;
+    uint8_t *pending;
+#ifdef SOLIS_SW1_COMPLETION
+    uint8_t *active_buf;
+    uint8_t active_len;
+    bool early_stop;
+#endif
+} sample_read;
+static sample_read reads[2];
 
 #ifdef SOLIS_SW1_COMPLETION
-// The SDK's STOP IRQ clears CTRL2.SADDR before setting I2C_END (1).
-// Keep the callback's identity only for this synchronous telemetry read.
-// Classification does not mark the transfer successful or supply any data.
-static uint8_t *active_buf;
-static uint8_t active_len;
-static bool early_stop;
-
-bool sw1_completed_read(i2c_handle_type *h)
+// SDK STOP clears SADDR. Only recover the identity of a matching live read.
+// Both DMA and software counters must still agree before publishing an ADC.
+bool sw_completed_read(i2c_handle_type *h)
 {
-    if(h->i2cx!=I2C2 || h->mode!=I2C_DMA_MA_RX || h->status!=1 ||
-       (h->i2cx->ctrl2&0x3ffu) || !active_buf || h->pbuff!=active_buf ||
-       h->psize!=active_len)return false;
-    early_stop=true;
-    stats[3][12]++;
+    if(h->i2cx!=I2C2 && h->i2cx!=I2C3)return false;
+    sample_read *r=&reads[h->i2cx==I2C3];
+    if(h->mode!=I2C_DMA_MA_RX || h->status!=1 || (h->i2cx->ctrl2&0x3ffu) ||
+       !r->active_buf || h->pbuff!=r->active_buf || h->psize!=r->active_len)return false;
+    r->early_stop=true;
+    if(h->i2cx==I2C2)stats[3][12]++;
     return true;
 }
 #endif
 
-// As in +49, an early STOP with bytes still pending is not fresh ADC data.
 void sw_sample_rx(i2c_handle_type *h,i2c_status_type result)
 {
-    if(pending && h->pbuff==pending && h->psize==2 && result==I2C_OK &&
-       !h->pcount && !h->dma_rx_channel->dtcnt)complete=true;
+    sample_read *r=&reads[h->i2cx==I2C3];
+    if(r->pending && h->pbuff==r->pending && h->psize==2 && result==I2C_OK &&
+       !h->pcount && !h->dma_rx_channel->dtcnt)r->complete=true;
 #ifdef SOLIS_SW1_COMPLETION
-    if(early_stop && pending)stats[3][complete?13:14]++;
+    if(h->i2cx==I2C2 && r->early_stop && r->pending)stats[3][r->complete?13:14]++;
 #endif
 }
 
-static void set_clock(uint32_t clk)
+static void set_clock(i2c_type *port,uint32_t clk)
 {
-    i2c_enable(I2C2,FALSE);
-    I2C2->clkctrl=clk;
-    i2c_enable(I2C2,TRUE);
+    i2c_enable(port,FALSE);
+    port->clkctrl=clk;
+    i2c_enable(port,TRUE);
+}
+
+static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    const uint32_t stock=0x80504c4e;
+    i2c_type *port=bus?I2C3:I2C2;
+    sample_read *r=&reads[bus];
+    const uint32_t pins=GPIO_PINS_13|GPIO_PINS_4;
+    bool idle=bus?(GPIOB->idt&pins)==pins:(GPIOA->idt&3)==3;
+    bool change=!r->suspend_clock && port->clkctrl==stock && (port->ctrl1&1) &&
+                !(port->sts&I2C_BUSYF_FLAG) && idle;
+    if(change)set_clock(port,0xf0302bef);
+    r->complete=false;
+    r->pending=reg==0x31?buf:NULL;
+#ifdef SOLIS_SW1_COMPLETION
+    if(!bus)stats[3][11]=0x33354353; // SC53
+    r->active_buf=buf;
+    r->active_len=len;
+    r->early_stop=false;
+#endif
+    uint8_t result=bus?I2C3_ReadBytes(addr,reg,buf,len):I2C2_ReadBytes(addr,reg,buf,len);
+#ifdef SOLIS_SW1_COMPLETION
+    r->active_buf=NULL;
+    r->early_stop=false;
+#endif
+    if(r->pending && result==I2C_OK && !r->complete){
+        if(!bus)stats[3][4]++;
+        result=I2C_ERR_INTERRUPT;
+    }
+    r->pending=NULL;
+    if(change && port->clkctrl!=stock){
+        for(unsigned i=0;i<2048 && (port->sts&I2C_BUSYF_FLAG);i++){}
+        if(port->sts&I2C_BUSYF_FLAG)r->suspend_clock=true;
+        set_clock(port,stock);
+    }
+    return result;
 }
 
 static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
-    const uint32_t stock=0x80504c4e;
     bool telemetry=((reg==0x1c || reg==0x18 || reg==0x31) && len==2) ||
                    (reg==0x0e && len==8) || ((reg==0x1a || reg==0x99) && len==1);
     if(addr!=0x78 || !telemetry)return I2C2_ReadBytes(addr,reg,buf,len);
-    bool change=!suspend_clock && I2C2->clkctrl==stock && (I2C2->ctrl1&1) &&
-                !(I2C2->sts&I2C_BUSYF_FLAG) && (GPIOA->idt&3)==3;
-    if(change)set_clock(0xf0302bef);
-    complete=false;
-    pending=reg==0x31?buf:NULL;
-#ifdef SOLIS_SW1_COMPLETION
-    stats[3][11]=0x33354353; // SC53
-    active_buf=buf;
-    active_len=len;
-    early_stop=false;
-#endif
-    uint8_t result=I2C2_ReadBytes(addr,reg,buf,len);
-#ifdef SOLIS_SW1_COMPLETION
-    active_buf=NULL;
-    early_stop=false;
-#endif
-    if(pending && result==I2C_OK && !complete){
-        stats[3][4]++;
-        result=I2C_ERR_INTERRUPT;
-    }
-    pending=NULL;
-    if(change && I2C2->clkctrl!=stock){
-        for(unsigned i=0;i<2048 && (I2C2->sts&I2C_BUSYF_FLAG);i++){}
-        if(I2C2->sts&I2C_BUSYF_FLAG)suspend_clock=true;
-        set_clock(stock);
-    }
-    return result;
+    return read_sample(0,addr,reg,buf,len);
 }
+
+#ifdef SOLIS_SERVICES
+// USB2 only changes timing for the ADC result, never the channel selector.
+static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    if(addr!=0x78 || reg!=0x31 || len!=2)return I2C3_ReadBytes(addr,reg,buf,len);
+    return read_sample(1,addr,reg,buf,len);
+}
+#endif
 
 void port_sample(port_clock_t *c,unsigned bus,bool control_active)
 {
     SW6306_DeviceTypeDef *dev=bus==0?&SW6306_Dev1:bus==1?&SW6306_Dev2:&SW6306_Dev3;
     bool swap=bus==0 && dev->dev_addr==0x78 && dev->i2c_read==I2C2_ReadBytes;
     if(swap)dev->i2c_read=read_sw1;
+#ifdef SOLIS_SERVICES
+    bool swap2=bus==1 && dev->dev_addr==0x78 && dev->i2c_read==I2C3_ReadBytes;
+    if(swap2)dev->i2c_read=read_sw2;
+#endif
     if(bus==2)bus_begin(P_STATUS);
 #ifdef SOLIS_SERVICES
     uint32_t mask=acquisition_due(bus,c->start);
@@ -203,6 +227,9 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     if(bus==2 && protocol)bus_end(P_PROTOCOL);
 #endif
     if(swap)dev->i2c_read=I2C2_ReadBytes;
+#ifdef SOLIS_SERVICES
+    if(swap2)dev->i2c_read=I2C3_ReadBytes;
+#endif
     if(!bus){
         startup_sw1(SW1_PORT,port);
         startup_sw1(SW1_SYSTEM,system);
@@ -229,7 +256,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     s[NOW]=now;
     s[ROUNDS]++;
     stats[3][bus]=c->slot;
-    if(!bus)stats[3][3]=suspend_clock;
+    if(!bus)stats[3][3]=reads[0].suspend_clock;
 #ifdef SOLIS_SW1_GUARD
     if(!bus)sw1_guard_report(stats[3]+5);
 #endif

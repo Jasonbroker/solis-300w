@@ -242,11 +242,23 @@ static observation reads[2];
 // repeated START on SW1. Keep the original SDK transaction and poll budget.
 // Services also protect the address phase, with a separate TDIS deadline.
 // DMA receive and recovery always run with scheduling enabled.
-// The sole SW1 owner selects this timing only for its telemetry callback.
-static struct {
+// An owner may be preempted before START or after the deadline releases
+// scheduling. Keep both the armed state and the deadline local to its bus.
+typedef struct {
     bool armed, held;
     uint32_t start, polls, count, released, expired, failed, peak;
-} guard;
+} read_guard;
+static read_guard guards[2];
+
+static read_guard *owner_guard(i2c_type *port)
+{
+    if(__get_IPSR() || port->clkctrl!=0xf0302bef)return NULL;
+    if(port==I2C2 && running==&owners[0])return &guards[0];
+#ifdef SOLIS_SERVICES
+    if(port==I2C3 && running==&owners[1])return &guards[1];
+#endif
+    return NULL;
+}
 
 #ifdef SOLIS_SERVICES
 // While the controller shifts the register byte, set up the same buffer as
@@ -254,8 +266,8 @@ static struct {
 // until the SDK observes TDC. A timeout leaves no live DMA to a stack buffer.
 bool solis_sw1_prepare_dma(i2c_handle_type *h,uint16_t addr)
 {
-    if(h->i2cx!=I2C2 || addr!=0x78 || !guard.held || __get_IPSR() ||
-       running!=&owners[0] || h->i2cx->clkctrl!=0xf0302bef ||
+    read_guard *g=owner_guard(h->i2cx);
+    if(!g || addr!=0x78 || !g->held ||
        !h->pcount || h->pcount>8 || h->error_code!=I2C_OK)return false;
     dma_channel_type *rx=h->dma_rx_channel;
     i2c_dma_enable(h->i2cx,I2C_DMA_REQUEST_RX,FALSE);
@@ -266,29 +278,29 @@ bool solis_sw1_prepare_dma(i2c_handle_type *h,uint16_t addr)
     h->dma_init_struct.peripheral_base_addr=(uint32_t)&h->i2cx->rxdt;
     h->dma_init_struct.buffer_size=h->pcount;
     dma_init(rx,&h->dma_init_struct);
-    pages[SW_ADC_PAGE][12]++;
+    if(h->i2cx==I2C2)pages[SW_ADC_PAGE][12]++;
     return true;
 }
 #endif
 
-static void guard_release(bool expired)
+static void guard_release(read_guard *g,bool expired)
 {
-    uint32_t elapsed=DWT->CYCCNT-guard.start;
-    if(elapsed>guard.peak)guard.peak=elapsed;
-    guard.held=false;
-    guard.released++;
-    guard.expired+=expired;
+    uint32_t elapsed=DWT->CYCCNT-g->start;
+    if(elapsed>g->peak)g->peak=elapsed;
+    g->held=false;
+    g->released++;
+    g->expired+=expired;
     xTaskResumeAll();
 }
 
-static void guard_enter(void)
+static void guard_enter(read_guard *g)
 {
     vTaskSuspendAll();
-    guard.armed=false;
-    guard.held=true;
-    guard.count++;
-    guard.polls=0;
-    guard.start=DWT->CYCCNT;
+    g->armed=false;
+    g->held=true;
+    g->count++;
+    g->polls=0;
+    g->start=DWT->CYCCNT;
 }
 
 // Only the SDK application layer is compiled against this flag getter.
@@ -296,14 +308,15 @@ static void guard_enter(void)
 flag_status solis_guard_flag_get(i2c_type *port,uint32_t flag)
 {
     flag_status value=i2c_flag_get(port,flag);
+    read_guard *g=&guards[port==I2C3];
 #ifdef SOLIS_SERVICES
-    if(port==I2C2 && (flag==I2C_TDIS_FLAG || flag==I2C_TDC_FLAG) && guard.held &&
-       (DWT->CYCCNT-guard.start>=780u*288u || ++guard.polls>=16384u))
+    if((port==I2C2 || port==I2C3) && (flag==I2C_TDIS_FLAG || flag==I2C_TDC_FLAG) && g->held &&
+       (DWT->CYCCNT-g->start>=780u*288u || ++g->polls>=16384u))
 #else
-    if(port==I2C2 && flag==I2C_TDC_FLAG && guard.held &&
-       (DWT->CYCCNT-guard.start>=450u*288u || ++guard.polls>=16384u))
+    if(port==I2C2 && flag==I2C_TDC_FLAG && g->held &&
+       (DWT->CYCCNT-g->start>=450u*288u || ++g->polls>=16384u))
 #endif
-        guard_release(true);
+        guard_release(g,true);
     return value;
 }
 
@@ -314,28 +327,30 @@ i2c_status_type __wrap_i2c_memory_read_dma(i2c_handle_type *h,
     i2c_mem_address_width_type width,uint16_t addr,uint16_t reg,uint8_t *buf,
     uint16_t len,uint32_t timeout)
 {
-    bool scoped=h->i2cx==I2C2 && addr==0x78 && width==I2C_MEM_ADDR_WIDTH_8 &&
-                I2C2->clkctrl==0xf0302bef && !__get_IPSR() && running==&owners[0];
-    if(scoped)guard.armed=true;
+    read_guard *g=owner_guard(h->i2cx);
+    bool scoped=g && addr==0x78 && width==I2C_MEM_ADDR_WIDTH_8 &&
+                (h->i2cx==I2C2 || (reg==0x31 && len==2));
+    if(scoped)g->armed=true;
     i2c_status_type result=__real_i2c_memory_read_dma(h,width,addr,reg,buf,len,timeout);
     if(scoped){
-        guard.armed=false;
-        guard.failed+=result!=I2C_OK;
+        g->armed=false;
+        g->failed+=result!=I2C_OK;
         // Includes the early SDK exits. On success the repeated START,
         // RX DMA request and error interrupt are all enabled at this point.
-        if(guard.held)guard_release(false);
+        if(g->held)guard_release(g,false);
     }
     return result;
 }
 
 void sw1_guard_report(volatile uint32_t *out)
 {
+    const read_guard *g=&guards[0];
     out[0]=0x32354753; // SG52
-    out[1]=guard.count;
-    out[2]=guard.released;
-    out[3]=guard.expired;
-    out[4]=guard.failed;
-    out[5]=guard.peak;
+    out[1]=g->count;
+    out[2]=g->released;
+    out[3]=g->expired;
+    out[4]=g->failed;
+    out[5]=g->peak;
 }
 #endif
 
@@ -349,7 +364,7 @@ void __wrap_i2c_transmit_set(i2c_type *port,uint16_t addr,uint8_t n,
         observation *o=&reads[i];
         if(addr==0x78 && n==1 && mode==I2C_SOFT_STOP_MODE && start==I2C_GEN_START_WRITE){
 #if defined(SOLIS_SERVICES) && defined(SOLIS_SW1_GUARD)
-            if(!i && guard.armed && !__get_IPSR() && running==&owners[0])guard_enter();
+            if(guards[i].armed && owner_guard(port))guard_enter(&guards[i]);
 #endif
             o->stage=1;
             o->epoch=owners[i].epoch;
@@ -374,9 +389,7 @@ void __wrap_i2c_data_send(i2c_type *port,uint8_t data)
         observation *o=&reads[i];
         if(o->stage==1){
 #ifdef SOLIS_SW1_GUARD
-            if(!i && guard.armed && !__get_IPSR() && running==&owners[0]){
-                guard_enter();
-            }
+            if(guards[i].armed && owner_guard(port))guard_enter(&guards[i]);
 #endif
             unsigned epoch=owners[i].epoch;
             o->switched=epoch!=o->epoch;
