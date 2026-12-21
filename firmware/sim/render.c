@@ -9,9 +9,43 @@
 void lv_fs_fatfs_init(void){}
 
 static lv_color_t pix[480*320],buf[480*40];
+static unsigned pixels_sent,flushes;
 static void flush(lv_disp_drv_t*d,const lv_area_t*a,lv_color_t*c){
+ pixels_sent+=(a->x2-a->x1+1)*(a->y2-a->y1+1);
+ flushes++;
  for(int y=a->y1;y<=a->y2;y++)for(int x=a->x1;x<=a->x2;x++)pix[y*480+x]=*c++;
  lv_disp_flush_ready(d);
+}
+// Count actual LVGL flush rectangles, not desktop time or estimated MCU cycles.
+// Warm up each scenario first, including 60 samples of power history.
+static void bench_home(void){
+ const int ntc[]={385,371,462,440,408,437},ic[]={41,51,39};
+ const char *cases[]={"static","wave","changing"};
+ for(unsigned scenario=0;scenario<3;scenario++){
+  solis_soc(scenario?78:100);
+  for(unsigned j=0;j<60;j++){lv_tick_inc(500);solis_totals(18,4);}
+  solis_live(14,true,true,68,98,ntc,ic,428,true);
+  solis_home_cells(592);
+  lv_timer_handler();lv_refr_now(NULL);
+  pixels_sent=flushes=0;
+  unsigned hash=2166136261u;
+  // 20000 LVGL ticks per window. In +57 the board generates ~2 ticks/ms.
+  for(unsigned tick=10;tick<=20000;tick+=10){
+   lv_tick_inc(10);
+   int delta=scenario==2?(tick/400)%5:0;
+   if(tick%400==0){
+    g_bq_cell_mv[0]=3940+delta;
+    solis_live(14+delta*0.1f,true,true,68,98,ntc,ic,428,true);
+    solis_home_cells(592+delta*5);
+   }
+   if(tick%500==0)solis_totals(18+delta*0.1f,4);
+   lv_timer_handler();
+   // Compare the displayed buffer over time, including animation frames.
+   if(tick%50==0)
+    for(unsigned i=0;i<480*320;i++)hash=(hash^pix[i].full)*16777619u;
+  }
+  printf("%s pixels=%u flushes=%u frames_digest=%08x\n",cases[scenario],pixels_sent,flushes,hash);
+ }
 }
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
 int main(int argc,char **argv){
@@ -34,6 +68,7 @@ int main(int argc,char **argv){
  const char*bat[]={"78%","9360mAh","126","98%","1h08m","23.64V"};
  for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
  solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+ if(argc==2 && !strcmp(argv[1],"--home-bench")){bench_home();return 0;}
  run_pages();
 }
 static void check_glyphs(lv_obj_t *o,const char *page){
