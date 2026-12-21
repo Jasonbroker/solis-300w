@@ -33,6 +33,7 @@ test.mkdir(exist_ok=True)
 cc=['clang','-std=c11','-O2','-fPIC','-Wall','-Wextra','-Werror','-Iloader/test','-Iloader',
     '-I'+str(mono),'-I'+str(mono/'optional'),'-I'+str(OUT)]
 run(*cc,'-DSOLIS_DEV_SLOT=1','-Ddeveloper_storage_ready=storage_b','-Ddeveloper_request=request_b','-Ddeveloper_confirm=confirm_b',
+    '-DNOR_TEST','-Dreset_scan=reset_scan_b','-Ddeveloper_switch=switch_b',
     '-Dstate_save=save_b','-Dstate_load=load_b','-c','loader/state.c','-o',test/'b.o')
 lib=test/'sim.so'
 run(*cc,'-DSOLIS_DEV_SLOT=0','-DNOR_TEST','-Dstate_save=save_a','-Dstate_load=load_a',
@@ -173,6 +174,68 @@ class TestLoader(unittest.TestCase):
     def test_rendered_states(self):
         run(sys.executable,'loader/preview.py')
 
+    def test_stable_slot_protected(self):
+        cable=Cable()
+        cable.active=1
+        with patch.object(send,'find',cable.find):
+            for check in (True,False):
+                with self.assertRaisesRegex(ValueError,'reserved'):
+                    send.update('000000000001',a,0,check,pub)
+                with self.assertRaisesRegex(ValueError,'only accepts slot A'):
+                    send.update('000000000001',b,1,check,pub,verified_stable=True)
+                with self.assertRaisesRegex(ValueError,'active slot'):
+                    send.update('000000000001',b,1,check,pub)
+        self.assertEqual(cable.writes,0)
+
+    def install_pair(self):
+        self.assertTrue(nor.request_test())
+        self.assertTrue(self.feed())
+        self.assertEqual(nor.reboot_test(),1)
+        self.assertTrue(nor.confirm_test())
+
+    def test_switch_without_transfer(self):
+        self.assertFalse(nor.developer_switch())
+        self.install_pair()
+        writes=nor.blocks_test()
+        for dest in (0,1,0,1):
+            switch=nor.developer_switch if dest else nor.switch_b
+            wrong=nor.switch_b if dest else nor.developer_switch
+            self.assertFalse(wrong())
+            self.assertTrue(switch())
+            self.assertFalse(switch())
+            self.assertEqual(nor.phase_test(),2)
+            self.assertEqual(nor.reboot_test(),dest)
+            self.assertEqual(nor.phase_test(),3)
+            self.assertFalse(wrong())
+            self.assertTrue(nor.confirm_test())
+            self.assertEqual(nor.reboot_test(),dest)
+            self.assertEqual(nor.blocks_test(),writes)
+
+    def test_switch_rejection_and_rollback(self):
+        self.install_pair()
+        self.assertTrue(nor.switch_b())
+        self.assertEqual(nor.reboot_test(),0)
+        self.assertEqual(nor.reboot_test(),1)  # no confirmation
+        nor.disturb(7)
+        self.assertTrue(nor.switch_b())
+        self.assertEqual(nor.reboot_test(),1)  # signed payload changed
+        for fault in (1,2,3,4,8,9):
+            self.setUp()
+            self.install_pair()
+            before=nor.mutations()
+            nor.disturb(fault)
+            self.assertFalse(nor.switch_b())
+            self.assertEqual(nor.mutations(),before)
+
+    def test_switch_torn_request(self):
+        for cut in range(28):
+            self.setUp()
+            self.install_pair()
+            nor.cut_test(cut)
+            self.assertFalse(nor.switch_b())
+            nor.cut_test(-1)
+            self.assertEqual(nor.reboot_test(),1)
+
     def test_both_slots_with_host(self):
         for capacity in (8,16):
             nor.reset_test(a,len(a),capacity)
@@ -182,13 +245,13 @@ class TestLoader(unittest.TestCase):
                     slot=send.verify_image(blob,hashlib.sha256(blob).hexdigest(),pub)
                     self.assertEqual(slot,target)
                     before=cable.writes
-                    send.update('000000000001',blob,target,True,pub)
+                    send.update('000000000001',blob,target,True,pub,verified_stable=target==0)
                     self.assertEqual(cable.writes,before)
-                    send.update('000000000001',blob,target,False,pub)
+                    send.update('000000000001',blob,target,False,pub,verified_stable=target==0)
                     self.assertEqual(nor.phase_test(),0)
                     self.assertEqual(nor.reboot_test(),target)
                     with self.assertRaises(ValueError):
-                        send.update('000000000001',blob,target,False,pub)
+                        send.update('000000000001',blob,target,False,pub,verified_stable=target==0)
 
     def test_busy_after_boot_still_requires_running_signature(self):
         cable=Cable()
@@ -201,7 +264,7 @@ class TestLoader(unittest.TestCase):
             self.assertEqual(cable.active,1)
             self.assertEqual(cable.writes,(len(b)+1023)//1024)
             with self.assertRaisesRegex(ValueError,'Busy'):
-                send.update('000000000001',a,0,False,pub)
+                send.update('000000000001',a,0,False,pub,verified_stable=True)
 
     def test_reject_wrong_signer_before_first_frame(self):
         cable=Cable()

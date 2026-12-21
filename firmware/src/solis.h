@@ -1,6 +1,6 @@
 #pragma once
-#ifdef SOLIS_SERVICES
-#define SOLIS_APP_VERSION "v0.3.0-beta.2+57"
+#if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+58"
 #elif defined(SOLIS_BQ_PACED)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+56"
 #elif defined(SOLIS_BQ_DEADLINE)

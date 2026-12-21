@@ -11,6 +11,8 @@ void pwc_battery_powered_domain_access(int enable){(void)enable;}
 uint32_t ertc_bpr_data_read(int reg){return backup_words[reg];}
 void ertc_bpr_data_write(int reg,uint32_t data){backup_words[reg]=data;}
 _Bool sim_request_ok=1;
+unsigned sim_switches;
+_Bool developer_switch(void){sim_switches++;return sim_request_ok;}
 _Bool developer_request(void){sim_requests++;return sim_request_ok;}
 int NVIC_SystemReset(void){sim_resets++;return 0;}
 int TMR1_SetCh1Duty(void){return 0;}

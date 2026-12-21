@@ -179,7 +179,7 @@ if __name__=='__main__':
     sw.add_argument('--bus-profile',action='store_true',help='Next BL +51 timing observations')
     sw.add_argument('--sw1-guard',action='store_true',help='Next BL +52 bounded SW1 repeated START scheduling experiment')
     sw.add_argument('--sw1-completion',action='store_true',help='Next BL +53 SW1 early STOP handling')
-    sw.add_argument('--services',action='store_true',help='Next BL +57, subscribed hardware services')
+    sw.add_argument('--services',action='store_true',help='Next BL +58, subscribed hardware services and slot switch')
     sw.add_argument('--bq-paced',action='store_true',help='Next BL +56, independent BQ field intervals')
     sw.add_argument('--bq-deadline',action='store_true',help='Next BL +55 bounded BQ telemetry waits')
     sw.add_argument('--bq-profile',action='store_true',help='Next BL +54 BQ transfer timing')

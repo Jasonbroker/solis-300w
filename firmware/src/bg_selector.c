@@ -1217,7 +1217,31 @@ static void check_developer(void){
     if(prompt || page!=DEVELOPER || sim_config_saves!=saves+2)abort();
 #ifdef SOLIS_DEV_SLOT
     solis_dev_ready=true;
+    extern unsigned sim_switches;
+    unsigned switches=sim_switches;
+    solis_restart_state=REBOOT_IDLE;
+    tap_at(SOLIS_DEV_SLOT?390:215,105);
+    if(prompt)abort();
+    tap_at(SOLIS_DEV_SLOT?215:390,105);
+    if(!prompt)abort();
+    snap("slot-switch");tap_at(140,202);
+    if(prompt || sim_switches!=switches || sim_resets!=resets)abort();
+    tap_at(SOLIS_DEV_SLOT?215:390,105);
+    solis_restart_state=REBOOT_DC;tap_at(320,202);
+    solis_restart_state=REBOOT_MPPT;tap_at(320,202);
+    solis_restart_state=REBOOT_USB1;tap_at(320,202);
+    solis_restart_state=REBOOT_IDLE;solis_dev_ready=false;tap_at(320,202);
+    if(sim_switches!=switches || sim_resets!=resets)abort();
+    solis_dev_ready=true;sim_request_ok=false;tap_at(320,202);
+    if(sim_switches!=switches+1 || sim_resets!=resets)abort();
+    sim_request_ok=true;tap_at(320,202);
+    if(sim_switches!=switches+2 || sim_resets!=resets+1 ||
+       sim_requests!=requests || sim_factory_erases!=erases)abort();
+    resets=sim_resets;
+    dismiss();
+    const int restart_y=282;
 #else
+    const int restart_y=105;
     // A standalone build never owns the off-chip slot journal or another
     // firmware's backup word. Do not overwrite an unknown retention value.
     ertc_bpr_data_write(ERTC_DT20,1234);
@@ -1227,12 +1251,12 @@ static void check_developer(void){
     ertc_bpr_data_write(ERTC_DT20,0);
 #endif
     solis_restart_state=REBOOT_IDLE;
-    tap_at(420,105);if(!prompt)abort();
+    tap_at(195,restart_y);if(!prompt)abort();
     snap("restart");tap_at(140,202);
     tap_at(420,164);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
-    tap_at(300,105);solis_restart_state=REBOOT_XT30;tap_at(320,202);
+    tap_at(195,restart_y);solis_restart_state=REBOOT_XT30;tap_at(320,202);
     snap("restart-busy");
     if(sim_resets!=resets)abort();
     solis_restart_state=REBOOT_IDLE;tap_at(320,202);

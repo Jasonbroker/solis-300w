@@ -83,6 +83,8 @@ void disturb(int type){
     if(type==5)ext[0x541180]=1;
     if(type==6)ext[g_spi_flash_size-5]=1;
     if(type==7)internal[running^1][1030]^=1;
+    if(type==8)memset(internal[running^1],255,HEADER);
+    if(type==9)internal[running^1][72]^=1;
 }
 
 int first_test(void){

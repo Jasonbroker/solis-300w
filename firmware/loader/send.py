@@ -121,7 +121,13 @@ def transfer(d, data, slot, pub, first=False):
             print(f'BL2 readback: {count}/{(len(data)+FRAME-1)//FRAME} frames',flush=True)
 
 
-def update(serial, data, slot, check, pub, first=False, entry=False):
+def update(serial, data, slot, check, pub, first=False, entry=False, verified_stable=False):
+    if not first:
+        require(slot == (0 if verified_stable else 1),
+                'A is reserved for verified stable builds. Switch to A before updating Beta in B.'
+                if not verified_stable else '--verified-stable only accepts slot A')
+    else:
+        require(not verified_stable, 'First installation is separate from stable updates')
     require(entry == data.endswith((b'SOLIS-B-PROBE-01',b'SOLIS-B-PROBE-02')), 'Entry probe requires --entry-b')
     app = find(serial, APP)
     boot = find(serial, BOOT)
@@ -182,6 +188,8 @@ if __name__ == '__main__':
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--public-key', required=True, type=Path)
     parser.add_argument('--entry-b',action='store_true',help='Non-confirming B boot diagnostic only')
+    parser.add_argument('--verified-stable', action='store_true',
+                        help='Explicitly update A with an already tested stable build. Default: B only')
     parser.add_argument('--first-a', action='store_true', help='Only for a standalone physical BL2 session with no journal')
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--check', action='store_true')
@@ -191,4 +199,4 @@ if __name__ == '__main__':
     binary = args.image.read_bytes()
     pub = args.public_key.read_bytes()
     target = verify_image(binary, args.sha256, pub)
-    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b)
+    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b, args.verified_stable)

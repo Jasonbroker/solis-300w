@@ -22,6 +22,7 @@ typedef struct {
 bool state_load(boot_state *state);
 bool state_save(boot_state *state, enum phase phase, unsigned slot);
 bool developer_request(void);
+bool developer_switch(void);
 bool developer_storage_ready(void);
 bool developer_confirm(void);
 extern unsigned app_uid_verify_check(void);

@@ -156,6 +156,27 @@ bool developer_request(void){
     return !app_uid_verify_check() && state_load(&s) && s.phase==STABLE &&
            s.slot==SOLIS_DEV_SLOT && state_save(&s,REQUEST,s.slot);
 }
+bool developer_switch(void){
+    boot_state s;
+    if(app_uid_verify_check() || !state_load(&s) || !s.sequence ||
+       s.phase!=STABLE || s.slot!=SOLIS_DEV_SLOT)return false;
+    // Reject an empty / wrong-slot header before reboot. Only the installed
+    // Next BL verifies the complete signature and vectors before a trial.
+    const unsigned other=SOLIS_DEV_SLOT^1;
+#ifdef NOR_TEST
+    const uint8_t *image=slot_data(other);
+#else
+    const uint8_t *image=(const uint8_t *)(uintptr_t)slot_base(other);
+#endif
+    uint32_t base, length;
+    memcpy(&base,image+72,sizeof base);
+    memcpy(&length,image+76,sizeof length);
+    if(memcmp(image+64,"SLV7BL2\1",8) || base!=slot_base(other) ||
+       length<HEADER+524 || length>SLOT_LEN || length%4)return false;
+    // Retain the last confirmed slot through PENDING and TRIAL, exactly
+    // like a completed USB transfer. No erase or write to either APP.
+    return state_save(&s,PENDING,s.slot);
+}
 bool developer_confirm(void){
     boot_state s;
     if(app_uid_verify_check() || !state_load(&s))return false;
