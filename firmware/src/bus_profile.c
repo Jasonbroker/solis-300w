@@ -46,6 +46,9 @@ static stamp sample(unsigned phase)
 
 #ifdef SOLIS_BQ_PROFILE
 #include "bq_profile.inc"
+#ifdef SOLIS_BQ_DEADLINE
+#include "bq_deadline.inc"
+#endif
 #endif
 
 void bus_begin(unsigned phase)

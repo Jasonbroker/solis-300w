@@ -401,7 +401,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15,18,19,23,29,32,44) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18,19,23,29,32,44,45) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -446,7 +446,7 @@ def run(slot, loader):
                 test_fault(cpu, app, call, h, port, rx, control)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
-            if pages in (19,23,29,44):
+            if pages in (19,23,29,44,45):
                 test_sample(cpu, app, call, h, port, rx)
             if pages == 32:
                 test_trace(cpu, app, call, h, port, rx, control)
@@ -474,8 +474,10 @@ def run(slot, loader):
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
-            if pages in (19,29,44):
+            if pages in (19,29,44,45):
                 assert 'USB3 50 ms 调度' in buf.getvalue() and 'ADC 未收齐' in buf.getvalue()
+            if pages == 45:
+                assert 'BQ 单笔限时 50 ms' in buf.getvalue()
             if pages == 23:
                 assert '持续 27/5' in buf.getvalue() and '有效正温度 2 次' in buf.getvalue()
             if pages == 32:

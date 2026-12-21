@@ -179,6 +179,7 @@ if __name__=='__main__':
     sw.add_argument('--bus-profile',action='store_true',help='Next BL +51 timing observations')
     sw.add_argument('--sw1-guard',action='store_true',help='Next BL +52 bounded SW1 repeated START scheduling experiment')
     sw.add_argument('--sw1-completion',action='store_true',help='Next BL +53 SW1 early STOP handling')
+    sw.add_argument('--bq-deadline',action='store_true',help='Next BL +55 bounded BQ telemetry waits')
     sw.add_argument('--bq-profile',action='store_true',help='Next BL +54 BQ transfer timing')
     sw.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
     sw.add_argument('--sw1-sample',action='store_true',help='Compare USB1 telemetry and ADC timing in A/B applications')
@@ -186,7 +187,7 @@ if __name__=='__main__':
     parser.add_argument('--standalone',action='store_true',help='P02 bootloader only, pin first A to the accompanying signed image')
     parser.add_argument('--probe',type=Path,metavar='SIGNER.PUB',help='Standalone read-only P01 boot, no APP or private key')
     args=parser.parse_args()
-    diagnostic=['--'+k.replace('_','-') for k,v in vars(args).items() if (k.startswith('sw1_') or k in ('scheduled','bus_profile','bq_profile')) and v]
+    diagnostic=['--'+k.replace('_','-') for k,v in vars(args).items() if (k.startswith('sw1_') or k in ('scheduled','bus_profile','bq_profile','bq_deadline')) and v]
     if diagnostic and (args.probe or args.initial or args.standalone):
         parser.error('SW1 diagnostics are for existing Next BL installations only')
     if args.standalone and (args.probe or args.initial or not args.key):parser.error("P02 requires --key and no other mode")

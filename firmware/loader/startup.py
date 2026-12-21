@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] in (19,29,44):
+        if header[8] in (19,29,44,45):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -134,11 +134,13 @@ def bus_report(dev, hz, pages):
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages in (29,44):
+    if pages in (29,44,45):
         profile_report(page)
-    if pages == 44:
+    if pages in (44,45):
         bq_report(page)
-    if pages in (19,29,44):
+    if pages == 45:
+        deadline_report(page)
+    if pages in (19,29,44,45):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)
@@ -178,6 +180,24 @@ BQ_OPS = ('0D 电量', '0F 剩余容量', '10 满充容量', '17 循环', '12 �
           '7B 发单体命令', '7B 读 C5–6')
 
 
+def deadline_report(page):
+    for _ in range(4):
+        p = page(35)
+        if not p[0] & 1:
+            break
+    else:
+        print('BQ 限时计数正在更新，本次未读')
+        return
+    causes = ('50 ms 到期', 'NACK', '提前 STOP', '总线或中断错误', '循环耗尽')
+    print(f'BQ 单笔限时 50 ms，已发起 {p[1]} 笔，超时后确认已完成 {p[7]} 笔')
+    print('  ' + '，'.join(f'{name} {p[i]}' for i, name in enumerate(causes, 2)))
+    if 2 <= p[12] <= 6 and p[8] < len(BQ_OPS):
+        phase = {0:'DMA', 2:'TDIS', 64:'TDC', 128:'TCRLD', 32768:'BUSY'}.get(p[9], '?')
+        print(f'  最近异常 {p[15]} ms，{BQ_OPS[p[8]]} 等 {phase}，{causes[p[12]-2]}，'
+              f'已过 {p[11]/1000:.3f} ms，STS={p[10]:08x} CTRL2={p[13]:08x} '
+              f'SCL/SDA={p[14]&1}/{(p[14]>>1)&1}')
+
+
 def bq_report(page):
     # Only read the RAM snapshots. Never retry a bus operation or a write.
     for _ in range(4):
@@ -193,7 +213,7 @@ def bq_report(page):
     print(f'BQ 常规轮询 {s[1]} 轮，未计 {s[2]} 轮，累计溢出跳过 {s[8]} 笔。单位 ms。')
     if not s[1]:
         return
-    print(f'  驱动返回 NACK {s[9]}，超时 {s[10]}，其他错误 {s[11]}。'
+    print(f'  SDK 顶层返回 NACK {s[9]}，超时 {s[10]}，其他错误 {s[11]}。'
           f'驱动成功后短帧 {s[12]}，PEC 错 {s[13]}，帧头错 {s[14]}。')
     print('  操作  次数  I²C错误  帧异常  平均  平均在核  最长  最长时在核  ≥50/200 ms')
     for name, p in zip(BQ_OPS, rows):

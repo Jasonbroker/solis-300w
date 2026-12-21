@@ -2,6 +2,9 @@
 #include "startup_stats.h"
 #include "at32f435_437_board.h"
 #include "i2c_application.h"
+#ifdef SOLIS_BQ_DEADLINE
+#include "bq_deadline.h"
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 #include "lvgl.h"
@@ -119,7 +122,11 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
     // A control measurement must keep the full SDK wait, including ARLOST.
     i2c_status_type result=__real_i2c_wait_end(h,timeout);
 #else
-    i2c_status_type result=rx_log?wait_sw_rx(h,timeout,rx_log):__real_i2c_wait_end(h,timeout);
+    i2c_status_type result;
+#ifdef SOLIS_BQ_DEADLINE
+    if(!solis_bq_wait_end(h,timeout,&result))
+#endif
+        result=rx_log?wait_sw_rx(h,timeout,rx_log):__real_i2c_wait_end(h,timeout);
 #endif
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_result(h,result);

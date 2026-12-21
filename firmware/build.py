@@ -25,9 +25,14 @@ parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compa
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
 parser.add_argument('--sw1-completion',action='store_true',help='Next BL +53, retain the USB1 read identity through an early STOP')
+parser.add_argument('--bq-deadline',action='store_true',help='Next BL +55, time-limit BQ telemetry waits')
 parser.add_argument('--bq-profile',action='store_true',help='Next BL +54, profile individual SBS transfers')
 parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
+if args.bq_deadline:
+    if args.bq_profile:
+        parser.error('Select only one BQ diagnostic build')
+    args.bq_profile=True
 if args.bq_profile:
     if args.sw1_completion:
         parser.error('Select only one scheduled diagnostic build')
@@ -134,6 +139,8 @@ if beta:
     sources.append(Path('src/bq_view.c'))
     from power_dependency import beta_library
     variant='power-core-scheduled' if args.scheduled else 'power-core'
+    if args.bq_deadline:
+        flags.append('-DSOLIS_BQ_DEADLINE=1')
     if args.bq_profile:
         variant='power-core-bq-profile'
         flags.append('-DSOLIS_BQ_PROFILE=1')
@@ -158,6 +165,27 @@ subprocess.run(['python3','theme_font.py',out/'picker_font.h'],check=True)
 subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
 
+def bounded_dma_source(src):
+    # The SDK defines and calls i2c_wait_flag in the same translation unit,
+    # so --wrap cannot intercept it. Adapt only these two DMA entry points
+    # in the ignored build directory. Leave the installed SDK untouched.
+    import re
+    code=src.read_bytes()
+    if not re.search(rb'^#define I2C_END[ \t]+1\s*$',code,re.M):
+        raise ValueError('Unsupported SDK DMA completion state')
+    for op, last in ((b'read',b'TDC'),(b'write',b'TCRLD')):
+        start=code.index(b'i2c_status_type i2c_memory_'+op+b'_dma(')
+        end=code.index(b'\n}',start)
+        function=code[start:end]
+        calls=re.findall(rb'i2c_wait_flag\(hi2c, I2C_(\w+)_FLAG, I2C_EVENT_CHECK_(\w+), timeout\)',function)
+        if calls != [(b'BUSYF',b'NONE'),(b'TDIS',b'ACKFAIL'),(last,b'NONE')]:
+            raise ValueError('Unsupported SDK DMA wait sequence')
+        code=code[:start]+function.replace(b'i2c_wait_flag(hi2c,',b'solis_bq_wait_flag(hi2c, address,')+code[end:]
+    target=out/src.name
+    target.write_bytes(code)
+    return target
+
+
 def compile_source(src):
     # The SDK SystemInit runs before main, so relocate its VTOR too.
     if args.dev_slot and src.name=='system_at32f435_437.c':
@@ -176,6 +204,9 @@ def compile_source(src):
         # Preserve the SDK's TDC polling and error path. Check the deferral
         # budget inside that loop, without changing the peripheral driver.
         options += ['-Di2c_flag_get=solis_guard_flag_get']
+        if args.bq_deadline:
+            options += ['-include','src/bq_deadline.h','-I'+str(src.parent)]
+            src=bounded_dma_source(src)
     if src.name == 'ui_interact.c':
         options += ['-include','input_ctrl.h']
     subprocess.run([*options,'-c',src,'-o',obj],check=True)
@@ -226,6 +257,8 @@ if args.bus_profile and not {'bus_switch','__wrap_i2c_transmit_set','__wrap_i2c_
     raise RuntimeError('Missing bus instrumentation')
 if args.sw1_guard and not {'__wrap_i2c_memory_read_dma','solis_guard_flag_get'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
     raise RuntimeError('Missing bounded SW1 scheduling hooks')
+if args.bq_deadline and not {'solis_bq_wait_flag','solis_bq_wait_end'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+    raise RuntimeError('Missing BQ wait hooks')
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
 if args.dev_slot:
