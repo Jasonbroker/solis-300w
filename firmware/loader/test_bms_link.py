@@ -1,6 +1,9 @@
 """Exercise the signed PD300 app against CH582 scan and telemetry fixtures."""
+import argparse
 import binascii
+from pathlib import Path
 import struct
+import subprocess
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP,
     UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
@@ -19,7 +22,7 @@ def packet(data):
     return data + struct.pack('>H', binascii.crc_hqx(data, 0))
 
 
-def check(slot):
+def check(slot, report=REPORT):
     u, s = trace(slot)
     u.reg_write(UC_ARM_REG_SP, 0x2005e000)
     u.mem_map(0x40026000, 4096)
@@ -36,7 +39,7 @@ def check(slot):
             assert reg == 0xa3 and n == 12 and packet(data[:10]) == data
             requested.append(data[:10])
         else:
-            response = scan if not any(requested[-1]) else REPORT
+            response = scan if not any(requested[-1]) else report
             assert (reg, n) == ((0xa2, 50) if response is scan else (0xa1, 49))
             cpu.mem_write(buf, response)
         cpu.reg_write(UC_ARM_REG_R0, 0)
@@ -61,6 +64,9 @@ def check(slot):
     call('poll')
     call('copy', DATA)
     assert requested[-1] == ID and u.mem_read(DATA, 15) == ID + bytes([3, 0, 5, 4, 97])
+    # bms_info has four 11-byte scan entries after the first 15 bytes, then alignment.
+    assert struct.unpack('<11H2xIi', u.mem_read(DATA+60, 32)) == (
+        15814, 3950, 3949, 3966, 3949, 0, 0, 3041, 1000, 3040, 3037, 9621, 0)
     call('remember')
     call('saved', DATA)
     assert u.mem_read(DATA, 10) == ID
@@ -80,4 +86,13 @@ def check(slot):
 
 
 if __name__ == '__main__':
-    check(1)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ch582', action='store_true', help='Generate the report with the receiver codec')
+    args = parser.parse_args()
+    report = REPORT
+    if args.ch582:
+        bridge = Path(__file__).resolve().parents[1] / 'ch582'
+        subprocess.run([str(bridge / 'test.sh')], check=True)
+        report = (bridge / 'build/lian-frame.bin').read_bytes()
+        assert report == REPORT, 'CH582 report differs from the +72 fixture'
+    check(1, report)
