@@ -136,6 +136,9 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     s[ROUNDS]++;
     stats[3][bus]=c->slot;
     if(!bus)stats[3][3]=suspend_clock;
+#ifdef SOLIS_SW1_GUARD
+    if(!bus)sw1_guard_report(stats[3]+5);
+#endif
 }
 
 void port_wait(port_clock_t *c,unsigned bus)

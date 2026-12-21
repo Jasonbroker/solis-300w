@@ -149,6 +149,9 @@ def bus_report(dev, hz, pages):
                 last = f'距更新 {age} ms' if age < 0x80000000 else '本轮刚更新'
                 print(f'  IC 首次有效 {p[15]} ms，{last}，最长更新间隔 {p[9]} ms')
         print(f'USB1 暂停时序切换 {clocks[3]}，ADC 未收齐 {clocks[4]} 次')
+        if clocks[5] == 0x32354753:
+            print(f'USB1 调度保护进入/退出 {clocks[6]}/{clocks[7]}，提前释放 {clocks[8]}，'
+                  f'启动读取失败 {clocks[9]}，最长保护 {clocks[10]/288:.2f} µs')
     if pages == STAMP_PAGES+9:
         p = page(6)
         print(f'USB1 端口 0x1C 时序对照 {p[0]}/384，未纳入 {p[1]}，恢复前忙 {p[3]}')

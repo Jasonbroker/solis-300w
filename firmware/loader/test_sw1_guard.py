@@ -1,0 +1,112 @@
+"""Exercise +52's linked FreeRTOS, SDK and SW1 scheduling hooks with modeled MMIO."""
+from pathlib import Path
+import struct
+import sys
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
+    UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
+    UC_ARM_REG_BASEPRI)
+from test_arm_start import out, trace
+from test_panel import EXIT, put, word
+
+I2C2, I2C3, DWT = 0x40005800, 0x40005c00, 0xe0001004
+SLOW, STOCK = 0xf0302bef, 0x80504c4e
+H, BUF, RX, REPORT = 0x2005b000, 0x2005b100, 0x2005b200, 0x2005b300
+
+
+def check(slot,loader):
+    u,app=trace(slot,loader)
+    for base in (0x40005000,0xe0001000):
+        u.mem_map(base,4096)
+    sp=0x2005e000
+    u.reg_write(UC_ARM_REG_SP,sp)
+    # trace() stops at main, before the scheduler enables interrupts.
+    u.reg_write(UC_ARM_REG_PRIMASK,0)
+    u.reg_write(UC_ARM_REG_BASEPRI,0)
+    put(u,app["uxCriticalNesting"],0)
+    suspended=app['uxSchedulerSuspended']
+    put(u,app['task_i2c_hw2_handle'],2)
+    put(u,app['task_i2c_hw3_handle'],3)
+
+    def call(name,*args):
+        for reg,arg in zip((UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3),args):
+            u.reg_write(reg,arg)
+        for i,arg in enumerate(args[4:]):
+            put(u,sp+4*i,arg)
+        u.reg_write(UC_ARM_REG_LR,EXIT|1)
+        u.emu_start(app[name]|1,EXIT,count=2500000)
+        assert u.reg_read(UC_ARM_REG_PC)==EXIT,name
+        return u.reg_read(UC_ARM_REG_R0)
+
+    def stats():
+        call('sw1_guard_report',REPORT)
+        magic,*values=struct.unpack('<6I',u.mem_read(REPORT,24))
+        assert magic==0x32354753
+        return values
+
+    def run(case,port=I2C2,addr=0x78,clock=SLOW,owner=2):
+        call('bus_switch',owner)
+        before=stats()
+        put(u,DWT,0xffff0000)
+        u.mem_write(H,struct.pack('<8I',port,BUF,2,5,0,0,RX-20,RX))
+        put(u,port,1)
+        put(u,port+4,0)
+        put(u,port+16,clock)
+        put(u,port+24,{'busy':0x8000,'nack':0x10,'timeout':2,
+                       'late':2,'frozen':2}.get(case,0x42))
+        events=[]
+        def record(cpu,which):
+            events.append((which,word(cpu,suspended)))
+            assert not cpu.reg_read(UC_ARM_REG_PRIMASK) and not cpu.reg_read(UC_ARM_REG_BASEPRI),(case,events,cpu.reg_read(UC_ARM_REG_PRIMASK),cpu.reg_read(UC_ARM_REG_BASEPRI))
+
+        def tx(cpu,*_):
+            record(cpu,'register')
+            elapsed={'late':455,'frozen':0}.get(case,296)
+            put(cpu,DWT,(0xffff0000+288*elapsed)&0xffffffff)
+
+        def resume(cpu,*_):
+            record(cpu,'resume')
+            if case=='ok':
+                assert word(cpu,port)&0x8090==0x8090  # DMA and error IRQ enabled
+            if case=='late':
+                put(cpu,port+24,0x42)  # still inside the SDK poll, allow it to finish
+
+        def start(cpu,access,address,size,value,_):
+            if value&0x2000:record(cpu,'read' if value&0x400 else 'write')
+
+        pc=app['xTaskResumeAll']&~1
+        hooks=[u.hook_add(UC_HOOK_MEM_WRITE,tx,begin=port+40,end=port+40),
+               u.hook_add(UC_HOOK_MEM_WRITE,start,begin=port+4,end=port+4),
+               u.hook_add(UC_HOOK_CODE,resume,begin=pc,end=pc)]
+        result=call('__wrap_i2c_memory_read_dma',H,1,addr,0x1c,BUF,2,17000 if case=='frozen' else 10)
+        for hook in hooks:u.hook_del(hook)
+        expected={'busy':1,'nack':2,'timeout':4,'frozen':4}.get(case,0)
+        assert result==expected and word(u,suspended)==0,(case,result,events)
+        counts=stats()
+        delta=[n-m for n,m in zip(counts,before)]
+        active=port==I2C2 and addr==0x78 and clock==SLOW and owner==2
+        armed=int(active and case not in ('busy','nack'))
+        assert delta[:4]==[armed,armed,int(case in ('late','frozen')),int(active and result!=0)],(case,delta,events)
+        expected_events=[]
+        if case!='busy':expected_events.append(('write',0))
+        if case not in ('busy','nack'):expected_events.append(('register',armed))
+        if armed and case!='ok':expected_events.append(('resume',1))
+        if not result:expected_events.append(('read',armed if case=='ok' else 0))
+        if armed and case=='ok':expected_events.append(('resume',1))
+        assert events==expected_events,(case,events,expected_events)
+        if not result:
+            assert word(u,RX+4)==2 and word(u,port+4)==0x02022400|addr
+
+    for case in ('ok','busy','nack','timeout','late','frozen','ok'):
+        run(case)
+    run('ok',addr=0x16)
+    run('ok',port=I2C3,owner=3)
+    run('ok',owner=3)
+    run('ok',clock=STOCK)
+    assert stats()==[5,5,2,4,455*288],stats()
+    print('Guard', 'AB'[slot], 'SDK ACK, DMA enabled before release, error exits, DWT wrap, late/frozen, BQ, USB2, wrong task, stock OK')
+
+
+if __name__=='__main__':
+    for slot in range(2):
+        check(slot,Path(sys.argv[1]) if len(sys.argv)>1 else out)

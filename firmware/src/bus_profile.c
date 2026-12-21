@@ -1,5 +1,5 @@
-// Next BL +51 only. One producer per counter. Never initiate a transfer,
-// mask interrupts, change a clock, retry a sample or consume rejected data.
+// Next BL +51 observation and +52 bounded task deferral. One producer per
+// counter. Never initiate a transfer, mask peripheral IRQs or retry a sample.
 #include "bus_profile.h"
 #include <stdbool.h>
 #include "at32f435_437_board.h"
@@ -14,7 +14,7 @@ const volatile uint32_t *bus_profile_page(unsigned i){return pages[i];}
 extern TaskHandle_t task_i2c_sw_handle, task_i2c_hw2_handle, task_i2c_hw3_handle;
 typedef struct {volatile uint32_t cycles, start, epoch;} trace_clock;
 static trace_clock owners[3];
-static trace_clock *running;
+static trace_clock *volatile running;
 
 // Called after task selection. Ignore an anonymous start and rescheduling
 // the same task. Scheduled time includes interrupts while that task owns CPU.
@@ -68,6 +68,69 @@ typedef struct {
 } observation;
 static observation reads[2];
 
+#ifdef SOLIS_SW1_GUARD
+// +51 showed a narrow interval between transmitting the register and the
+// repeated START on SW1. Keep the original SDK transaction and poll budget.
+// Leave scheduling enabled for address/ACK, the DMA receive and recovery.
+// The sole SW1 owner selects this timing only for its telemetry callback.
+static struct {
+    bool armed, held;
+    uint32_t start, polls, count, released, expired, failed, peak;
+} guard;
+
+static void guard_release(bool expired)
+{
+    uint32_t elapsed=DWT->CYCCNT-guard.start;
+    if(elapsed>guard.peak)guard.peak=elapsed;
+    guard.held=false;
+    guard.released++;
+    guard.expired+=expired;
+    xTaskResumeAll();
+}
+
+// Only the SDK application layer is compiled against this flag getter.
+// A stuck bus must not suspend scheduling through its entire timeout.
+flag_status solis_guard_flag_get(i2c_type *port,uint32_t flag)
+{
+    flag_status value=i2c_flag_get(port,flag);
+    if(port==I2C2 && flag==I2C_TDC_FLAG && guard.held &&
+       (DWT->CYCCNT-guard.start>=450u*288u || ++guard.polls>=16384u))
+        guard_release(true);
+    return value;
+}
+
+extern i2c_status_type __real_i2c_memory_read_dma(i2c_handle_type *,
+    i2c_mem_address_width_type,uint16_t,uint16_t,uint8_t *,uint16_t,uint32_t);
+
+i2c_status_type __wrap_i2c_memory_read_dma(i2c_handle_type *h,
+    i2c_mem_address_width_type width,uint16_t addr,uint16_t reg,uint8_t *buf,
+    uint16_t len,uint32_t timeout)
+{
+    bool scoped=h->i2cx==I2C2 && addr==0x78 && width==I2C_MEM_ADDR_WIDTH_8 &&
+                I2C2->clkctrl==0xf0302bef && !__get_IPSR() && running==&owners[0];
+    if(scoped)guard.armed=true;
+    i2c_status_type result=__real_i2c_memory_read_dma(h,width,addr,reg,buf,len,timeout);
+    if(scoped){
+        guard.armed=false;
+        guard.failed+=result!=I2C_OK;
+        // Includes the early SDK exits. On success the repeated START,
+        // RX DMA request and error interrupt are all enabled at this point.
+        if(guard.held)guard_release(false);
+    }
+    return result;
+}
+
+void sw1_guard_report(volatile uint32_t *out)
+{
+    out[0]=0x32354753; // SG52
+    out[1]=guard.count;
+    out[2]=guard.released;
+    out[3]=guard.expired;
+    out[4]=guard.failed;
+    out[5]=guard.peak;
+}
+#endif
+
 extern void __real_i2c_transmit_set(i2c_type *,uint16_t,uint8_t,
                                     i2c_reload_stop_mode_type,i2c_start_mode_type);
 void __wrap_i2c_transmit_set(i2c_type *port,uint16_t addr,uint8_t n,
@@ -99,6 +162,16 @@ void __wrap_i2c_data_send(i2c_type *port,uint8_t data)
         unsigned i=port==I2C3;
         observation *o=&reads[i];
         if(o->stage==1){
+#ifdef SOLIS_SW1_GUARD
+            if(!i && guard.armed && !__get_IPSR() && running==&owners[0]){
+                vTaskSuspendAll();
+                guard.armed=false;
+                guard.held=true;
+                guard.count++;
+                guard.polls=0;
+                guard.start=DWT->CYCCNT;
+            }
+#endif
             unsigned epoch=owners[i].epoch;
             o->switched=epoch!=o->epoch;
             o->epoch=epoch;

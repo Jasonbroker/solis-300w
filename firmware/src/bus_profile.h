@@ -6,6 +6,9 @@ enum { BUS_PROFILE_PAGES=10 };
 void bus_begin(unsigned phase);
 void bus_end(unsigned phase);
 const volatile uint32_t *bus_profile_page(unsigned page);
+#ifdef SOLIS_SW1_GUARD
+void sw1_guard_report(volatile uint32_t *out);
+#endif
 #else
 enum { BUS_PROFILE_PAGES=0 };
 #define bus_begin(phase) ((void)0)

@@ -23,8 +23,13 @@ parser.add_argument('--sw1-trace',action='store_true',help='Next BL only: compar
 parser.add_argument('--sw1-gap',action='store_true',help='Next BL only: isolate SW1 register-to-read timing')
 parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compare SW1 timing across acquisition rounds')
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
+parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
 parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
+if args.sw1_guard:
+    if args.bus_profile or args.scheduled:
+        parser.error('Select only one scheduled diagnostic build')
+    args.bus_profile=True
 if args.bus_profile:
     args.scheduled=True
 probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap,args.sw1_sample))
@@ -126,6 +131,8 @@ if beta:
     if args.bus_profile:
         flags.append('-DSOLIS_BUS_PROFILE=1')
         sources.append(Path('src/bus_profile.c'))
+    if args.sw1_guard:
+        flags.append('-DSOLIS_SW1_GUARD=1')
     flags.append('-DSOLIS_BETA=1')
 else:
     power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
@@ -150,6 +157,10 @@ def compile_source(src):
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
     if args.bus_profile and src.name=='tasks.c':
         options += ['-include','src/profile_switch.h']
+    if args.sw1_guard and src.name=='i2c_application.c':
+        # Preserve the SDK's TDC polling and error path. Check the deferral
+        # budget inside that loop, without changing the peripheral driver.
+        options += ['-Di2c_flag_get=solis_guard_flag_get']
     if src.name == 'ui_interact.c':
         options += ['-include','input_ctrl.h']
     subprocess.run([*options,'-c',src,'-o',obj],check=True)
@@ -169,6 +180,8 @@ if args.dev_slot:
         slot_flags.append('-Wl,--wrap=gpio_bits_set')
     if args.bus_profile:
         slot_flags += ['-Wl,--wrap=i2c_data_send','-Wl,--wrap=i2c_transmit_set']
+    if args.sw1_guard:
+        slot_flags += ['-Wl,--wrap=i2c_memory_read_dma']
     if args.sw1_gap:
         slot_flags.append('-Wl,--wrap=i2c_transmit_set')
     if not args.trace_boot:
@@ -196,6 +209,8 @@ if (uses_vendor, uses_core) != (not beta, beta):
     raise RuntimeError('Wrong or mixed power library')
 if args.bus_profile and not {'bus_switch','__wrap_i2c_transmit_set','__wrap_i2c_data_send'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
     raise RuntimeError('Missing bus instrumentation')
+if args.sw1_guard and not {'__wrap_i2c_memory_read_dma','solis_guard_flag_get'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+    raise RuntimeError('Missing bounded SW1 scheduling hooks')
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
 if args.dev_slot:
