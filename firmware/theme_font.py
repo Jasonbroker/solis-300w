@@ -42,7 +42,7 @@ def subset(font,chars,size,height,base,prefix,fallback):
 dest=Path(sys.argv[1])
 options=''.join((Path(__file__).parent/'src'/name).read_text()
                 for name in ('developer_settings.inc','xt30_settings.inc','limits_ui.inc'))
-chars=sorted(set(chars) | set('开发者选项開發者選項通用進階？') |
+chars=sorted(set(chars) | set('保护板保護板开发者选项開發者選項通用進階？') |
              {ch for ch in options if 0x4e00<=ord(ch)<=0x9fff})
 dest.write_text(subset(font,chars,20,20,2,"picker","lv_font_SourceHanSerifSC_Regular_20"))
 source=(Path(__file__).parent/'src/bq_details.inc').read_text()
@@ -56,7 +56,7 @@ dest.with_name('bq_font.h').write_text(''.join(detail_font(size) for size in (14
 # The BQ editor uses compact mixed labels. Keep its glyphs out of the main
 # menu and let Montserrat handle the ASCII units and numeric keypad.
 ui = ''.join((Path(__file__).parent/'src'/name).read_text()
-             for name in ('bq_config_ui.c','bq_fields.inc','bq_editor.inc'))
+             for name in ('bq_config_ui.c','bms_menu.inc','bq_fields.inc','bq_editor.inc'))
 import re
 labels = ''.join(re.findall(r'"([^"\n]*)"', ui))
 settings_chars = sorted({ch for ch in labels if 0x4e00 <= ord(ch) <= 0x9fff or ch=='，'})

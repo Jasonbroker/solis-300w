@@ -1,0 +1,83 @@
+"""Exercise the signed PD300 app against CH582 scan and telemetry fixtures."""
+import binascii
+import struct
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP,
+    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+from test_arm_start import trace
+from test_panel import execute, put, EXIT
+
+REGS = UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3
+DATA = 0x2005b000
+# Measured LABMS packets converted by test_lian.cpp using a synthetic BLE address.
+REPORT = bytes.fromhex('4c410103030102030405060094b10504613dc6000000000000259503e80be1'
+                       '0f6e0f6d0f7e0f6d000000000be00bdd002f')
+ID = REPORT[4:14]
+
+
+def packet(data):
+    return data + struct.pack('>H', binascii.crc_hqx(data, 0))
+
+
+def check(slot):
+    u, s = trace(slot)
+    u.reg_write(UC_ARM_REG_SP, 0x2005e000)
+    u.mem_map(0x40026000, 4096)
+    u.mem_map(0xe0001000, 4096)
+    put(u, s['uxCriticalNesting'], 0)
+    requested = []
+    scan = packet((b'LS\1\1' + ID + bytes([200])).ljust(48, b'\0'))
+
+    def bus(cpu, pc, length, write):
+        addr, reg, buf, n = [cpu.reg_read(r) for r in REGS]
+        assert addr == 0x58
+        if write:
+            data = bytes(cpu.mem_read(buf, n))
+            assert reg == 0xa3 and n == 12 and packet(data[:10]) == data
+            requested.append(data[:10])
+        else:
+            response = scan if not any(requested[-1]) else REPORT
+            assert (reg, n) == ((0xa2, 50) if response is scan else (0xa1, 49))
+            cpu.mem_write(buf, response)
+        cpu.reg_write(UC_ARM_REG_R0, 0)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    for write, name in enumerate(('I2C2_ReadBytes', 'I2C2_WriteBytes')):
+        pc = s[name] & ~1
+        u.hook_add(UC_HOOK_CODE, bus, write, begin=pc, end=pc)
+    u.ctl_flush_tb()
+
+    def call(name, *args):
+        for reg, val in zip(REGS, args):
+            u.reg_write(reg, val)
+        u.reg_write(UC_ARM_REG_LR, EXIT | 1)
+        execute(u, s['bt_' + name])
+
+    call('set_mode', 1)
+    call('poll')
+    call('copy', DATA)
+    assert requested == [bytes(10)] and u.mem_read(DATA+10, 2) == bytes([5, 1])
+    call('select', *struct.unpack('<3I', ID + bytes(2)))
+    call('poll')
+    call('copy', DATA)
+    assert requested[-1] == ID and u.mem_read(DATA, 15) == ID + bytes([3, 0, 5, 4, 97])
+    call('remember')
+    call('saved', DATA)
+    assert u.mem_read(DATA, 10) == ID
+    for tick in (1000, 2000, 2400):
+        put(u, s['xTickCount'], tick)
+        call('poll')
+    call('copy', DATA)
+    assert not any(u.mem_read(DATA, 15))  # repeated seq never makes data fresh
+    call('set_mode', 0)
+    count = len(requested)
+    call('poll')
+    assert len(requested) == count
+    call('set_mode', 1)
+    call('poll')
+    assert requested[-1] == ID and len(requested) == count+1
+    print('AB'[slot], 'scan, CRC, selection, 49-byte telemetry, stale expiry, wired stop and resume OK')
+
+
+if __name__ == '__main__':
+    check(1)

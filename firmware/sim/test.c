@@ -17,6 +17,7 @@ volatile uint16_t g_dc_volt_mv=5000,g_dc_curr_ma=2000;
 void settings_btn_cb(lv_event_t*e){bg_selector_open_menu();}
 
 #include "solis.h"
+#include "bms_link.h"
 #include "usb_upgrade.h"
 #include <assert.h>
 static void check_link(void){
@@ -191,10 +192,52 @@ void run_pages(void){
  tap_cell_strip();check_ports();check_chart();check_settings();
  if(i==SOLIS_CLAY){
   extern void check_battery_pages(void);check_battery_pages();
-  online=false;
+  online=false;solis_home_cells(0);
   lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
   snap("battery-offline");
   assert(lv_scr_act()==guider_ui.screen_C);lv_tick_inc(2300);lv_timer_handler();
+#if BMS_LINK
+  sys_config_t old=g_sys_config;
+  bms_id id={3,{1,2,3,4,5,6},{0,0x94,0xb1}};
+  bt_set_mode(true);bt_select(id);
+  bms_info li={.id=id,.state=BMS_LIVE,.cells=4,.cell={3950,3949,3966,3949},
+               .mv=15814,.soc=97,.left=9621,.full=1000,.temperature=3041,.aux={3040,3037}};
+  bt_fake(&li);bt_remember();
+  bt_browse(false);
+  int count=lv_obj_get_child_cnt(guider_ui.screen_C);
+  xt30_publish(15814000,0);
+  for(int mode=1;mode<=2;mode++){
+      g_sys_config.power_type_idx=mode;bt_boot_init();solis_home_cells(0);
+      assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);
+  }
+  g_sys_config.power_type_idx=0;bt_boot_init();
+  solis_live(0,true,false,0,0,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+  solis_soc(101);home_text(g_scui.cap_val[1],"--");home_text(g_scui.cap_val[5],"--");
+  xt30_publish(0,0);solis_home_cells(0);
+  assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);
+  xt30_publish(15814000,0);solis_home_cells(0);
+  assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count+1);
+  snap("bms-boot");
+  lv_tick_inc(2300);lv_timer_handler();xt30_publish(15814000,0);solis_home_cells(0);
+  assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()==guider_ui.screen_C && lv_obj_get_child_cnt(guider_ui.screen_C)==count+1);
+  lv_tick_inc(2300);lv_timer_handler();
+  bt_fake(&li);solis_home_cells(0);verify_cells(4,10,"17mV");
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()!=guider_ui.screen_C);
+  snap("bms-lian");
+  lv_event_send(lv_obj_get_child(lv_scr_act(),0),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()==guider_ui.screen_C);
+  li.id.brand=1;li.aux[0]=94;li.aux[1]=73;li.cells=6;li.mv=23714;
+  li.cell[4]=li.cell[5]=3950;bt_select(li.id);bt_fake(&li);bt_remember();
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()!=guider_ui.screen_C);snap("bms-bq");
+  lv_tick_inc(2300);lv_timer_handler();assert(lv_scr_act()==guider_ui.screen_C);
+  lv_tick_inc(2300);lv_timer_handler();bms_info expired;bt_copy(&expired);assert(!expired.state);
+  bt_set_mode(false);g_sys_config=old;
+  solis_soc(78);home_text(g_scui.cap_val[1],"9360mAh");home_text(g_scui.cap_val[5],"23.64V");
+#endif
   online=true;
  }
  lv_tick_inc(400);lv_timer_handler();lv_refr_now(NULL);

@@ -8,6 +8,7 @@
 #endif
 screen_C_ui_t g_scui;
 #include "solis.h"
+#include "bms_link.h"
 #include "xt30.h"
 #include "usb_upgrade.h"
 #include "home_icons.h"
@@ -296,7 +297,7 @@ static void sync_cells(void)
 #include "soc.h"
 #include "bq_details.inc"
 static lv_obj_t *id_label[6];
-static void home_battery(bool online,int valid,int min,int max){
+static void home_battery(bool online,int valid,int min,int max,int wireless){
     char buf[24];
     bool in=pack_ma>50, out=pack_ma< -50;
     unsigned a=pack_ma<0?-pack_ma:pack_ma;
@@ -309,8 +310,13 @@ static void home_battery(bool online,int valid,int min,int max){
         lv_obj_set_style_bg_color(direction_badge,color,0);
     visibility(cell_strip,online);
     visibility(fallback,!online);
+    if(wireless && !online){
+        bq_text(bal_text,SUB,"BLE offline");
+        bq_text(cycles,INK,"--");bq_text(estimated,INK,"--");bq_text(bq_status,INK,"--");
+        return;
+    }
     if(!online){
-        bq_text(bal_text,SUB,g_sys_config.bq_connected?"BQ offline":"BQ off");
+        bq_text(bal_text,SUB,g_sys_config.bq_connected?"BMS offline":"BMS off");
         bq_text(cycles,INK,lv_label_get_text(g_scui.cap_val[2]));
         unsigned n=g_sys_config.cell_count;
         unsigned mv=xt30_internal()?home_xt30_mv:soc_get_ina226_voltage_mv();
@@ -322,8 +328,9 @@ static void home_battery(bool online,int valid,int min,int max){
         if(n>=2&&n<=7)snprintf(buf,sizeof buf,"%uS",n);
         else strcpy(buf,"--");
     }else{
-        int n=bq_count();
-        bq_text(bal_text,g_bq_cb_active?GREEN:SUB,g_bq_cb_active?"BAL ON":"BAL OFF");
+        int n=wireless?valid:bq_count();
+        if(wireless)bq_text(bal_text,GREEN,wireless==3?"LABMS":"BQ BLE");
+        else bq_text(bal_text,g_bq_cb_active?GREEN:SUB,g_bq_cb_active?"BAL ON":"BAL OFF");
         if(valid==n)snprintf(buf,sizeof buf,"%dmV",max-min);else strcpy(buf,"--");
         for(int i=0;i<6;i++){
             visibility(id_label[i],i<n);visibility(cell_value[i],i<n);
@@ -351,8 +358,23 @@ static void show_cells(lv_obj_t *const value[6],
     sync_cells();
 #endif
     bool online = bq40z80_is_online();
+#if BQ_DETAILS
+    int wireless=0;
+#endif
+#if BMS_LINK
+    bms_info remote;
+    if(bt_mode()){
+        bt_copy(&remote);
+        online=remote.state==BMS_LIVE;
+        wireless=online?remote.id.brand:-1;
+    }
+#endif
     int mv[6], min = 65535, max = 0, valid = 0;
     for(int i=0;i<6;i++){
+#if BMS_LINK
+        if(wireless)mv[i]=online?remote.cell[i]:0;
+        else
+#endif
         mv[i] = online ? cell_snapshot[i] : 0;
         if(mv[i]<=0)continue;
         min=LV_MIN(min,mv[i]);
@@ -360,7 +382,7 @@ static void show_cells(lv_obj_t *const value[6],
         valid++;
     }
 #if BQ_DETAILS
-    if(compact)home_battery(online,valid,min,max);
+    if(compact)home_battery(online,valid,min,max,wireless);
     else
 #endif
     {
@@ -417,6 +439,9 @@ void solis_home_cells(int32_t ma)
 #endif
 #endif
     if(lv_scr_act()!=home)return;
+#if BMS_LINK
+    boot_selection_hint();
+#endif
 #ifndef SOLIS_SERVICES
     if(bq40z80_is_online())bq40z80_request_cells();
 #endif
@@ -475,15 +500,27 @@ static void cell_grid(lv_obj_t *battery)
 #include <assert.h>
 void verify_cells(unsigned high_mask,unsigned low_mask,const char *summary){
     assert(strcmp(lv_label_get_text(bq_status),summary)==0);
-    assert(lv_obj_has_flag(cell_strip,LV_OBJ_FLAG_HIDDEN)==!bq40z80_is_online());
-    assert(lv_obj_has_flag(fallback,LV_OBJ_FLAG_HIDDEN)==!!bq40z80_is_online());
+    bool connected=bq40z80_is_online();
+#if BMS_LINK
+    bms_info frame;
+    if(bt_mode()){bt_copy(&frame);connected=frame.state==BMS_LIVE;}
+#endif
+    assert(lv_obj_has_flag(cell_strip,LV_OBJ_FLAG_HIDDEN)==!connected);
+    assert(lv_obj_has_flag(fallback,LV_OBJ_FLAG_HIDDEN)==connected);
     for(int i=0;i<6;i++){
         unsigned bit=1U<<i;
         lv_color_t expected=sol((bit&high_mask)?GREEN:(bit&low_mask)?DANGER:SUB);
         assert(lv_obj_get_style_text_color(cell_value[i],0).full==expected.full);
         assert(lv_obj_get_parent(cell_value[i])==cell_strip);
         assert(!lv_obj_get_style_border_width(cell_strip,0));
-        if(!bq40z80_is_online()||g_bq_cell_mv[i]<=0)
+#if BMS_LINK
+        if(bt_mode() && connected && i<frame.cells){
+            char text[16];
+            snprintf(text,sizeof text,"%d.%03dV",frame.cell[i]/1000,frame.cell[i]%1000);
+            assert(!strcmp(lv_label_get_text(cell_value[i]),text));continue;
+        }
+#endif
+        if(!connected||g_bq_cell_mv[i]<=0)
             assert(!strcmp(lv_label_get_text(cell_value[i]),"--"));
     }
 }

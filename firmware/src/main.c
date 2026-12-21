@@ -5,6 +5,7 @@
 #include "port_sample.h"
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
+#include "bms_link.h"
 #include "channel_limits.h"
 #include "thermal.h"
 #include "refresh_slice.h"
@@ -211,6 +212,7 @@ int main(void)
     sys_config_load();
 #ifdef SOLIS_SERVICES
     limits_load();
+    bt_boot_init();
 #endif
 
     // LVGL心跳
@@ -410,10 +412,26 @@ static void screen_c_battery_refresh(void)
     acq_snapshot snap;
     acquisition_copy(GAUGE,&snap);
     gauge_value *g=&snap.value.gauge;
+    bms_info remote;
+    bt_copy(&remote);
+    bool wireless=bt_mode();
+    if(wireless){
+        measured=true;
+        snap.valid=0;
+        if(remote.state==BMS_LIVE){
+            snap.valid=BQ_SOC|BQ_LEFT;
+            g->percent=remote.soc;
+            if(remote.id.brand==1){
+                if(remote.aux[0]<=100){g->health=remote.aux[0];snap.valid|=BQ_SOH;}
+                if(remote.aux[1]!=UINT16_MAX){g->cycles=remote.aux[1];snap.valid|=BQ_CYCLES;}
+            }
+        }
+    }
     unsigned pct=measured?((snap.valid&BQ_SOC)?g->percent:101):soc_get_percent();
     solis_soc(pct);
     unsigned rem=measured?((snap.valid&BQ_LEFT)?g->remaining:UINT16_MAX):soc_get_remain_capacity_mah();
-    if(rem!=UINT16_MAX && (measured || rem))snprintf(cbuf,sizeof cbuf,"%umAh",rem);
+    if(wireless && remote.state==BMS_LIVE)snprintf(cbuf,sizeof cbuf,"%umAh",(unsigned)remote.left);
+    else if(rem!=UINT16_MAX && (measured || rem))snprintf(cbuf,sizeof cbuf,"%umAh",rem);
     else strcpy(cbuf,"--");
     home_text(g_scui.cap_val[1],cbuf);
     if(measured && !(snap.valid&BQ_CYCLES))strcpy(cbuf,"--");
@@ -425,7 +443,12 @@ static void screen_c_battery_refresh(void)
     xt30_sample_t meter=xt30_internal()?solis_xt30_card():xt30_display_sample();
     uint16_t mv=meter.mv;
     int32_t ma=xt30_internal()?meter.ma:battery_get_total_current_ma();
-    bool valid=measured?acquisition_pack(&ma,&mv,true):meter.valid;
+    bool valid;
+    if(wireless){
+        valid=remote.state==BMS_LIVE;
+        ma=valid?remote.ma:0;
+        mv=valid?remote.mv:0;
+    }else valid=measured?acquisition_pack(&ma,&mv,true):meter.valid;
     unsigned minutes=ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min();
     if(measured){
         uint32_t bit=ma>0?BQ_FULL_MIN:BQ_EMPTY_MIN;
@@ -1102,6 +1125,7 @@ static void gauge_service(port_clock_t *clock)
         }
         bq_view_poll(online,free);
     }
+    if(!enabled && bt_mode() && poll_due(clock->slot,&clock->sbs,8))bt_poll();
     if(!online)g_bq_cb_active=0;
     g_hw2_hb_tick=lv_tick_get();
 }

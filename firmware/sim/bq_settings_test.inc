@@ -142,7 +142,7 @@ void check_bq(void){
     lv_obj_clear_state(link,LV_STATE_CHECKED);
     assert(lv_obj_get_style_bg_color(link,LV_PART_MAIN).full==sol(LINE).full);
     lv_obj_add_state(link,LV_STATE_CHECKED);
-    tap(410,84);assert(ui.view==PASSWORD);
+    tap(410,BMS_LINK?110:84);assert(ui.view==PASSWORD);
     snap("unlock");tap(260,78);assert(!strcmp(lv_label_get_text(ui.number),"*"));
     tap(25,24);assert(!*ui.password);
     sim_bq_state=BQCFG_ST_READY;poll(NULL);assert(!available());
@@ -187,5 +187,45 @@ void check_bq(void){
     back(NULL);back(NULL);assert(sim_bq_writes==before+1);
     if(solis_theme()==SOLIS_CLAY){failures();all_fields();}
     sim_bq_state=BQCFG_ST_IDLE;poll(NULL);
+#if BMS_LINK
+    tap(380,24);poll(NULL);
+    assert(bt_mode() && !online() && searching);
+    bms_info list={.state=BMS_LIST,.count=2,
+        .peer={{{3,{1,2,3,4,5,6},{0,0x94,0xb1}},-56},{{3,{2},{0,0x94,0xde}},-73}}};
+    bt_fake(&list);poll(NULL);snap("bms-scan");
+    tap(216,123);poll(NULL);
+    assert(!searching && !bt_saved().brand);
+    // Receiver report built from the two LABMS replies in test_lian.cpp.
+    uint8_t frame[]={
+        0x4c,0x41,0x01,0x03,0x03,0x01,0x02,0x03,0x04,0x05,0x06,0x00,
+        0x94,0xb1,0x05,0x04,0x61,0x3d,0xc6,0x00,0x00,0x00,0x00,0x00,
+        0x00,0x25,0x95,0x03,0xe8,0x0b,0xe1,0x0f,0x6e,0x0f,0x6d,0x0f,
+        0x7e,0x0f,0x6d,0x00,0x00,0x00,0x00,0x0b,0xe0,0x0b,0xdd,0x00,
+        0x2f};
+    assert(!bt_replay(list.peer[0].id,frame,45));
+    assert(!bt_replay(list.peer[1].id,frame,sizeof frame));
+    frame[18]^=1;assert(!bt_replay(list.peer[0].id,frame,sizeof frame));frame[18]^=1;
+    poll(NULL);assert(!bt_saved().brand);
+    assert(bt_replay(list.peer[0].id,frame,sizeof frame));poll(NULL);
+    assert(bt_saved().brand==3 && !available() && displayed.cells==4 && displayed.mv==15814 &&
+           displayed.cell[2]==3966 && displayed.aux[0]==3040 && displayed.aux[1]==3037);
+    snap("bms-lian-settings");
+    tap(413,76);poll(NULL);assert(searching);
+    bt_fake(&list);poll(NULL);snap("bms-remember");
+    tap(180,25);poll(NULL);assert(!bt_mode() && g_sys_config.bq_connected);
+    tap(380,24);poll(NULL);assert(bt_mode() && !searching && connecting.addr[0]==1);
+    bms_info blue={.state=BMS_LIVE,.id={1,{7},{0,0,7}},.cells=3,.soc=72,.mv=11910,
+                   .cell={3970,3970,3970},.aux={94,73},.full=1000};
+    tap(413,76);poll(NULL);assert(searching);
+    list.peer[0].id=blue.id;
+    bt_fake(&list);poll(NULL);tap(216,123);poll(NULL);assert(bt_saved().brand==3);
+    bt_fake(&blue);poll(NULL);assert(bt_saved().brand==1 && !available());
+    snap("bms-bq-settings");
+    tap(405,130);poll(NULL);assert(confirm_forget && bt_saved().brand);
+    tap(405,130);poll(NULL);assert(searching && !bt_saved().brand);
+    tap(180,25);poll(NULL);
+    memset(g_sys_config.reserved_future+4,0,10);
+    g_bq_detect_req=0;poll(NULL);
+#endif
     assert(ui.view==MENU && lv_scr_act()==ui.settings);
 }

@@ -158,7 +158,7 @@ if beta:
     if args.services:
         variant='power-core-services'
         flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
-        sources.extend([Path('service/acquisition.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
+        sources.extend([Path('src/bms_link.c'),Path('service/acquisition.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
     library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled, args.bq_profile, args.bq_paced, args.services)
     if args.scheduled:
         flags.append('-DSOLIS_SCHEDULED=1')

@@ -1,6 +1,7 @@
 /* Settings owns the entry pane. Only one full-screen BQ view exists at a
  * time. The editor owns its draft, never the I2C task's readback cache. */
 #include "solis.h"
+#include "bms_link.h"
 #include "bq_config_ui.h"
 #include "bq_config.h"
 #include "bq40z80.h"
@@ -198,17 +199,26 @@ static void category(lv_event_t *e){
     if(ui.group==CAL)refresh_live();
     render(LIST);
 }
+#if BMS_LINK
+#include "bms_menu.inc"
+#endif
 static void menu(void){
     lv_obj_t *p=ui.pane;
     bool connected=g_sys_config.bq_connected,ready=available();
     ui.detecting=g_bq_detect_req!=0;
     ui.busy=bq_config_df_busy();
     ui.refresh_menu=false;
+#if BMS_LINK
+    if(bt_mode()){mode_bar(p);wireless_menu(p);return;}
+#endif
     const char *state=!connected?TR("未启用","未啟用","Off"):
         g_bq_detect_req?TR("检测中","檢測中","Checking"):
         !ui.online?TR("离线","離線","Offline"):TR("在线","在線","Online");
-    lv_obj_t *bar=box(p,0,0,334,53,PANEL);
-    label(bar,TR("BQ 连接","BQ 連線","BQ link"),20,INK,LV_ALIGN_LEFT_MID,12,0);
+    lv_obj_t *bar=box(p,0,BMS_LINK?45:0,334,BMS_LINK?44:53,PANEL);
+#if BMS_LINK
+    mode_bar(p);
+#endif
+    label(bar,TR("BQ 自动连接","BQ 自動連線","Auto BQ"),20,INK,LV_ALIGN_LEFT_MID,12,0);
     label(bar,state,16,ui.online?GREEN:SUB,LV_ALIGN_RIGHT_MID,-82,0);
     lv_obj_t *sw=solis_switch(bar);
     lv_obj_set_size(sw,54,31);
@@ -223,15 +233,15 @@ static void menu(void){
     else if(ui.status==BQCFG_ST_UNLOCKING)s=TR("正在解锁","正在解鎖","Unlocking");
     else if(ready)s=TR("已解锁","已解鎖","Unlocked");
     else if(ui.busy)s=TR("正在读取","正在讀取","Reading");
-    label(p,s,16,ready?GREEN:SUB,LV_ALIGN_TOP_LEFT,11,68);
+    label(p,s,16,ready?GREEN:SUB,LV_ALIGN_TOP_LEFT,11,BMS_LINK?100:68);
     bool reload=ready || ui.status==BQCFG_ST_WR_FAIL;
-    lv_obj_t *access=key(p,208,59,126,40,reload?TR("重新读取","重新讀取","Refresh"):TR("解锁","解鎖","Unlock"),
+    lv_obj_t *access=key(p,208,BMS_LINK?92:59,126,BMS_LINK?36:40,reload?TR("重新读取","重新讀取","Refresh"):TR("解锁","解鎖","Unlock"),
                         16,ACTION,WHITE,unlock,0);
     enable(access,ui.online && !ui.busy && ui.status!=BQCFG_ST_UNLOCKING);
     const char *icons[]={LV_SYMBOL_BATTERY_FULL,LV_SYMBOL_CHARGE,LV_SYMBOL_WARNING,
                          LV_SYMBOL_LIST,LV_SYMBOL_SETTINGS,LV_SYMBOL_REFRESH};
     for(int i=0;i<GROUPS;i++){
-        lv_obj_t *b=button(p,(i%2)*170,105+(i/2)*68,164,62,PANEL,category,i);
+        lv_obj_t *b=button(p,(i%2)*170,BMS_LINK?133+(i/2)*58:105+(i/2)*68,164,BMS_LINK?53:62,PANEL,category,i);
         label(b,icons[i],16,ui.online?ACCENT:SUB,LV_ALIGN_LEFT_MID,11,0);
         label(b,title(i),16,ui.online?INK:SUB,LV_ALIGN_LEFT_MID,39,0);
         label(b,LV_SYMBOL_RIGHT,14,SUB,LV_ALIGN_RIGHT_MID,-10,0);
@@ -566,6 +576,17 @@ static void back(lv_event_t *e){
 }
 static void poll(lv_timer_t *t){
     (void)t;
+#if BMS_LINK
+    if(ui.view==MENU && bt_mode()){
+        bt_remember();
+        bms_info info;
+        bt_copy(&info);
+        // Telemetry updates the home detail view only. Keep touch targets stable.
+        if(ui.refresh_menu || info.state!=displayed.state || info.count!=displayed.count ||
+           (searching && memcmp(info.peer,displayed.peer,sizeof info.peer)))render(MENU);
+        return;
+    }
+#endif
     bool on=online();
     bqcfg_status_t st=bq_config_get_status();
     uint8_t opened=bq_config_get_open_seq();
@@ -627,6 +648,12 @@ void bq_config_ui_close(void){
     bg_selector_back_to_settings();
 }
 void solis_bq_mount(lv_obj_t *pane){
+#if BMS_LINK
+    confirm_forget=false;
+    connecting=bt_saved();
+    searching=bt_mode() && !connecting.brand;
+    if(searching)bt_browse(true);
+#endif
     ui.settings=lv_scr_act();
     ui.pane=pane;
     ui.screen=box(NULL,0,0,480,320,PAPER);
@@ -643,7 +670,10 @@ void solis_bq_mount(lv_obj_t *pane){
 }
 void solis_bq_leave(void){
     if(!ui.settings)return;
-    if(!ui.resetting)CONFIG_COMMAND(CLOSE,request_close);
+#if BMS_LINK
+    if(bt_mode())bt_leave();
+#endif
+    if(!ui.resetting && g_sys_config.bq_connected)CONFIG_COMMAND(CLOSE,request_close);
     lv_timer_del(ui.timer);
     if(lv_scr_act()==ui.screen)lv_scr_load(ui.settings);
     lv_obj_del(ui.screen);

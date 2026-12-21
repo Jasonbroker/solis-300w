@@ -105,17 +105,40 @@ static void link_to(lv_obj_t*p,int x,int y,enum bq_view_page target){
     lv_obj_add_flag(p,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(p,bq_go,LV_EVENT_CLICKED,(void*)(uintptr_t)target);
 }
+static void hint_deleted(lv_event_t *e){if(lv_event_get_target(e)==note)note=NULL;}
 static void hint(const char *s){
     if(note)lv_obj_del(note);
     note=box(home,43,133,394,54,12,INK);
     caption(note,3,16,388,16,PANEL,s,1);
+    lv_obj_add_event_cb(note,hint_deleted,LV_EVENT_DELETE,NULL);
     lv_obj_del_delayed(note,2200);
 }
-static void hint_deleted(lv_event_t *e){if(lv_event_get_target(e)==note)note=NULL;}
 static void offline_hint(void){
-    hint(g_sys_config.bq_connected?"未检测到 BQ 保护板，请检查连接":"BQ 连接未开启，请在设置中开启后查看");
-    lv_obj_add_event_cb(note,hint_deleted,LV_EVENT_DELETE,NULL);
+    hint(solis_tr("未连接保护板","未連接保護板","No BMS connected"));
 }
+#if BMS_LINK
+static bms_id boot_choice;
+static uint32_t boot_tick;
+void bt_boot_init(void){
+    boot_choice=bt_mode() && g_sys_config.power_type_idx==0?bt_saved():(bms_id){0};
+    boot_tick=lv_tick_get();
+}
+static void boot_selection_hint(void){
+    if(!boot_choice.brand)return;
+    bms_id id=bt_saved();
+    if(lv_tick_elaps(boot_tick)>15000 || !bt_mode() || g_sys_config.power_type_idx!=0 ||
+       memcmp(&boot_choice,&id,sizeof id)){
+        boot_choice.brand=0;return;
+    }
+    if(!xt30_sample().valid || note)return;
+    boot_choice.brand=0;
+    char msg[96];
+    snprintf(msg,sizeof msg,"%s  %s %05u",
+             solis_tr("已自动选择上次的保护板","已自動選擇上次的保護板","Last BMS selected"),
+             id.brand==3?solis_tr("锂安","鋰安","LiAn"):"BQ",bt_suffix(id));
+    hint(msg);
+}
+#endif
 
 static void build_now(void){
     lv_obj_t*p=bv.root;
@@ -495,9 +518,103 @@ static void bq_go(lv_event_t *e){
     if(target==BQ_PROTECTION)bv.parent=bv.page;
     bq_render(target);
 }
+#if BMS_LINK
+static bms_id detail_id;
+static void bt_back(lv_event_t *e){(void)e;close_bq();}
+static void bt_temperature(int i,unsigned raw){
+    if(raw>=1800 && raw<=4200)val(i,INK,"%.1f°C",(raw-2731)/10.);
+    else val(i,SUB,"--");
+}
+static void bt_update(const bms_info *s){
+    val(0,INK,"%u%%",s->soc);
+    val(1,INK,"%u.%03u V",s->mv/1000,s->mv%1000);
+    val(2,INK,"%.2f A",s->ma/1000.);
+    val(3,INK,"%u mAh",(unsigned)s->left);
+    if(s->full && s->full!=UINT16_MAX)val(4,INK,"%u mAh",10u*s->full);
+    else val(4,SUB,"--");
+    block(bv.progress,15,434*s->soc/100,WATER);
+    int lo=65535,hi=0;
+    for(int i=0;i<s->cells;i++){
+        lo=LV_MIN(lo,s->cell[i]);hi=LV_MAX(hi,s->cell[i]);
+    }
+    val(5,INK,"%d mV",hi-lo);
+    for(int i=0;i<s->cells;i++){
+        int v=s->cell[i],role=lo==hi?INK:v==hi?GREEN:v==lo?DANGER:INK;
+        val(6+i,role,"%d mV",v);
+        val(12+i,SUB,"+%d mV",v-lo);
+    }
+    bt_temperature(18,s->temperature);
+    if(s->id.brand==3){
+        bt_temperature(19,s->aux[1]);bt_temperature(20,s->aux[0]);
+    }else{
+        if(s->aux[0]<=100)val(19,INK,"%u%%",s->aux[0]);else val(19,SUB,"--");
+        if(s->aux[1]!=UINT16_MAX)val(20,INK,"%u",s->aux[1]);else val(20,SUB,"--");
+    }
+}
+static void bt_refresh(lv_timer_t *timer){
+    (void)timer;
+    bms_info s;bt_copy(&s);
+    if(s.state!=BMS_LIVE || memcmp(&s.id,&detail_id,sizeof detail_id) || s.cells!=bv.count){
+        close_bq();offline_hint();return;
+    }
+    bt_update(&s);
+}
+static void bt_details(const bms_info *s){
+    detail_id=s->id;
+    bv.count=s->cells;
+    bool la=s->id.brand==3;
+    lv_obj_t *p=bv.root=box(NULL,0,0,480,320,0,PAPER);
+    solis_back(p,bt_back,0,0,48,42);
+    caption(p,48,10,160,16,INK,solis_tr("电池详情","電池詳情","Battery details"),0);
+    char name[48];
+    snprintf(name,sizeof name,"%s  %05u   %uS",la?solis_tr("锂安","鋰安","LiAn"):"BQ40Z80",bt_suffix(s->id),s->cells);
+    caption(p,209,10,250,16,ACCENT,name,2);
+    p=box(bv.root,8,42,464,99,13,PANEL);
+    field(0,p,15,9,100,20,0);field(1,p,120,9,190,20,1);field(2,p,310,9,139,20,2);
+    box(p,15,43,434,7,4,INSET);bv.progress=box(p,15,43,1,7,4,WATER);
+    caption(p,15,66,80,14,SUB,solis_tr("剩余容量","剩餘容量","Remaining"),0);
+    field(3,p,93,64,119,-16,2);
+    box(p,231,62,1,23,0,LINE);
+    caption(p,250,66,76,14,SUB,solis_tr("满充容量","滿充容量","Full"),0);
+    field(4,p,326,64,123,-16,2);
+    p=box(bv.root,8,148,264,165,13,PANEL);
+    caption(p,13,10,90,16,INK,solis_tr("电芯电压","電芯電壓","Cells"),0);
+    caption(p,106,12,60,14,SUB,solis_tr("压差","壓差","Spread"),2);
+    field(5,p,168,11,82,-16,2);
+    box(p,13,37,238,1,0,LINE);
+    int pitch=120/bv.count;
+    for(int i=0;i<bv.count;i++){
+        int y=40+i*pitch+(pitch-18)/2;
+        snprintf(name,sizeof name,"C%d",i+1);
+        caption(p,13,y,34,14,SUB,name,0);
+        field(6+i,p,48,y,94,-16,2);field(12+i,p,150,y,100,-14,2);
+    }
+    p=box(bv.root,279,148,193,165,13,PANEL);
+    caption(p,13,10,170,16,INK,la?solis_tr("电池温度","電池溫度","Temperature"):
+                                  solis_tr("电池状态","電池狀態","Battery status"),0);
+    box(p,13,37,167,1,0,LINE);
+    const char *labs[]={la?solis_tr("探头 1","探頭 1","Sensor 1"):solis_tr("温度","溫度","Temp"),
+                        la?solis_tr("探头 2","探頭 2","Sensor 2"):solis_tr("健康度","健康度","Health"),
+                        la?"MOS":solis_tr("循环次数","循環次數","Cycles")};
+    for(int i=0;i<3;i++){
+        caption(p,13,54+i*37,80,14,SUB,labs[i],0);
+        field(18+i,p,92,53+i*37,88,-16,2);
+    }
+    bt_update(s);lv_scr_load(bv.root);
+    bv.timer=lv_timer_create(bt_refresh,300,NULL);
+}
+#endif
 static void open_bq(lv_event_t *e){
     (void)e;
     if(bv.root)return;
+#if BMS_LINK
+    if(bt_mode()){
+        bms_info s;bt_copy(&s);
+        if(s.state!=BMS_LIVE){offline_hint();return;}
+        if(note)lv_obj_del(note);
+        bt_details(&s);return;
+    }
+#endif
     if(!bq_online()){offline_hint();return;}
     if(note)lv_obj_del(note);
     bv.root=lv_obj_create(NULL);

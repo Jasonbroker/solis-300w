@@ -1127,7 +1127,7 @@ static void back_cb(lv_event_t *e){
 }
 static void open_settings(page_t first){
     const char *items[]={solis_tr("通用","通用","General"),solis_tr("主题","主題","Theme"),
-        solis_tr("电源","電源","Power"),"BQ",
+        solis_tr("电源","電源","Power"),solis_tr("保护板","保護板","BMS"),
         solis_tr("高级","進階","Advanced"),solis_tr("语言","語言","Language"),
         solis_tr("开发者选项","開發者選項","Developer")};
     _Static_assert(sizeof items/sizeof items[0]==PAGE_COUNT,"Missing settings entry");
