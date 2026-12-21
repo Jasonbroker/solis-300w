@@ -582,7 +582,7 @@ static void poll(lv_timer_t *t){
         bms_info info;
         bt_copy(&info);
         // Telemetry updates the home detail view only. Keep touch targets stable.
-        if(ui.refresh_menu || info.state!=displayed.state || info.count!=displayed.count ||
+        if(ui.refresh_menu || showing_share!=bt_sharing() || info.state!=displayed.state || info.count!=displayed.count ||
            (searching && memcmp(info.peer,displayed.peer,sizeof info.peer)))render(MENU);
         return;
     }

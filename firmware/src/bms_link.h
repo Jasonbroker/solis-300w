@@ -26,6 +26,8 @@ void bt_leave(void);
 void bt_forget(void);
 bms_id bt_saved(void);
 void bt_poll(void);
+void bt_share(bool on);
+bool bt_sharing(void);
 void bt_copy(bms_info *out);
 void bt_remember(void);
 #ifdef SOLIS_SIM

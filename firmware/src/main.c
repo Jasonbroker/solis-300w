@@ -1095,6 +1095,30 @@ static bool balance_icon_poll(void)
 
 /* The caller must exclude DataFlash transactions during the SBS MAC read. */
 #ifdef SOLIS_SERVICES
+#include "phone_report.h"
+static __attribute__((noinline)) void phone_poll(void){
+    static uint32_t sent;
+    static uint8_t packet[40],sequence;
+    static bool was_on;
+    uint32_t now=xTaskGetTickCount();
+    bool on=bt_sharing();
+    if(on==was_on && (!on || now-sent<1000))return;
+    memset(packet,0,sizeof packet);
+    packet[0]='S';packet[1]='P';packet[2]=1;packet[3]=++sequence;
+    if(on){
+        packet[4]=1 | (xt30_internal()?2:0) | (g_dc_output_on?4:0) |
+            (g_dc_in_on?8:0) | (g_mppt_in_on?16:0);
+        phone_u16(packet+6,SOLIS_BUILD_NUMBER);
+        for(unsigned i=0;i<4;i++){
+            acq_snapshot s;
+            acquisition_copy(i==3?METER:i,&s);
+            phone_port(packet,i,&s,xTaskGetTickCount());
+        }
+    }
+    phone_seal(packet);
+    I2C2_WriteBytes(0x58,0xa6,packet,sizeof packet);
+    sent=now;was_on=on;
+}
 static void gauge_service(port_clock_t *clock)
 {
     bool enabled=g_sys_config.bq_connected;
@@ -1127,7 +1151,10 @@ static void gauge_service(port_clock_t *clock)
     }
     if(!enabled && bt_mode()){
         receiver_service();
-        if(!receiver_active() && poll_due(clock->slot,&clock->sbs,8))bt_poll();
+        if(!receiver_active()){
+            if(poll_due(clock->slot,&clock->sbs,8))bt_poll();
+            else phone_poll();
+        }
     }
     if(!online)g_bq_cb_active=0;
     g_hw2_hb_tick=lv_tick_get();

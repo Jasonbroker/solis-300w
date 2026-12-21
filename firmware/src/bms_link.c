@@ -35,7 +35,23 @@ static bms_id choice;
 static void invalidate(void){
     ++epoch;memset(&latest,0,sizeof latest);
 }
+// RAM only. A missing refresh also makes the receiver stop advertising.
+static bool shared;
+static uint32_t started;
+void bt_share(bool on){
+    taskENTER_CRITICAL();
+    shared=on && bt_mode();started=xTaskGetTickCount();
+    taskEXIT_CRITICAL();
+}
+bool bt_sharing(void){
+    taskENTER_CRITICAL();
+    if(shared && (!bt_mode() || xTaskGetTickCount()-started>=900000))shared=false;
+    bool active=shared;
+    taskEXIT_CRITICAL();
+    return active;
+}
 void bt_set_mode(bool wireless){
+    if(!wireless)bt_share(false);
     taskENTER_CRITICAL();
     bms_id id=bt_saved();
     slot()[0]=(wireless?0xb0:0xa0)|id.brand;

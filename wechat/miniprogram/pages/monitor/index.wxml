@@ -1,0 +1,80 @@
+<view class="screen">
+  <view wx:if="{{!reading}}">
+    <view class="intro">
+      <view class="brand">S O L I S　 /　 PD300</view>
+      <view class="headline">连接你的 PD300</view>
+      <view class="sub">在手机上查看端口功率与电芯状态</view>
+      <view class="board">
+        <view class="lcd"><text>PD300</text><view class="trace"></view></view>
+        <view wx:for="{{3}}" wx:key="*this" class="plug"><view></view></view>
+      </view>
+    </view>
+    <view class="panel">
+      <view class="heading">{{stage==='connecting'?name:'附近设备'}}</view>
+      <view class="explain">在 PD300 进入「设置 → 保护板 → 蓝牙连接」，点击「手机查看」并确认。共享有效期为 15 分钟。</view>
+      <view wx:if="{{message}}" class="notice">{{message}}</view>
+      <button wx:for="{{devices}}" wx:key="id" class="peer line" bindtap="connect" data-id="{{item.id}}">
+        <text>{{item.name}}</text><text class="quiet">{{item.rssi?item.rssi+' dBm  ':''}} 连接  ›</text>
+      </button>
+      <button wx:if="{{stage==='search' || stage==='connecting'}}" class="action pale" bindtap="stop">取消</button>
+      <button wx:else class="action" bindtap="scan">{{message?'重新搜索':'搜索设备'}}</button>
+      <view class="links">
+        <button class="link" bindtap="example">查看演示</button>
+        <button class="link" bindtap="settings">权限设置</button>
+      </view>
+    </view>
+    <view class="footer">只读监测　·　蓝牙直连　·　数据仅在本机显示</view>
+  </view>
+  <block wx:else>
+    <view class="line device">
+      <view class="row"><view class="dot {{stage==='demo'?'amber':''}}"></view>{{name}}
+        <text class="state">{{stage==='demo'?'演示数据':'实时连接'}}</text>
+      </view>
+      <button class="link" bindtap="stop">{{stage==='demo'?'退出演示':'断开连接'}}</button>
+    </view>
+    <view class="hero">
+      <view class="row heroTop">
+        <view class="dial">
+          <view wx:for="{{ticks}}" wx:key="*this" class="tick {{reading.pack && item*2<reading.pack.soc?'lit':''}}" style="transform:rotate({{item*7.2}}deg)"></view>
+          <view class="soc">{{reading.pack?reading.pack.soc:'—'}}<text class="pct">%</text></view>
+          <view class="muted">剩余电量</view>
+        </view>
+        <view class="metrics">
+          <view class="muted"><text class="arrow">↙</text> 输入功率</view>
+          <view class="number">{{reading.input}} <text class="unit">W</text></view>
+          <view class="muted"><text class="arrow">↗</text> 输出功率</view>
+          <view class="number last">{{reading.output}} <text class="unit">W</text></view>
+        </view>
+      </view>
+      <view wx:if="{{reading.pack}}" class="line heroBase">
+        <text>{{reading.pack.name}} · {{reading.pack.cells.length}}S</text>
+        <text>{{reading.pack.volts}} V　{{reading.pack.amps}} A</text>
+      </view>
+      <view wx:else class="heroBase">未收到保护板数据</view>
+    </view>
+    <view class="panel ports">
+      <view class="line"><text class="heading">端口状态</text><text class="quiet">DC {{reading.dc}}　MPPT {{reading.mppt}}</text></view>
+      <view wx:for="{{reading.ports}}" wx:key="name" class="row port">
+        <view class="portName">{{item.name}}</view>
+        <text class="badge {{item.tone}}">{{item.state}}</text>
+        <view class="detail">
+          <view>{{item.protocol}}</view>
+          <view class="quiet" wx:if="{{item.volts!=='—'}}">{{item.volts}} V · {{item.amps}} A</view>
+        </view>
+        <view class="power">{{item.watts}}<text class="small" wx:if="{{item.watts!=='—'}}"> W</text></view>
+      </view>
+    </view>
+    <view class="panel" wx:if="{{reading.pack}}">
+      <view class="line"><text class="heading">电芯电压</text><text class="quiet">压差 <text class="strong">{{reading.pack.span}} mV</text></text></view>
+      <view class="cells">
+        <view class="cell" wx:for="{{reading.pack.cells}}" wx:key="id">
+          <view class="line"><text class="quiet">电芯 {{item.id}}</text><text class="flag">{{item.flag}}</text></view>
+          <view class="cv">{{item.value}} <text class="small">V</text></view>
+        </view>
+      </view>
+      <view class="line foot"><text>电池温度</text><text>{{reading.pack.temp}} °C</text></view>
+      <view class="line foot"><text>剩余 / 满充容量</text><text>{{reading.pack.left}} / {{reading.pack.full}} mAh</text></view>
+    </view>
+    <view class="footer">PD300 +{{reading.fw}}　·　CH582 v{{reading.rx}}　·　{{stage==='demo'?'模拟读数':'只读监测'}}</view>
+  </block>
+</view>

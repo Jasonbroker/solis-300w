@@ -1,0 +1,11 @@
+{
+  "pages": ["pages/monitor/index"],
+  "window": {
+    "navigationBarTitleText": "Solis · 设备监测",
+    "navigationBarBackgroundColor": "#f3f6f5",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f3f6f5"
+  },
+  "__usePrivacyCheck__": true,
+  "sitemapLocation": "sitemap.json"
+}

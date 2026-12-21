@@ -3,6 +3,7 @@
 #include "bridge.h"
 #ifdef SOLIS_RX_APP
 #include "iap/app.h"
+#include "phone.h"
 #endif
 #include "host_usb.h"
 
@@ -56,6 +57,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
         R16_I2C_CTRL1|=RB_I2C_PE;
         sending=false;
 #ifdef SOLIS_RX_APP
+        if(reg==0xa6 && rx==41) phone::receive(control);
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
         if(reg==0xa3 && rx==13) {
@@ -343,9 +345,13 @@ uint16_t events(uint8_t id,uint16_t ev) {
     }
     if(ev&TICK) {
 #ifdef SOLIS_RX_APP
-        update::service(phase!=Boot,millisNow());
+        update::service(phase!=Boot && phone::started,millisNow());
 #endif
-        tick();snapshot(); tmos_start_task(id,TICK,MS1_TO_SYSTEM_TIME(30));
+        tick();snapshot();
+#ifdef SOLIS_RX_APP
+        phone::tick(millisNow(),frame);
+#endif
+        tmos_start_task(id,TICK,MS1_TO_SYSTEM_TIME(30));
     }
     return 0;
 }
@@ -356,7 +362,15 @@ int main() {
 #endif
     constructors();
     SetSysClock(CLK_SOURCE_PLL_60MHz);
-    CH58X_BLEInit(); HAL_Init(); GAPRole_CentralInit(); GATT_InitClient();
+    CH58X_BLEInit(); HAL_Init();
+#ifdef SOLIS_RX_APP
+    GAPRole_PeripheralInit();
+#endif
+    GAPRole_CentralInit();
+#ifdef SOLIS_RX_APP
+    phone::init();
+#endif
+    GATT_InitClient();
     GAP_SetParamValue(TGAP_FILTER_ADV_REPORTS,FALSE);
     GAP_SetParamValue(TGAP_DISC_SCAN,MS1_TO_SYSTEM_TIME(1800));
     GAP_SetParamValue(TGAP_CONN_EST_INT_MIN,24);

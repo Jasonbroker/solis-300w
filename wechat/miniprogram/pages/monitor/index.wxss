@@ -1,0 +1,65 @@
+page {background:#f3f6f5;color:#173633;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-size:28rpx}
+view,button {box-sizing:border-box}
+button {margin:0;padding:0;background:transparent;color:inherit;border:0;font:inherit;line-height:1.45;border-radius:0}
+button::after {border:0}
+.screen {padding:0 28rpx 32rpx;font-variant-numeric:tabular-nums}
+.row,.line,.links {display:flex;align-items:center}
+.line {justify-content:space-between}
+.device {height:100rpx;font-size:32rpx;font-weight:650}
+.dot {background:#18ac7c;width:15rpx;height:15rpx;border-radius:50%;margin-right:14rpx}
+.amber {background:#d28a32}
+.state,.quiet,.muted,.footer {font-size:24rpx;color:#667c79;font-weight:400}
+.state {padding-left:16rpx}
+.link {color:#157661;font-size:26rpx;font-weight:500;padding:20rpx 0}
+.hero,.intro {background:linear-gradient(120deg,#103b39,#14544a);color:#fff;border-radius:36rpx;padding:36rpx 38rpx 26rpx}
+.heroTop {justify-content:space-around;margin-bottom:28rpx}
+.dial {width:264rpx;height:264rpx;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.tick {position:absolute;left:129rpx;top:1rpx;width:6rpx;height:20rpx;border-radius:6rpx;transform-origin:center 131rpx;background:#417068}
+.lit {background:#a7f5b4}
+.soc {font-weight:600;font-size:78rpx;letter-spacing:-3rpx;line-height:1.14}
+.pct {font-size:36rpx;margin-left:5rpx}
+.muted {color:#c1ded5}
+.metrics {width:210rpx;padding-left:10rpx}
+.number {font-size:52rpx;font-weight:600;line-height:1.25;margin:4rpx 0 18rpx;letter-spacing:-1rpx}
+.last {margin-bottom:0}
+.unit {font-size:28rpx;font-weight:400;color:#cae5de}
+.arrow {color:#adf7bb;font-size:30rpx}
+.heroBase {border-top:1px solid rgba(217,255,230,.18);padding-top:22rpx;color:#e3f5ed;font-size:26rpx}
+.panel {border-radius:30rpx;background:#fff;padding:30rpx;margin-top:22rpx}
+.heading {font-size:32rpx;font-weight:650}
+.ports {padding-bottom:8rpx}
+.port {height:101rpx;border-bottom:1px solid #eef2f0}
+.ports .line {padding-bottom:12rpx}
+.port:last-child {border:0}
+.portName {font-size:28rpx;width:94rpx;font-weight:600}
+.badge {font-size:22rpx;padding:4rpx 12rpx;border-radius:10rpx}
+.in {background:#e2f5ea;color:#12684b}
+.out {background:#e7f0ff;color:#325f96}
+.idle {background:#eef2f1;color:#637471}
+.detail {margin-left:26rpx;font-size:23rpx;line-height:1.45}
+.detail .quiet {font-size:22rpx}
+.power {margin-left:auto;font-size:33rpx;font-weight:600}
+.small {font-size:24rpx;font-weight:400;color:#53706c}
+.strong,.flag {font-weight:600;color:#16735c}
+.cells {display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:10rpx}
+.cell {width:48.8%;padding:18rpx 24rpx;margin-top:14rpx;background:#f3f7f5;border-radius:18rpx}
+.flag {font-size:21rpx}
+.cv {font-size:38rpx;font-weight:600;margin-top:5rpx}
+.foot {margin-top:24rpx;font-size:26rpx}
+.foot text:first-child {color:#607672}
+.footer {text-align:center;margin:32rpx 0 20rpx;font-size:22rpx}
+.intro {margin-top:30rpx;padding:48rpx 40rpx}
+.brand {color:#a4efbc;font-size:23rpx;font-weight:600}
+.headline {font-size:46rpx;font-weight:650;margin-top:28rpx}
+.sub {font-size:26rpx;color:#d1e6dc;margin-top:10rpx}
+.board {width:474rpx;height:124rpx;display:flex;align-items:center;justify-content:space-around;margin:56rpx auto 14rpx;padding:12rpx 22rpx;border-radius:32rpx;background:#639084;box-shadow:0 14rpx 0 #072c29,inset 0 2rpx 0 #91bcb0}
+.lcd {background:#0b3030;color:#adf7bb;border-radius:14rpx;font-size:22rpx;font-weight:600;width:132rpx;padding:12rpx 18rpx}
+.trace {height:6rpx;background:linear-gradient(to right,#a7f5b4 80%,#28534b 80%);border-radius:6rpx;margin-top:8rpx}
+.plug {width:58rpx;height:28rpx;border-radius:20rpx;border:4rpx solid #b0ccc3;background:#123c36;padding:8rpx 9rpx}
+.plug view {height:4rpx;background:#b0ccc3}
+.explain,.notice {font-size:27rpx;line-height:1.75;margin-top:18rpx;color:#526b66}
+.notice {color:#986123}
+.action {width:100%;background:#116153;padding:24rpx;margin-top:32rpx;color:white;border-radius:20rpx;font-weight:600;font-size:30rpx}
+.pale {background:#e9f3ee;color:#14604f}
+.links {justify-content:space-around;margin-top:16rpx}
+.peer {width:100%;border-bottom:1px solid #edf3ee;padding:26rpx 0;font-size:30rpx}

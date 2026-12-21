@@ -1,0 +1,173 @@
+"""Offline PD300 ARM -> CH582 RV32 peripheral -> WeChat JS, with mock sensors and radio."""
+import binascii
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_R0
+from unicorn.riscv_const import (UC_RISCV_REG_RA, UC_RISCV_REG_PC, UC_RISCV_REG_A0,
+                                 UC_RISCV_REG_A1, UC_RISCV_REG_A2)
+from test_arm_start import trace
+from test_bms_link import REGS, REPORT
+from test_panel import execute, put, EXIT
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'ch582/iap'))
+from test_boot import prepare, symbols, out, run, ram, stop
+import model as m
+
+
+def board():
+    cpu, sym = trace(1)
+    cpu.reg_write(UC_ARM_REG_SP, 0x2005e000)
+    put(cpu, sym['uxCriticalNesting'], 0)
+    packets = []
+    def hook(u, pc, size, what):
+        a,b,c,d = (u.reg_read(r) for r in REGS)
+        if what == 'acquisition_copy':
+            # ARM acq_snapshot ABI. Source timestamps advance with the test clock.
+            buf = bytearray(168)
+            if a==4:
+                struct.pack_into('<iii',buf,0,15814000,-900000,-14232600)
+            else:
+                struct.pack_into('<fff',buf,0,20.04,2.13,42.69)
+                buf[33:35] = bytes([0,6])
+            struct.pack_into('<II6I',buf,60,39,0,*([now]*6))
+            u.mem_write(b,bytes(buf))
+        else:
+            assert (a,b,d)==(0x58,0xa6,40)
+            packet=bytes(u.mem_read(c,d))
+            assert binascii.crc_hqx(packet[:38],0)==int.from_bytes(packet[38:],'big')
+            packets.append(packet)
+        u.reg_write(UC_ARM_REG_R0,0)
+        u.reg_write(UC_ARM_REG_PC,u.reg_read(UC_ARM_REG_LR))
+    for name in ['acquisition_copy','I2C2_WriteBytes']:
+        addr=sym[name]&~1
+        cpu.hook_add(UC_HOOK_CODE,hook,name,begin=addr,end=addr)
+    cpu.ctl_flush_tb()
+    def call(name,arg=0):
+        put(cpu,sym['xTickCount'],now)
+        cpu.reg_write(UC_ARM_REG_R0,arg)
+        cpu.reg_write(UC_ARM_REG_LR,EXIT|1)
+        execute(cpu,sym[name])
+    now=1000
+    call('bt_set_mode',1)
+    call('phone_poll')
+    assert not packets
+    call('bt_share',1)
+    call('phone_poll')
+    now+=999
+    call('phone_poll')
+    assert len(packets)==1
+    now+=1
+    call('phone_poll')
+    assert len(packets)==2 and packets[1][5]==15
+    now=901000
+    call('phone_poll')
+    assert len(packets)==3 and not packets[-1][4]
+    return packets
+
+
+def receiver(slot, packets):
+    name='host-'+'AB'[slot]
+    sym=symbols(name)
+    u=Uc(UC_ARCH_RISCV,UC_MODE_RISCV32)
+    u.mem_map(0,0x80000)
+    u.mem_map(ram,32768)
+    u.mem_map(0x40004000,4096)
+    u.mem_map(0xe0000000,0x10000)
+    u.mem_write(m.BASE[slot],(out/(name+'.raw')).read_bytes())
+    prepare(u,sym)
+    u.mem_write(sym['_data_vma'],bytes(u.mem_read(sym['_data_lma'],sym['_edata']-sym['_data_vma'])))
+    def field(n):
+        return sym['_ZN5phoneL'+str(len(n))+n+'E']
+    u.mem_write(field('started'),b'\1')
+    u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',4))
+    frame=sym['_ZN12_GLOBAL__N_15frameE']
+    u.mem_write(frame,REPORT)
+    adv,notices,closed=[],[],[]
+    def hook(cpu,pc,size,what):
+        a,b,c=(cpu.reg_read(r) for r in (UC_RISCV_REG_A0,UC_RISCV_REG_A1,UC_RISCV_REG_A2))
+        result=0
+        if what=='GAPRole_SetParameter':
+            assert a==0x305 and b==1
+            adv.append(cpu.mem_read(c,1)[0])
+        elif what=='GAPRole_TerminateLink':
+            closed.append(a)
+        elif what=='GATTServApp_ReadCharCfg':
+            result=1
+        elif what=='GATT_bm_alloc':
+            assert c==20
+            result=ram+0x6000
+        elif what=='GATT_Notification':
+            _,n,p=struct.unpack('<HHI',cpu.mem_read(b,8))
+            assert a==7 and n==20
+            notices.append(bytes(cpu.mem_read(p,n)))
+        cpu.reg_write(UC_RISCV_REG_A0,result)
+        cpu.reg_write(UC_RISCV_REG_PC,cpu.reg_read(UC_RISCV_REG_RA))
+    for fn in ('GAPRole_SetParameter','GAPRole_TerminateLink','GATTServApp_ReadCharCfg',
+               'GATT_bm_alloc','GATT_Notification'):
+        u.hook_add(UC_HOOK_CODE,hook,fn,begin=sym[fn],end=sym[fn])
+    u.ctl_flush_tb()
+    handler=sym['I2C_IRQHandler']
+    end=handler+bytes(u.mem_read(handler,768)).index(bytes.fromhex('73002030'))
+    def irq(f,v=0):
+        u.mem_write(0x40004810,bytes([v,0]))
+        u.mem_write(0x40004814,bytes([f,0]))
+        run(u,handler,end)
+    def write(data):
+        irq(2)
+        for v in b'\xa6'+data:
+            irq(64,v)
+        irq(16)
+    def tick(t):
+        u.reg_write(UC_RISCV_REG_A0,t)
+        u.reg_write(UC_RISCV_REG_A1,frame)
+        run(u,next(v for k,v in sym.items() if k.startswith('_ZN5phoneL4tickE')),stop)
+    write(packets[0][:-1])
+    tick(1)
+    write(packets[0][:39]+bytes([packets[0][-1]^1]))
+    tick(2)
+    assert not adv
+    write(packets[0])
+    tick(10)
+    assert adv==[1]
+    u.mem_write(field('link'),b'\7\0')
+    for i in range(6):
+        tick(40+i*30)
+    assert len(notices)==5 and adv==[1,0]
+    write(packets[0])
+    tick(2600)
+    assert not closed
+    tick(2611)
+    assert closed==[7] and len(notices)==5
+    write(packets[1])
+    tick(3000)
+    write(packets[2])
+    tick(3040)
+    assert closed==[7,7]
+    print(name,'malformed packet rejected, notify, duplicate timeout and stop OK')
+    return b''.join(notices[:5])
+
+
+if __name__=='__main__':
+    packets=board()
+    a=receiver(0,packets)
+    assert a==receiver(1,packets)
+    subprocess.run(['node','-e',"""
+      const assert = require('node:assert/strict')
+      const read = require('./protocol').assembler()
+      const bytes = Buffer.from(process.argv[1],'hex')
+      let packet
+      for(let i=0;i<100;i+=20) packet=read(bytes.subarray(i,i+20))
+      assert.equal(packet.pack.number,38065)
+      assert.equal(packet.pack.mv,15814)
+      assert.equal(packet.ports[0].protocol,'PD FIX')
+      assert.equal(packet.ports[3].mv,15814)
+      assert.equal(packet.rx,4)
+      const view = require('./view').display(packet)
+      assert.equal(view.ports[0].watts,'42.7')
+      assert.equal(view.pack.span,17)
+      console.log('ARM and RV32 telemetry decoded by WeChat JS',packet.fw,packet.rx)
+    """,a.hex()],cwd=ROOT.parent/'wechat/miniprogram',check=True)

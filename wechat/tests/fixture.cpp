@@ -1,0 +1,50 @@
+// Host-side integration fixture, no hardware. First snapshot uses the existing
+// LABMS test_lian.cpp capture. The port values exercise the production encoder.
+#include <cstdio>
+#include <cassert>
+#include "phone_report.h"
+#include "phone_packet.h"
+
+int main(){
+    uint8_t pd[40]={'S','P',1,255,3,0,0,75};
+    acq_snapshot sample{};
+    sample.valid=PORT_DIRECTION|PORT_PROTOCOL|PORT_VI;
+    auto &p=sample.value.port;
+    p.direction=0;p.volts=20.04f;p.amps=2.13f;p.watts=42.69f;p.protocol=6;
+    phone_port(pd,0,&sample,100);
+    p.direction=1;p.watts=65.5f;p.amps=-3.275f;p.volts=20;p.protocol=7;
+    phone_port(pd,1,&sample,100);
+    p.direction=2;p.amps=0;p.volts=5;
+    phone_port(pd,2,&sample,100);
+    sample.valid=METER_VI;
+    sample.value.meter={15814000,1140000,18027960};
+    phone_port(pd,3,&sample,100);
+    assert(pd[5]==15);
+    uint8_t expired[40]={};
+    phone_port(expired,3,&sample,1201);
+    assert(!expired[5]);
+    phone_seal(pd);
+    assert(phone::valid(pd));
+    pd[5]^=1;assert(!phone::valid(pd));pd[5]^=1;
+    const uint8_t captured[]={
+        0x4c,0x41,1,3,3,1,2,3,4,5,6,0,0x94,0xb1,5,4,97,0x3d,0xc6,0,0,0,0,
+        0,0,0x25,0x95,3,0xe8,0x0b,0xe1,0x0f,0x6e,0x0f,0x6d,0x0f,0x7e,0x0f,0x6d,0,0,0,0,
+        0x0b,0xe0,0x0b,0xdd,0,0x2f};
+    assert(sizeof captured==49 && la::crc(captured,47)==0x2f);
+    uint8_t bms[49];memcpy(bms,captured,49);
+    auto emit=[&](){
+        uint8_t body[80];
+        phone::compose(body,pd,bms,4);
+        for(int i=0;i<5;i++){
+            uint8_t part[20];
+            phone::fragment(part,body,i);
+            assert(fwrite(part,1,sizeof part,stdout)==sizeof part);
+        }
+    };
+    emit();
+    pd[3]=0;pd[4]=1|16;pd[5]&=0xfe;phone_seal(pd);
+    bms[3]=2;emit();
+    pd[3]=1;phone_seal(pd);bms[3]=3;bms[4]=1;
+    la::put(bms+19,0xffff);la::put(bms+21,65536-3780);
+    emit();
+}

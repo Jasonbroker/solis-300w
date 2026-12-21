@@ -1,0 +1,12 @@
+{
+  "description": "Solis PD300 本地蓝牙监测",
+  "miniprogramRoot": "miniprogram/",
+  "compileType": "miniprogram",
+  "appid": "touristappid",
+  "projectname": "solis-pd300",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "postcss": true
+  }
+}
