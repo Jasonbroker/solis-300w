@@ -666,8 +666,11 @@ void task_lvgl_gui_func(void *pvParameters)
             }
             acquisition_copy(METER,&latest);
             meter_value meter=latest.value.meter;
+            // INA226 freshness affects rendering, not the Next BL interlock.
+#ifndef SOLIS_DEV_SLOT
             if(!(latest.valid&METER_VI) || xTaskGetTickCount()-latest.last_ms[0]>500)
                 inputs_known=false;
+#endif
             if(!(latest.valid&METER_VI) || xTaskGetTickCount()-latest.last_ms[0]>3000)
                 meter=(meter_value){0};
             float vbus4=meter.uv/1000000.0f;

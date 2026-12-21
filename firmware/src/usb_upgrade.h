@@ -58,7 +58,7 @@ typedef enum {
     REBOOT_USB1, REBOOT_USB2, REBOOT_USB3, REBOOT_XT30
 } restart_state_t;
 
-// Preserve the physical interlock, including when XT30 meters a battery.
+// Keep the XT30 reason for telemetry, even when it powers the board.
 static inline restart_state_t restart_state(bool dc,bool mppt,bool poweroff,
                                             const uint8_t plug[4],uint8_t usb3_dir){
     if(poweroff)return REBOOT_POWER_OFF;
@@ -70,13 +70,12 @@ static inline restart_state_t restart_state(bool dc,bool mppt,bool poweroff,
     if(plug[3])return REBOOT_XT30;
     return REBOOT_IDLE;
 }
-// Only Next BL on a provisioned board may treat an explicitly configured
-// XT30 battery like the rear pack. XT30 is checked after every other interlock.
+// XT30 is a possible supply in either metering mode. Other interlocks
+// take precedence in restart_state. The factory upgrade path is unchanged.
 static inline bool upgrade_idle(restart_state_t state,bool internal){
+    (void)internal; // retained for the archived v0.2.2 control build
 #ifdef SOLIS_DEV_SLOT
-    if(internal && state==REBOOT_XT30)return true;
-#else
-    (void)internal;
+    if(state==REBOOT_XT30)return true;
 #endif
     return state==REBOOT_IDLE;
 }

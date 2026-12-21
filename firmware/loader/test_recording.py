@@ -44,7 +44,14 @@ def check(slot):
     xt = app['g_sys_config'] + 65
     online = app['g_bq40z80_online']
     cpu.mem_write(xt, b'X0')
-    assert call('xt30_internal') and not call('bq40z80_is_online')
+    # xt30_internal is inline. Check source selection via the recorded
+    # charge with only the XT30 meter publishing, even in optimized builds.
+    assert not call('bq40z80_is_online')
+    tick(0)
+    call('acquisition_record_start')
+    meter(0)
+    meter(200)
+    assert totals(True) == (200000000, 200, 0)
     cpu.mem_write(app['g_interval_min'], b'\x0a')
     cpu.mem_write(vc+2, b'\x01')
     for period, phase in [(200,0),(500,0),(761,0),(761,120),(761,350),(850,0),(1000,0),(1000,100)]:

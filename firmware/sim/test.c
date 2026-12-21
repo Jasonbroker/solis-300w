@@ -26,7 +26,8 @@ static void check_link(void){
   bool old=dir!=0 && !dc && !mppt && !poweroff && !plug[0] && !plug[1] &&
            !plug[3] && (!plug[2] || dir==1);
   restart_state_t reason=restart_state(dc,mppt,poweroff,plug,dir);
-  assert((reason==REBOOT_IDLE)==old && upgrade_idle(reason,false)==old);
+  assert((reason==REBOOT_IDLE)==old);
+  assert(upgrade_idle(reason,false)==upgrade_idle(reason,true));
 #ifdef SOLIS_DEV_SLOT
   assert(upgrade_idle(reason,true)==(dir!=0 && !dc && !mppt && !poweroff &&
          !plug[0] && !plug[1] && (!plug[2] || dir==1)));

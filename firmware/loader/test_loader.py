@@ -257,7 +257,10 @@ class TestLoader(unittest.TestCase):
                 before=cable.writes
                 send.update('000000000001',blob,dest,True,pub,**kw)
                 self.assertEqual(cable.writes,before)
-                send.update('000000000001',blob,dest,False,pub,**kw)
+                with patch.object(send.time,'sleep') as delay:
+                    send.update('000000000001',blob,dest,False,pub,frame_gap_ms=2,**kw)
+                    gaps = [call for call in delay.call_args_list if call.args == (0.002,)]
+                    self.assertEqual(len(gaps), (len(blob)-1)//send.FRAME)
                 self.assertEqual(cable.active,dest)
                 self.assertEqual(nor.phase_test(),0)
 

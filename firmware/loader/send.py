@@ -98,12 +98,14 @@ def request_loader(serial, app, token):
     return wait_for(serial, BOOT)
 
 
-def transfer(d, data, slot, pub, first=False):
+def transfer(d, data, slot, pub, first=False, frame_gap_ms=0):
     require(boot_state(d, slot, first) == (0, 0, 0), 'Session already in progress')
     require(read(d, 0x62, 32) == pub, 'Bootloader signing key mismatch')
     if first:
         require(read(d, 0x64, 32) == data[:32], 'Wrong first A image')
     for index, offset in enumerate(range(0, len(data), FRAME)):
+        if index and frame_gap_ms:
+            time.sleep(frame_gap_ms/1000)
         frame = data[offset:offset+FRAME].ljust(FRAME, b'\xff')
         sent = d.ctrl_transfer(0x40, 0x61, 0x3244, index, frame, 5000)
         require(sent == FRAME, 'Short write')
@@ -139,7 +141,7 @@ def select_target(boot, slot, pub, check):
     print('USB selected', 'AB'[slot], 'frame 0', flush=True)
 
 
-def update(serial, data, slot, check, pub, first=False, entry=False, verified_stable=False, target=None):
+def update(serial, data, slot, check, pub, first=False, entry=False, verified_stable=False, target=None, frame_gap_ms=0):
     if target is not None:
         require(not first and not entry and target == 'AB'[slot],
                 'Explicit target must match a normal signed slot image')
@@ -175,7 +177,7 @@ def update(serial, data, slot, check, pub, first=False, entry=False, verified_st
         boot = request_loader(serial, app, token)
     if target is not None:
         select_target(boot, slot, pub, False)
-    transfer(boot, data, slot, pub, first)
+    transfer(boot, data, slot, pub, first, frame_gap_ms)
     if entry:
         version='PB'+chr(data[-1])
         print(version,'verified. Waiting for diagnostic USB only.',flush=True)
@@ -211,6 +213,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--serial', required=True)
+    parser.add_argument('--frame-gap-ms', type=int, default=0, choices=range(11),
+                        help='Wait after each ACK before sending the next frame. No retries.')
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--public-key', required=True, type=Path)
     parser.add_argument('--target', choices=('A', 'B'),
@@ -227,4 +231,4 @@ if __name__ == '__main__':
     binary = args.image.read_bytes()
     pub = args.public_key.read_bytes()
     target = verify_image(binary, args.sha256, pub)
-    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b, args.verified_stable, args.target)
+    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b, args.verified_stable, args.target, args.frame_gap_ms)

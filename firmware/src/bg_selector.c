@@ -1262,7 +1262,7 @@ static void check_developer(void){
     solis_dev_ready=true;
     xt30_set_internal(false);
     for(unsigned state=REBOOT_PENDING;state<=REBOOT_XT30;state++){
-        if(state==REBOOT_IDLE)continue;
+        if(state==REBOOT_IDLE || state==REBOOT_XT30)continue;
         solis_restart_state=(restart_state_t)state;
         firmware_upgrade_trigger();
     }
@@ -1271,7 +1271,7 @@ static void check_developer(void){
     firmware_upgrade_trigger();
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
     solis_restart_state=REBOOT_XT30;
-    xt30_set_internal(true);
+    xt30_set_internal(false);
     sim_request_ok=false;tap_at(320,202);
     if(sim_requests!=requests+1 || sim_resets!=resets+1)abort();
     sim_request_ok=true;tap_at(320,202);
