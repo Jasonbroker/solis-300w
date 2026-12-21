@@ -12,6 +12,7 @@
 #include "task.h"
 #ifdef SOLIS_SERVICES
 #include "sleep_ctrl.h"
+#include "usb_upgrade.h"
 #endif
 
 _Static_assert(configTICK_RATE_HZ==1000 && sizeof(TickType_t)==4,"50 ms clock requires 32-bit ms ticks");
@@ -142,6 +143,9 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     uint32_t mask=acquisition_due(bus,c->start);
     acq_snapshot snapshot;
     acquisition_copy(bus,&snapshot);
+    // Re-sample failed input fields on the next regular 50 ms tick during
+    // relay use. Do not extend the 500 ms interlock or repeat control writes.
+    if(receiver_active())mask|=snapshot.failed&(PORT_LINK|PORT_DIRECTION|PORT_VI);
     power_value *v=&snapshot.value;
     power_result link={0};
     if(mask&PORT_LINK)link=power_read(bus,PORT_LINK,v);
@@ -268,6 +272,14 @@ void port_wait(port_clock_t *c,unsigned bus)
 
     uint32_t wait=poll_advance(c,xTaskGetTickCount());
     while(wait){
+#ifdef SOLIS_SERVICES
+        // Reserve the end of each slot for bus idle and the next port poll.
+        // A 48-byte transfer alone needs about 5 ms at 100 kHz.
+        if(!bus && receiver_active() && wait>12){
+            vTaskDelay(2);
+            if((int32_t)(c->start-xTaskGetTickCount())>10)receiver_service();
+        }else
+#endif
         vTaskDelay(wait);
         int32_t left=(int32_t)(c->start-xTaskGetTickCount());
         wait=left>0?(uint32_t)left:0;

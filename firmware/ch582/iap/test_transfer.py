@@ -1,9 +1,9 @@
-"""Execute actual RV32 IAP packet handling, mocking only flash erase/program."""
+"""Execute actual RV32 IAP packet handling, mocking only the SDK flash command."""
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE
 from unicorn.riscv_const import (UC_RISCV_REG_RA, UC_RISCV_REG_PC, UC_RISCV_REG_A0,
-                                 UC_RISCV_REG_A1, UC_RISCV_REG_A2)
+                                 UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3)
 import model as m
 from test_boot import prepare, symbols, out, ram, run, stop
 
@@ -26,20 +26,27 @@ def test():
     prepare(u,sym)
     protected = bytes(u.mem_read(0,m.BASE[1]))
     prior = bytes(u.mem_read(0x6e000,4096))
-    def flash(cpu, pc, size, erase):
-        addr, buf, n = [cpu.reg_read(r) for r in (UC_RISCV_REG_A0,UC_RISCV_REG_A1,UC_RISCV_REG_A2)]
-        if erase:
-            n=buf
-            assert not ((addr|n)&4095)
-        assert not ((addr|n)&3)
+    blank=bytes.fromhex('a9bdf9f5')
+    fault=None
+    def flash(cpu, pc, size, data):
+        cmd,addr,buf,n = [cpu.reg_read(r) for r in (
+            UC_RISCV_REG_A0,UC_RISCV_REG_A1,UC_RISCV_REG_A2,UC_RISCV_REG_A3)]
+        assert cmd in (1,2) and n and not ((addr|n)&3)
         assert (m.BASE[1]<=addr<addr+n<=0x6e000 or 0x6f000<=addr<addr+n<=0x70000)
-        if not erase:
-            assert cpu.mem_read(addr,n)==m.PAD*n
-        cpu.mem_write(addr,m.PAD*n if erase else bytes(cpu.mem_read(buf,n)))
-        cpu.reg_write(UC_RISCV_REG_A0,1)
+        if cmd==1:
+            assert not (addr&4095) and n==4096
+            cpu.mem_write(addr,blank*(n//4))
+            if fault=='partial' and addr==0x6f000:
+                cpu.mem_write(addr+n-4,b'BAD!')
+        else:
+            assert cpu.mem_read(addr,n)==blank*(n//4)
+            cpu.mem_write(addr,bytes(cpu.mem_read(buf,n)))
+            if fault=='write':
+                cpu.mem_write(addr,b'BAD!')
+        cpu.reg_write(UC_RISCV_REG_A0,int(fault=='erase'))
         cpu.reg_write(UC_RISCV_REG_PC,cpu.reg_read(UC_RISCV_REG_RA))
-    for name,erase in [('_ZN6update5eraseEmj',True),('_ZN6update7programEmPKvj',False)]:
-        u.hook_add(UC_HOOK_CODE,flash,erase,begin=sym[name],end=sym[name])
+    command=sym['FLASH_EEPROM_CMD']
+    u.hook_add(UC_HOOK_CODE,flash,begin=command,end=command)
 
     def call(fn,arg):
         u.reg_write(UC_RISCV_REG_A0,engine)
@@ -63,6 +70,15 @@ def test():
     for p in list(m.packets(a,sid))[:5]:
         submit(p)
     assert state()[5]==8
+    for fault,code in [('erase',6),('partial',6),('write',8)]:
+        start()
+        for p in list(m.packets(b,sid))[:13]:
+            submit(p)
+            if state()[5]==8:
+                break
+        assert state()[5]==8 and int.from_bytes(state()[-1][:4],'little')==code
+    fault=None
+    print('RV32: erase failure, partial erase and bad page readback rejected')
     for stop_at in (16,None,None):
         start()
         for i,p in enumerate(m.packets(b,sid)):

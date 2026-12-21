@@ -8,9 +8,17 @@ static Engine engine;
 const uint8_t *readAt(uint32_t address){return reinterpret_cast<const uint8_t*>(address);}
 bool erase(uint32_t address,unsigned n){
     if(address<base[0] || address>=0x70000 || n>0x70000-address || ((address|n)&4095))return false;
+    // CH58x code flash reads through a scrambler. A blank block repeats a
+    // device-dependent word, not necessarily FF. The record is erased first.
+    unsigned slot=engine.s.target;
+    if(slot>1 || slot==engine.s.active ||
+       !((address==record[slot] && n==4096) || (address==base[slot] && n==bank)))return false;
+    auto reference=reinterpret_cast<const volatile uint32_t*>(record[slot]);
     for(;n;n-=4096,address+=4096){
         if(FLASH_ROM_ERASE(address,4096))return false;
-        for(unsigned i=0;i<4096;i++)if(readAt(address)[i]!=0xff)return false;
+        auto words=reinterpret_cast<const volatile uint32_t*>(address);
+        uint32_t blank=*reference;
+        for(unsigned i=0;i<1024;i++)if(words[i]!=blank)return false;
     }
     return true;
 }
@@ -21,6 +29,12 @@ bool program(uint32_t address,const void *data,unsigned n){
 static uint8_t reg,rx[48],tx[48];
 static unsigned count,pos;
 static bool sending;
+// CTRL1.ACK can be cleared by hardware when PE changes. Follow I2C_Init's
+// ordering and re-arm address acknowledgement after every flash operation.
+extern "C" __attribute__((noinline)) void resumeSlave(){
+    R16_I2C_CTRL1|=RB_I2C_PE;
+    R16_I2C_CTRL1|=RB_I2C_ACK;
+}
 static void listen(){
     GPIOB_ModeCfg(GPIO_Pin_12|GPIO_Pin_13,GPIO_ModeIN_Floating);
     I2C_Init(I2C_Mode_I2C,100000,I2C_DutyCycle_2,I2C_Ack_Enable,I2C_AckAddr_7bit,0x58);
@@ -99,7 +113,7 @@ int main(){
             Action action=engine.process(p);
             if(action==Restart)reset(0);
             if(action==Jump)launch(true);
-            if(slow)R16_I2C_CTRL1|=RB_I2C_PE;
+            if(slow)resumeSlave();
             publishStatus(engine.s);
             if(engine.s.session && !engine.s.error)wait=20000;
         }

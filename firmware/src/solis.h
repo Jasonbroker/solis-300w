@@ -1,6 +1,6 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-#define SOLIS_APP_VERSION "v0.3.0-beta.2+72"
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+74"
 #elif defined(SOLIS_BQ_PACED)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+56"
 #elif defined(SOLIS_BQ_DEADLINE)
@@ -108,6 +108,7 @@ const char *solis_tr(const char *zh,const char *tw,const char *en);
 const lv_font_t *solis_menu_font(void);
 void solis_recording(bool on);
 void solis_port_sample(const float watts[4],const uint8_t connected[4]);
+int receiver_dialog(unsigned state,unsigned suffix,unsigned version,unsigned slot,unsigned progress);
 void solis_confirm(const char *title,const char *message,void (*accept)(void));
 #ifdef SOLIS_SIM
 void solis_test_answer(bool accept);

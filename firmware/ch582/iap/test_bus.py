@@ -1,6 +1,6 @@
 """Exercise both compiled slave interrupt handlers with synthetic CH58x registers."""
-from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32
-from test_boot import prepare, symbols, out, run, ram
+from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_MEM_WRITE
+from test_boot import prepare, symbols, out, run, ram, stop
 import model as m
 
 
@@ -12,6 +12,18 @@ def check(name, base):
     cpu.mem_map(0x40004000, 4096)
     cpu.mem_write(base, (out/(name+'.raw')).read_bytes())
     prepare(cpu,sym)
+    if name=='boot':
+        ctrl=0x40004800
+        writes=[]
+        cpu.hook_add(UC_HOOK_MEM_WRITE,lambda u,a,p,n,v,d:writes.append(v),
+                     begin=ctrl,end=ctrl+1)
+        # Simulate lost ACK after stopping the peripheral for erase or write.
+        for _ in range(2):
+            cpu.mem_write(ctrl,bytes(2))
+            writes.clear()
+            run(cpu,sym['resumeSlave'],stop)
+            assert writes==[1,0x401],writes
+        print('boot RV32: PE then ACK restored after flash')
     handler = sym['I2C_IRQHandler']
     end = handler + bytes(cpu.mem_read(handler,768)).index(bytes.fromhex('73002030'))
 

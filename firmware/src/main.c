@@ -1125,7 +1125,10 @@ static void gauge_service(port_clock_t *clock)
         }
         bq_view_poll(online,free);
     }
-    if(!enabled && bt_mode() && poll_due(clock->slot,&clock->sbs,8))bt_poll();
+    if(!enabled && bt_mode()){
+        receiver_service();
+        if(!receiver_active() && poll_due(clock->slot,&clock->sbs,8))bt_poll();
+    }
     if(!online)g_bq_cb_active=0;
     g_hw2_hb_tick=lv_tick_get();
 }

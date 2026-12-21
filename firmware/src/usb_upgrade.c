@@ -40,8 +40,14 @@ static usbd_desc_t *cfg_desc(void){static usbd_desc_t d={18,config};return &d;}
 static usbd_desc_t *name_desc(void){static usbd_desc_t d={24,product};return &d;}
 static usbd_desc_t *none(void){return NULL;}
 
+#ifdef SOLIS_SERVICES
+#include "receiver_relay.inc"
+#endif
 static usb_sts_type usb_clear(void *ctx){
     (void)ctx;
+#ifdef SOLIS_SERVICES
+    rx_stop(RX_USB);
+#endif
     upgrade_clear(&link);
     return USB_OK;
 }
@@ -54,7 +60,22 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
     usbd_core_type *dev=ctx;
     static uint8_t reply[12] __attribute__((aligned(4)))={'S','O','L','I','S','3',1,0};
     static uint32_t zero;
+#ifdef SOLIS_SERVICES
+    if(rx_box==RX_FILL)rx_box=RX_FREE;
+#endif
     if(dev->conn_state==USB_CONN_STATE_CONFIGURED && attached){
+#ifdef SOLIS_SERVICES
+        if(q->wValue==0x4253 && !q->wIndex && q->wLength==48){
+            if(q->bmRequestType==0xc0 && q->bRequest==0x58){
+                rx_query(dev);return USB_OK;
+            }
+            if(q->bmRequestType==0x40 && q->bRequest==0x59 && rx_box==RX_FREE &&
+               rx_allow && !link.requested && rx_fresh && rx_state!=1){
+                rx_box=RX_FILL;
+                usbd_ctrl_recv(dev,rx_input.b,48);return USB_OK;
+            }
+        }
+#endif
         if(q->bmRequestType==0x81 && !q->wIndex && !q->wValue &&
            ((q->bRequest==10 && q->wLength==1) || (q->bRequest==0 && q->wLength==2))){
             usbd_ctrl_send(dev,(uint8_t*)&zero,q->wLength);
@@ -95,6 +116,9 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
             return USB_OK;
         }
         if(q->bmRequestType==0x40 && q->bRequest==0x54 && q->wValue==0x3244 &&
+#ifdef SOLIS_SERVICES
+           !rx_state &&
+#endif
 #else
         if(q->bmRequestType==0x40 && q->bRequest==0x52 && q->wValue==0x4950 &&
 #endif
@@ -107,6 +131,9 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
     return USB_FAIL;
 }
 static usbd_class_handler control={
+#ifdef SOLIS_SERVICES
+    .ept0_rx_handler=rx_received,
+#endif
     .init_handler=usb_clear,.clear_handler=usb_clear,.setup_handler=usb_setup,.event_handler=usb_event
 };
 void solis_usb_init(void){
@@ -140,6 +167,9 @@ void solis_usb_poll(bool can_attach,bool idle){
     sample_time=xTaskGetTickCount();
     bool enabled=usb_upgrade_enabled(g_sys_config.reserved_bri[0]) && can_attach;
     if(enabled!=attached){
+#ifdef SOLIS_SERVICES
+        rx_abort(RX_USB);
+#endif
         attached=enabled;
         link.ready=false;
         upgrade_clear(&link);
@@ -163,6 +193,7 @@ void solis_usb_poll(bool can_attach,bool idle){
     ready=ready && solis_dev_ready;
 #endif
 #if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+    if(rx_gui(ready))ready=false;
     // Observe the actual conditions, without creating or accepting a USB request.
     startup_restart_status(solis_restart_state, (!idle?1u:0u) |
         (sleep_ctrl_get_state()!=SLEEP_STATE_AWAKE?2u:0u) | (!solis_dev_ready?4u:0u) |

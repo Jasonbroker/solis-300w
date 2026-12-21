@@ -106,6 +106,9 @@ static lv_obj_t *key(lv_obj_t *p,int x,int y,int w,int h,const char *s,
     lv_obj_center(caption(btn,s,0,0,fg));
     return btn;
 }
+#if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
+#include "receiver_ui.inc"
+#endif
 /* Keep confirmations on the invoking screen, with cancel on the left. */
 static lv_obj_t *modal;
 static void (*on_confirm)(void);

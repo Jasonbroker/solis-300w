@@ -84,5 +84,7 @@ extern restart_state_t solis_restart_state;
 extern bool solis_dev_ready;
 #ifdef SOLIS_SERVICES
 bool boot_storage_busy(void);
+bool receiver_active(void);
+void receiver_service(void);
 #endif
 #endif

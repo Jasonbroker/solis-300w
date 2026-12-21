@@ -218,6 +218,9 @@ void run_pages(void){
   xt30_publish(15814000,0);solis_home_cells(0);
   assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count+1);
   snap("bms-boot");
+  receiver_dialog(1,0x4f29,3,1,0);snap("rx-confirm");
+  receiver_dialog(2,0x4f29,3,1,38);snap("rx-update");
+  receiver_dialog(0,0,0,0,0);
   lv_tick_inc(2300);lv_timer_handler();xt30_publish(15814000,0);solis_home_cells(0);
   assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);
   lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
