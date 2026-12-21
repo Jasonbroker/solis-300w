@@ -23,4 +23,6 @@ void bq_view_operation(uint32_t status);
 
 #ifdef SOLIS_SERVICES
 bool bq_view_changed(void);
+// GUI owner only, after cache callbacks and before lv_timer_handler.
+void bq_view_dispatch(void);
 #endif

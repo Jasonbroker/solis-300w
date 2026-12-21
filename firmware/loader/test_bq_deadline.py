@@ -44,15 +44,16 @@ def check(slot, loader):
         put(u, DWT, (0xffff0000 + 288*us) & 0xffffffff)  # include wrap
 
     def run(flags, expect, *, t=350, pre=2, begin=0, budget=0xfffff, write=False,
-            dma=None, cause=0, scope=True, address=0x16, owner=2, detail=False):
+            dma=None, cause=0, scope=True, address=0x16, owner=2, detail=False, mac=False):
         before = page()
-        at(0)
+        reply=mac and not write
+        at(begin if reply else 0)
         call('bus_switch', 2)
-        reg = 0 if write else 0x18 if detail else 0x12
+        reg = 0 if write else 0x44 if reply else 0x18 if detail else 0x12
         if scope:
-            call('bus_begin', 7)
+            if not reply:call('bus_begin', 7)
             if write:
-                call('solis_bq_trace', 9, 0x54)
+                call('solis_bq_trace', 9, 0x51 if mac else 0x54)
             call('solis_bq_trace', 2 if write else 1, reg)
         call('bus_switch', owner)
         u.mem_write(H, struct.pack('<8I', I2C2, BUF, 3, 5, 0, 0, RX-20, RX))
@@ -108,7 +109,7 @@ def check(slot, loader):
         if scope:
             call('bus_switch', 2)
             call('solis_bq_trace', 5, rc)
-            call('bus_end', 7)
+            if not (mac and write and not rc):call('bus_end', 7)
         after = page()
         if not scope or owner != 2 or address != 0x16:
             assert after == before and len(polls) == budget+1
@@ -116,7 +117,7 @@ def check(slot, loader):
             assert after[0] % 2 == 0 and after[1] == before[1]+1
             assert [after[i]-before[i] for i in range(2,8)] == [int(i==cause) for i in range(2,8)], after
             if 2 <= cause <= 6:
-                assert after[12] == cause and after[8] == (8 if write else 16 if detail else 4)
+                assert after[12] == cause and after[8] == (15 if mac and write else 8 if write else 16 if detail or reply else 4)
                 assert after[9] == (0 if dma else {1:32768, 2:2, 4:128 if write else 64}[expect])
                 if sent and not dma:
                     assert len(polls) == (budget+1 if cause==6 else 1)
@@ -125,6 +126,15 @@ def check(slot, loader):
     if 'detail_profile' in app:
         run(0x8040, 4, t=22000, cause=2, detail=True)
         run(0x8040, 0, t=21999, detail=True)
+        # A SafetyStatus MAC write and its 0x44 reply share a deadline.
+        # Spend 18 ms on the first leg. A fresh per-leg budget would let
+        # the reply run for 22 ms more, exceeding the complete-call goal.
+        for us in (21999,22000):
+            run(0x8080,0,write=True,mac=True,dma=(18000,1,0,0x20,0))
+            late=us==22000
+            run(0x8040,0,mac=True,begin=18000,t=19000,cause=2 if late else 0,
+                dma=(us,0 if late else 1,0,0,18 if late else 0))
+        print('BQ MAC write + reply share 22 ms including DMA and counter wrap')
     for extra in (dict(scope=False), dict(owner=3), dict(address=0x78)):
         run(0x30, 4, budget=7, **extra)  # unmodified SDK path consumes all checks
     run(0, 1, pre=0x8000, begin=50000, cause=2)

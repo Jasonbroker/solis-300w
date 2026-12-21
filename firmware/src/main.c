@@ -623,6 +623,7 @@ void task_lvgl_gui_func(void *pvParameters)
         static uint32_t last_battery;
 #ifdef SOLIS_SERVICES
         acquisition_dispatch();
+        bq_view_dispatch();
         bool had_temperature=display_feed.available;
         thermal_dispatch(&display_feed,xTaskGetTickCount());
         if(had_temperature && !display_feed.available){

@@ -420,6 +420,13 @@ static void update_protection(void){
         else val(9+i,SUB,"--");
     }
 }
+#ifdef SOLIS_SERVICES
+void bq_view_dispatch(void){
+    // I2C2 and cache callbacks only mark changes. Never pass a timer pointer
+    // to a producer: a click can close or replace the view in this same turn.
+    if(bv.timer && bq_view_changed())lv_timer_ready(bv.timer);
+}
+#endif
 static void bq_refresh(lv_timer_t *timer);
 static void bq_render(enum bq_view_page page){
     bq_view_select(page);
@@ -465,8 +472,8 @@ static void bq_refresh(lv_timer_t *timer){
         bq_render(bv.page);return;
     }
 #ifdef SOLIS_SERVICES
-    // Events are coalesced until the LVGL refresh, including rapid tab switches.
-    if(timer && !bq_view_changed())return;
+    // The ordinary timer still catches disconnects and expired values
+    // while writes or configuration suspend telemetry.
     uint32_t start=gui_clock();
 #endif
     bq_view_copy(&bv.d);
