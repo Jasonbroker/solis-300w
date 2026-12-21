@@ -5,6 +5,10 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "lvgl.h"
+#ifdef SOLIS_BUS_PROFILE
+void bus_capture(i2c_handle_type *h);
+void bus_received(i2c_handle_type *h,i2c_status_type result);
+#endif
 #ifdef SOLIS_SW1_TRACE
 void sw_trace_capture(i2c_handle_type *h);
 void sw_trace_result(i2c_handle_type *h,i2c_status_type result);
@@ -102,6 +106,8 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
     volatile uint32_t *rx_log=sw_report(h);
 #ifdef SOLIS_SW1_TRACE
     if(rx_log)sw_trace_capture(h);
+#elif defined(SOLIS_BUS_PROFILE)
+    if(rx_log)bus_capture(h);
 #endif
 #ifdef SOLIS_V022_CONTROL
     // A control measurement must keep the full SDK wait, including ARLOST.
@@ -113,6 +119,9 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
     if(rx_log)sw_trace_result(h,result);
 #elif defined(SOLIS_SW1_SAMPLE) || defined(SOLIS_SCHEDULED)
     if(rx_log==sw_rx[0])sw_sample_rx(h,result);
+#ifdef SOLIS_BUS_PROFILE
+    if(rx_log)bus_received(h,result);
+#endif
 #endif
     uint32_t elapsed=DWT->CYCCNT-start;
     if(rx_log)rx_log[result==I2C_OK?12:result==I2C_ERR_TIMEOUT?13:14]++;

@@ -1,5 +1,7 @@
 #pragma once
-#ifdef SOLIS_SCHEDULED
+#ifdef SOLIS_BUS_PROFILE
+#define SOLIS_APP_VERSION "v0.3.0-beta.2+51"
+#elif defined(SOLIS_SCHEDULED)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+50"
 #elif defined(SOLIS_SW1_SAMPLE)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+49"

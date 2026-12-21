@@ -17,7 +17,8 @@ enum startup_event {
     STARTUP_COUNT
 };
 #if defined(SOLIS_SCHEDULED)
-enum { PROBE_PAGES=4 };
+#include "bus_profile.h"
+enum { PROBE_PAGES=4+BUS_PROFILE_PAGES };
 const volatile uint32_t *sw1_probe_page(unsigned index);
 #elif defined(SOLIS_SW1_SAMPLE)
 enum { PROBE_PAGES=8 };

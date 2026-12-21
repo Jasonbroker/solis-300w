@@ -1,0 +1,186 @@
+// Next BL +51 only. One producer per counter. Never initiate a transfer,
+// mask interrupts, change a clock, retry a sample or consume rejected data.
+#include "bus_profile.h"
+#include <stdbool.h>
+#include "at32f435_437_board.h"
+#include "i2c_application.h"
+#include "FreeRTOS.h"
+#include "task.h"
+
+static volatile uint32_t pages[BUS_PROFILE_PAGES][16];
+_Static_assert(P_COUNT==8 && BUS_PROFILE_PAGES==10,"USB diagnostic layout");
+const volatile uint32_t *bus_profile_page(unsigned i){return pages[i];}
+
+extern TaskHandle_t task_i2c_sw_handle, task_i2c_hw2_handle, task_i2c_hw3_handle;
+typedef struct {volatile uint32_t cycles, start, epoch;} trace_clock;
+static trace_clock owners[3];
+static trace_clock *running;
+
+// Called after task selection. Ignore an anonymous start and rescheduling
+// the same task. Scheduled time includes interrupts while that task owns CPU.
+void bus_switch(void *task)
+{
+    trace_clock *next=task==task_i2c_hw2_handle?&owners[0]:
+                      task==task_i2c_hw3_handle?&owners[1]:
+                      task==task_i2c_sw_handle?&owners[2]:NULL;
+    if(next==running)return;
+    uint32_t now=DWT->CYCCNT;
+    if(running)running->cycles+=now-running->start;
+    if(next){next->start=now;next->epoch++;}
+    running=next;
+}
+
+typedef struct {uint32_t wall, run;} stamp;
+static stamp starts[P_COUNT];
+static stamp sample(unsigned phase)
+{
+    trace_clock *c=&owners[phase==P_SBS?0:2];
+    uint32_t epoch,now,run;
+    do{
+        epoch=c->epoch;
+        now=DWT->CYCCNT;
+        run=c->cycles+(now-c->start);
+    }while(epoch!=c->epoch);
+    return (stamp){now,run};
+}
+
+void bus_begin(unsigned phase){starts[phase]=sample(phase);}
+void bus_end(unsigned phase)
+{
+    stamp a=starts[phase], b=sample(phase);
+    volatile uint32_t *p=pages[phase/2]+(phase%2)*8;
+    uint32_t wall=(b.wall-a.wall)/288, run=(b.run-a.run)/288;
+    if(p[1]>0xffffffffu-wall || p[2]>0xffffffffu-run || run>wall){p[7]++;return;}
+    p[1]+=wall;
+    p[2]+=run;
+    if(wall>p[3])p[3]=wall;
+    if(run>p[4])p[4]=run;
+    if(wall>=50000)p[5]++;
+    if(wall>=200000)p[6]++;
+    p[0]++;
+}
+
+// Timestamp the SDK's actual register, repeated START and receive calls.
+// State belongs to the master task for this bus. BQ is excluded by address.
+typedef struct {
+    unsigned stage, reg, epoch, switched, rounds;
+    uint32_t start, data, restart, rises, bits, gap;
+} observation;
+static observation reads[2];
+
+extern void __real_i2c_transmit_set(i2c_type *,uint16_t,uint8_t,
+                                    i2c_reload_stop_mode_type,i2c_start_mode_type);
+void __wrap_i2c_transmit_set(i2c_type *port,uint16_t addr,uint8_t n,
+                             i2c_reload_stop_mode_type mode,i2c_start_mode_type start)
+{
+    if(port==I2C2 || port==I2C3){
+        unsigned i=port==I2C3;
+        observation *o=&reads[i];
+        if(addr==0x78 && n==1 && mode==I2C_SOFT_STOP_MODE && start==I2C_GEN_START_WRITE){
+            o->stage=1;
+            o->epoch=owners[i].epoch;
+            o->start=DWT->CYCCNT;
+        }else if(addr==0x78 && start==I2C_GEN_START_READ &&
+                 mode==I2C_AUTO_STOP_MODE && o->stage==2){
+            o->stage=3;
+            unsigned epoch=owners[i].epoch;
+            if(epoch!=o->epoch)o->switched|=2;
+            o->epoch=epoch;
+            o->restart=DWT->CYCCNT;
+        }else o->stage=0;
+    }
+    __real_i2c_transmit_set(port,addr,n,mode,start);
+}
+
+extern void __real_i2c_data_send(i2c_type *,uint8_t);
+void __wrap_i2c_data_send(i2c_type *port,uint8_t data)
+{
+    if(port==I2C2 || port==I2C3){
+        unsigned i=port==I2C3;
+        observation *o=&reads[i];
+        if(o->stage==1){
+            unsigned epoch=owners[i].epoch;
+            o->switched=epoch!=o->epoch;
+            o->epoch=epoch;
+            o->stage=2;
+            o->reg=data;
+            o->data=DWT->CYCCNT;
+        }
+    }
+    __real_i2c_data_send(port,data);
+}
+
+// Observe the first 64 existing 0x1C reads per bus inside the SDK wait.
+// Keep the low 27 SCL rises (read address, ACK, two bytes and ACK/NACK).
+// A partial or preempted trace is never decoded as an intact frame.
+void bus_capture(i2c_handle_type *h)
+{
+    unsigned i=h->i2cx==I2C3;
+    observation *o=&reads[i];
+    o->rises=0;
+    if(o->stage!=3 || o->reg!=0x1c || h->psize!=2 || o->rounds>=64)return;
+    o->rounds++;
+    volatile uint32_t *pins=i?&GPIOB->idt:&GPIOA->idt;
+    uint32_t last=1,bits=0,n=0,begin=DWT->CYCCNT,prev=begin,gap=0;
+    for(unsigned k=0;k<40000;k++){
+        uint32_t level=*pins,now=DWT->CYCCNT;
+        if(now-prev>gap)gap=now-prev;
+        prev=now;
+        unsigned scl=i?((level>>13)&1):level&1;
+        if(scl && !last){
+            bits=(bits<<1)|((level>>(i?4:1))&1);
+            n++;
+        }
+        last=scl;
+        if(h->status || h->error_code!=I2C_OK){
+            o->rises=n;
+            o->bits=bits;
+            o->gap=gap;
+            break;
+        }
+        if(now-begin>288*2200u)break;
+    }
+}
+
+void bus_received(i2c_handle_type *h,i2c_status_type result)
+{
+    unsigned i=h->i2cx==I2C3;
+    observation *o=&reads[i];
+    if(o->stage!=3)return;
+    o->stage=0;
+    unsigned phase=o->switched;
+    bool bad=result!=I2C_OK;
+    volatile uint32_t *p=pages[4+i];
+    p[2*phase]++;
+    p[2*phase+1]+=bad;
+    if(o->epoch!=owners[i].epoch){p[8]++;p[9]+=bad;}
+    bool full=!h->pcount && !h->dma_rx_channel->dtcnt && h->psize==2;
+    unsigned raw=0;
+    if(full){
+        const volatile uint8_t *buf=h->pbuff;
+        raw=((unsigned)buf[0]<<8)|buf[1];
+        p[10+bad]++;
+        if(raw==0xffff)p[12+bad]++;
+    }
+    if(o->reg==0x1c)p[14+bad]++;
+
+    // Two phases, split by success/failure. Durations include time on the
+    // wire and preemption. Distribution of register-write to read request.
+    uint32_t dt=o->restart-o->data;
+    unsigned us=dt/288;
+    unsigned bin=us<150?0:us<300?1:us<320?2:us<350?3:us<400?4:us<500?5:us<1000?6:7;
+    pages[6+i][2*bin+bad]++;
+    if(full && (o->rises==27 || o->rises==28) && o->gap<288*4){
+        volatile uint32_t *edge=pages[8+i]+8*bad;
+        if(!edge[0] || edge[1]>o->gap){
+            edge[1]=o->gap;
+            edge[2]=o->bits;
+            edge[3]=raw;
+            edge[4]=o->data-o->start;
+            edge[5]=dt;
+            edge[6]=phase;
+            edge[7]=result;
+            edge[0]=o->rises;
+        }
+    }
+}

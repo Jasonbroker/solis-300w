@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] == 19:
+        if header[8] in (19,29):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 32),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -134,7 +134,9 @@ def bus_report(dev, hz, pages):
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages == 19:
+    if pages == 29:
+        profile_report(page)
+    if pages in (19,29):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)
@@ -162,6 +164,40 @@ def bus_report(dev, hz, pages):
             print(f'  恢复时 SDA 释放至数字高电平（含程序开销）最快 {best}，'
                   f'≤0.5/1/2/4/>4 µs 分桶 {"/".join(map(str,p[8:13]))}，'
                   f'未见高电平 {p[13]}，跳过 {p[4]}，计时异常 {p[5]}')
+
+
+def profile_report(page):
+    names = ('INA 初始化','SW3 初始化','USB3 整轮','INA226 测量','USB3 端口与系统',
+             'USB3 ADC','USB3 协议','BQ SBS')
+    print('任务在核运行时间含中断，整轮含各子项。单位 ms。')
+    for i in range(4):
+        data = page(10+i)
+        for j in range(2):
+            n,wall,run,peak,peak_run,slow,late,skipped = data[8*j:8*j+8]
+            if n:
+                print(f'{names[i*2+j]}  {n} 次，平均用时 {wall/n/1000:.3f}，'
+                      f'在核 {run/n/1000:.3f}，离核 {(wall-run)/n/1000:.3f}，'
+                      f'最长 {peak/1000:.3f}，最长在核 {peak_run/1000:.3f}，'
+                      f'≥50/200 ms 各 {slow}/{late} 次，未计 {skipped}')
+    for bus in range(2):
+        p = page(14+bus)
+        print(f'USB{bus+1} 读前任务切换（错误/总数）',
+              ' '.join(f'{name} {p[2*k+1]}/{p[2*k]}' for k,name in enumerate(
+                  ('未切出','仅写地址阶段','仅寄存器阶段','两段都切出','读阶段切出（含重叠）'))))
+        print(f'  双字节 DMA 已满，FFFF 成功 {p[12]}/{p[10]}，错误 {p[13]}/{p[11]}。'
+              f'端口成功 {p[14]}，错误 {p[15]}')
+        q = page(16+bus)
+        print('  写寄存器号至发起重读（µs，错误/总数）',
+              ' '.join(f'{label} {q[k+1]}/{q[k]+q[k+1]}' for k,label in zip(range(0,16,2),
+                       ('<150','150–299','300–319','320–349','350–399','400–499','500–999','≥1000')) if q[k] or q[k+1]))
+        edges = page(18+bus)
+        for j in range(2):
+            n,gap,bits,raw,a,b,phase,rc = edges[8*j:8*j+8]
+            if n:
+                parts = [f'{(bits>>i)&511:09b}' for i in (18,9,0)]
+                print(f'  端口返回 {rc}，{n} 个 SCL 上升沿，末 27 位', *parts,
+                      f'DMA {raw:04X}，最大观察间隔 {gap/288:.2f} µs，'
+                      f'写地址/寄存器 {a/288:.1f}/{b/288:.1f} µs，切换位 {phase}')
 
 
 def sample_report(page):

@@ -11,6 +11,8 @@ from test_panel import execute, put, EXIT
 
 def run(slot, loader, bus, case, count):
     cpu, app = trace(slot, loader)
+    if 'bus_switch' in app:
+        cpu.mem_map(0xe0001000,4096)
     cpu.mem_map(0x40005000, 4096)
     cpu.mem_map(0x40020000, 8192)
     base = (60, 60, 600)[bus]  # Initial delays in each task.

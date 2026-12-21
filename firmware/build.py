@@ -22,8 +22,11 @@ parser.add_argument('--sw1-probe',action='store_true',help='Next BL only: bounde
 parser.add_argument('--sw1-trace',action='store_true',help='Next BL only: compare SW1 timing and sample the end of both port reads')
 parser.add_argument('--sw1-gap',action='store_true',help='Next BL only: isolate SW1 register-to-read timing')
 parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compare SW1 timing across acquisition rounds')
+parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
+if args.bus_profile:
+    args.scheduled=True
 probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap,args.sw1_sample))
 if args.scheduled and (not args.dev_slot or args.power!='beta' or probes or args.trace_boot):
     parser.error('Scheduled sampling requires Next BL Beta without timing experiments')
@@ -120,6 +123,9 @@ if beta:
     if args.scheduled:
         flags.append('-DSOLIS_SCHEDULED=1')
         sources.append(Path('src/port_sample.c'))
+    if args.bus_profile:
+        flags.append('-DSOLIS_BUS_PROFILE=1')
+        sources.append(Path('src/bus_profile.c'))
     flags.append('-DSOLIS_BETA=1')
 else:
     power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
@@ -142,6 +148,8 @@ def compile_source(src):
     obj = out/(src.name+'.o')
     options = [cc,*cpu,'-Os','-fshort-enums','-fshort-wchar','-fno-strict-aliasing',
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
+    if args.bus_profile and src.name=='tasks.c':
+        options += ['-include','src/profile_switch.h']
     if src.name == 'ui_interact.c':
         options += ['-include','input_ctrl.h']
     subprocess.run([*options,'-c',src,'-o',obj],check=True)
@@ -159,6 +167,8 @@ if args.dev_slot:
                 '-Wl,--wrap=i2c_wait_end','-Wl,--wrap=i2c_err_irq_handler']
     if args.sw1_probe:
         slot_flags.append('-Wl,--wrap=gpio_bits_set')
+    if args.bus_profile:
+        slot_flags += ['-Wl,--wrap=i2c_data_send','-Wl,--wrap=i2c_transmit_set']
     if args.sw1_gap:
         slot_flags.append('-Wl,--wrap=i2c_transmit_set')
     if not args.trace_boot:
@@ -184,6 +194,8 @@ uses_core = 'libsolis_power.a(spc.o)' in link
 uses_vendor = 'power.a(' in link.replace('libsolis_power.a(', '')
 if (uses_vendor, uses_core) != (not beta, beta):
     raise RuntimeError('Wrong or mixed power library')
+if args.bus_profile and not {'bus_switch','__wrap_i2c_transmit_set','__wrap_i2c_data_send'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+    raise RuntimeError('Missing bus instrumentation')
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
 if args.dev_slot:

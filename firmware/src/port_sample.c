@@ -16,8 +16,14 @@ extern uint8_t solis_sw6306_sample(SW6306_DeviceTypeDef *,uint8_t);
 enum { ROUNDS, SKIPS, PORT_ERR, SYS_ERR, POWER, POWER_OK, IC, IC_OK, IC_LAST,
        IC_MAX, NTC, NTC_OK, PROTO, PROTO_OK, NOW, IC_FIRST };
 static volatile uint32_t stats[4][16];
-_Static_assert(PROBE_PAGES==4 && STARTUP_BYTES==sizeof stats[0],"schedule pages");
-const volatile uint32_t *sw1_probe_page(unsigned i){return stats[i];}
+_Static_assert(PROBE_PAGES==4+BUS_PROFILE_PAGES && STARTUP_BYTES==sizeof stats[0],"schedule pages");
+const volatile uint32_t *sw1_probe_page(unsigned i)
+{
+#ifdef SOLIS_BUS_PROFILE
+    if(i>=4)return bus_profile_page(i-4);
+#endif
+    return stats[i];
+}
 
 // Preserve +49's post-experiment 27/5 timing, without a sweep or any
 // register-to-read delay. Only USB1 telemetry owns this callback.
@@ -69,6 +75,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     SW6306_DeviceTypeDef *dev=bus==0?&SW6306_Dev1:bus==1?&SW6306_Dev2:&SW6306_Dev3;
     bool swap=bus==0 && dev->dev_addr==0x78 && dev->i2c_read==I2C2_ReadBytes;
     if(swap)dev->i2c_read=read_sw1;
+    if(bus==2)bus_begin(P_STATUS);
     uint8_t port=sw6306_read_port_status(dev);
     if(!port){
         uint8_t state=*(const unsigned char *)&dev->data.port_state;
@@ -81,12 +88,15 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
         }
     }
     uint8_t system=sw6306_read_system_status(dev);
+    if(bus==2)bus_end(P_STATUS);
     uint8_t due=0;
     if(poll_due(c->slot,&c->power,POWER_SLOTS) || control_active)due|=POWER_DUE;
     if(poll_due(c->slot,&c->ic,TEMP_SLOTS))due|=IC_DUE;
     if(poll_due(c->slot,&c->ntc,TEMP_SLOTS))due|=NTC_DUE;
     if(!bus && due)startup_mark(SW1_ADC_BEGIN);
+    if(bus==2)bus_begin(P_ADC);
     uint8_t failed=solis_sw6306_sample(dev,due);
+    if(bus==2)bus_end(P_ADC);
     if(!bus && due)startup_mark(SW1_ADC_END);
     if(due&IC_DUE){
         if((failed&IC_DUE) && !c->retried){
@@ -95,7 +105,9 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
         }else c->retried=false;
     }
     bool protocol=poll_due(c->slot,&c->protocol,PROTOCOL_SLOTS);
+    if(bus==2 && protocol)bus_begin(P_PROTOCOL);
     uint8_t status=protocol?sw6306_read_status_all(dev):0;
+    if(bus==2 && protocol)bus_end(P_PROTOCOL);
     if(swap)dev->i2c_read=I2C2_ReadBytes;
     if(!bus){
         startup_sw1(SW1_PORT,port);

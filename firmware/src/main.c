@@ -1,5 +1,6 @@
 #include "solis.h"
 #include "startup_stats.h"
+#include "bus_profile.h"
 #ifdef SOLIS_SCHEDULED
 #include "port_sample.h"
 #endif
@@ -886,7 +887,9 @@ static bool balance_icon_poll(void)
 static void poll_sbs(void)
 {
     startup_mark(SBS_BEGIN);
+    bus_begin(P_SBS);
     bq40z80_poll();
+    bus_end(P_SBS);
     startup_mark(SBS_END);
 #ifdef SOLIS_DEV_SLOT
     if(startup_pending(SBS_CAPACITY)){
@@ -1216,6 +1219,7 @@ void task_i2c_sw_func(void *pvParameters)
 
 
     {
+        bus_begin(P_INIT_INA);
         startup_mark(INA_BEGIN);
         uint8_t ina_try;
         for(ina_try = 0; ina_try < 3; ina_try++) {
@@ -1223,6 +1227,7 @@ void task_i2c_sw_func(void *pvParameters)
             vTaskDelay(pdMS_TO_TICKS(100));
         }
         startup_mark(INA_END);
+        bus_end(P_INIT_INA);
     }
 
 
@@ -1230,9 +1235,11 @@ void task_i2c_sw_func(void *pvParameters)
 	vTaskDelay(pdMS_TO_TICKS(100));
     /* 显式初始化Dev3快充协议开关(全开),防止sw6306_init因I2C错误提前返回时遗漏 */
     vTaskSuspendAll();
+    bus_begin(P_INIT_SW3);
     startup_mark(SW3_BEGIN);
     sw6306_init(&SW6306_Dev3);
     startup_mark(SW3_END);
+    bus_end(P_INIT_SW3);
 //    sw6306_set_default_protocol(&SW6306_Dev3);
     xTaskResumeAll();
 
@@ -1257,6 +1264,7 @@ void task_i2c_sw_func(void *pvParameters)
             g_small_current_req3 = 0xFF;
         }
 
+        bus_begin(P_ROUND);
         dc_ctrl_poll();
         input_ctrl_poll();
 
@@ -1265,6 +1273,7 @@ void task_i2c_sw_func(void *pvParameters)
 #ifdef SOLIS_SCHEDULED
             if(poll_due(clock.slot,&clock.ina,POWER_SLOTS)){
 #endif
+                bus_begin(P_INA);
                 if(INA226_MeasureAll(&ina226_dev)==INA226_OK){
                     xt30_publish(ina226_dev.Result.BusVoltage_uV,ina226_dev.Result.Current_uA);
 #ifdef SOLIS_DEV_SLOT
@@ -1272,6 +1281,7 @@ void task_i2c_sw_func(void *pvParameters)
                         startup_mark(INA_VOLTAGE);
 #endif
                 }else startup_ina_error();
+                bus_end(P_INA);
 #ifdef SOLIS_SCHEDULED
             }
 #endif
@@ -1286,6 +1296,7 @@ void task_i2c_sw_func(void *pvParameters)
         }
 #ifdef SOLIS_SCHEDULED
         port_sample(&clock,2,g_dc_in_on || g_dc_output_on || g_mppt_in_on);
+        bus_end(P_ROUND);
         port_wait(&clock,2);
 #else
         sw6306_read_port_status(&SW6306_Dev3);   /* 先读0x1C+0x1D,更新port_state供adc使用 */
