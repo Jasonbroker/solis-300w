@@ -13,7 +13,14 @@ const volatile uint32_t *bus_profile_page(unsigned i){return pages[i];}
 
 extern TaskHandle_t task_i2c_sw_handle, task_i2c_hw2_handle, task_i2c_hw3_handle;
 typedef struct {volatile uint32_t cycles, start, epoch;} trace_clock;
+#ifdef SOLIS_SERVICES
+extern TaskHandle_t task_lvgl_gui_handle,task_breath_led_handle;
+static trace_clock owners[6];
+static volatile uint32_t pixels;
+void task_profile_flush(uint32_t count){pixels+=count;}
+#else
 static trace_clock owners[3];
+#endif
 static trace_clock *volatile running;
 
 // Called after task selection. Ignore an anonymous start and rescheduling
@@ -23,6 +30,10 @@ void bus_switch(void *task)
     trace_clock *next=task==task_i2c_hw2_handle?&owners[0]:
                       task==task_i2c_hw3_handle?&owners[1]:
                       task==task_i2c_sw_handle?&owners[2]:NULL;
+#ifdef SOLIS_SERVICES
+    if(!next)next=task==task_lvgl_gui_handle?&owners[3]:
+                  task==task_breath_led_handle?&owners[4]:&owners[5];
+#endif
     if(next==running)return;
     uint32_t now=DWT->CYCCNT;
     if(running)running->cycles+=now-running->start;
@@ -32,12 +43,49 @@ void bus_switch(void *task)
 
 typedef struct {uint32_t wall, run;} stamp;
 static stamp starts[P_COUNT];
+#ifdef SOLIS_SERVICES
+// Only the software I2C task measures P_ROUND. The five other clocks
+// are stopped while it runs. Read inside the same epoch as wall and run.
+static uint32_t mark[6], prior[6];
+static void attribute(uint32_t off_cycles)
+{
+    volatile uint32_t *p=pages[TASK_PAGE];
+    if(p[0]>=2048)return;
+    uint32_t share[5],sum=0;
+    for(unsigned i=0;i<5;i++){
+        share[i]=mark[i]-prior[i];
+        sum+=share[i];
+    }
+    if(sum!=off_cycles){p[13]++;return;}
+    // USB reads one page in interrupt context. Odd generation means in progress.
+    p[15]++;
+    for(unsigned i=0;i<5;i++){
+        uint32_t us=share[i]/288;
+        p[1+i]+=us;
+        if(us>p[6+i])p[6+i]=us;
+    }
+    p[11]+=off_cycles/288;
+    p[12]+=mark[5]-prior[5];
+    p[0]++;
+    p[15]++;
+}
+#endif
 static stamp sample(unsigned phase)
 {
     trace_clock *c=&owners[phase==P_SBS?0:2];
     uint32_t epoch,now,run;
     do{
         epoch=c->epoch;
+#ifdef SOLIS_SERVICES
+        if(phase==P_ROUND){
+            mark[0]=owners[3].cycles;
+            mark[1]=owners[0].cycles;
+            mark[2]=owners[1].cycles;
+            mark[3]=owners[4].cycles;
+            mark[4]=owners[5].cycles;
+            mark[5]=pixels;
+        }
+#endif
         now=DWT->CYCCNT;
         run=c->cycles+(now-c->start);
     }while(epoch!=c->epoch);
@@ -54,6 +102,9 @@ static stamp sample(unsigned phase)
 void bus_begin(unsigned phase)
 {
     starts[phase]=sample(phase);
+#ifdef SOLIS_SERVICES
+    if(phase==P_ROUND)for(unsigned i=0;i<6;i++)prior[i]=mark[i];
+#endif
 #ifdef SOLIS_BQ_PROFILE
     if(phase==P_SBS)bq_begin();
 #endif
@@ -67,6 +118,9 @@ void bus_end(unsigned phase)
     if(phase==P_SBS && !bq_finish(wall,run)){p[7]++;return;}
 #endif
     if(p[1]>0xffffffffu-wall || p[2]>0xffffffffu-run || run>wall){p[7]++;return;}
+#ifdef SOLIS_SERVICES
+    if(phase==P_ROUND)attribute((b.wall-a.wall)-(b.run-a.run));
+#endif
     p[1]+=wall;
     p[2]+=run;
     if(wall>p[3])p[3]=wall;

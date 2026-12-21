@@ -17,4 +17,7 @@ void acquisition_gauge_tick(void);
 void acquisition_adc(void);
 bool acquisition_meter(void);
 bool acquisition_pack(int32_t *ma,uint16_t *mv,bool display);
-bool acquisition_terminal(float *amps,float *volts);
+// One recorder, driven by completed acquisitions. Snapshot and stop are RAM only.
+#include "recording.h"
+void acquisition_record_start(void);
+record_integral acquisition_record_snapshot(bool stop, uint16_t *mv);

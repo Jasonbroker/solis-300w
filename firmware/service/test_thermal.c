@@ -64,5 +64,24 @@ int main(void)
     adc.failed=0;
     adc.last_ms[0]=start+15020;
     thermal_dispatch(&gui,start+15020);
-    assert(display_count==7);
+    assert(display_count==7 && gui.available);
+    // Stop publishing conversions. Neither task replays an old reading.
+    thermal_dispatch(&gui,start+18020);
+    thermal_dispatch(&control,start+18020);
+    assert(!gui.available && !control.available && display_count==7 && fan_count==26);
+    adc.last_ms[0]=start+18030;
+    thermal_dispatch(&control,start+18030);
+    thermal_dispatch(&gui,start+18030);
+    assert(gui.available && control.available && display_count==8 && fan_count==27);
+    adc.failed=ADC_TEMPS;
+    thermal_dispatch(&control,start+18530);
+    assert(!control.available && gui.available && fan_count==27);
+    adc.failed=0;
+    adc.last_ms[0]=start+18541;
+    thermal_dispatch(&control,start+18540);
+    assert(control.available && fan_count==28);
+    thermal_dispatch(&gui,start+20029);
+    assert(display_count==8);
+    thermal_dispatch(&gui,start+20030);
+    assert(display_count==9);
 }

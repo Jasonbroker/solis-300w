@@ -79,6 +79,7 @@ static void val(unsigned i,int role,const char *fmt,...){
 static bool have(enum bq_field f){return (bv.d.valid&BQ_BIT(f))!=0;}
 static bool lifetime(void){return have(MFG)&&(bv.d.mfg&BQ_BIT(5));}
 static void visibility(lv_obj_t*o,bool show){
+    if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN)==!show)return;
     if(show)lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }

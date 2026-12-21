@@ -93,6 +93,28 @@ def check(slot,loader):
         startup.profile_report(lambda k:page(9+k))
     assert '离核 180.000' in text.getvalue() and 'DMA FFFF' in text.getvalue()
     assert '300–319 0/1' in text.getvalue() and '≥1000 1/1' in text.getvalue()
+    if 'task_profile_flush' in app:
+        assert page(48)[:13]==(1,0,180000,0,0,0,0,180000,0,0,0,180000,0)
+        put(u,app['task_lvgl_gui_handle'],4)
+        put(u,app['task_breath_led_handle'],5)
+        switch(1,300000)
+        call('bus_begin',2)
+        switch(4,301000)
+        call('task_profile_flush',480*40)
+        switch(4,301500)
+        switch(5,304000)
+        switch(2,309000)
+        switch(3,311000)
+        switch(6,315000)
+        switch(1,321000)
+        at(322000)
+        call('bus_end',2)
+        assert page(48)==(2,3000,182000,4000,5000,6000,3000,180000,4000,5000,6000,200000,19200,0,0,4),page(48)
+        text=StringIO()
+        with redirect_stdout(text):
+            startup.task_report(lambda k:page(k+9))
+        assert 'GUI 平均 1.500' in text.getvalue() and '9600 像素' in text.getvalue()
+        print('USB3 task attribution, grouped tasks, per-round peaks and flush counts OK')
     print('CPU switch/wrap, same task, two RX outcomes, 27 pin samples, BQ exclusion, USB report OK')
 
 

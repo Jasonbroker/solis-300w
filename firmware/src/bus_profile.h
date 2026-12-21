@@ -11,7 +11,12 @@ enum { BQ_STEPS=14 };
 #endif
 enum { BQ_PAGES=BASE_PROFILE_PAGES+BQ_STEPS+1 };
 #ifdef SOLIS_BQ_DEADLINE
+#ifdef SOLIS_SERVICES
+enum { TASK_PAGE=BQ_PAGES+1, BUS_PROFILE_PAGES=TASK_PAGE+1 };
+void task_profile_flush(uint32_t pixels);
+#else
 enum { BUS_PROFILE_PAGES=BQ_PAGES+1 };
+#endif
 #else
 enum { BUS_PROFILE_PAGES=BQ_PAGES };
 #endif

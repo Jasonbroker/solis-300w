@@ -167,12 +167,31 @@ void voltage_chart_open(void){
     lv_scr_load(chart_screen);
     render();
 }
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+static uint16_t record_snapshot(bool stop)
+{
+    uint16_t mv;
+    record_integral r=acquisition_record_snapshot(stop,&mv);
+    g_vc_state.cap_accum_uah=record_uah(r.ua_ms);
+    g_vc_state.last_current_tick=r.last_ms;
+    return mv;
+}
+#endif
+static void end_record(void)
+{
+    g_vc_state.recording=0;
+#ifdef SOLIS_SERVICES
+    record_snapshot(true);
+#endif
+}
+
 /* 休眠触发时调用,停止记录并保存数据到Flash */
 void voltage_chart_stop_and_save(void)
 {
     if(g_vc_state.recording)
     {
-        g_vc_state.recording = 0;
+        end_record();
         save_to_flash();
         g_vc_state.need_refresh=1;
     }
@@ -388,7 +407,7 @@ static void record_btn_cb(lv_event_t * e)
     (void)e;
     if(g_vc_state.recording)
     {
-        g_vc_state.recording = 0;
+        end_record();
         save_to_flash();
     }
     else
@@ -401,6 +420,9 @@ static void record_btn_cb(lv_event_t * e)
         g_vc_state.cap_accum_uah = 0;
         g_vc_state.last_current_tick = xTaskGetTickCount();
         g_vc_state.last_save_tick = xTaskGetTickCount();
+#ifdef SOLIS_SERVICES
+        acquisition_record_start();
+#endif
         g_vc_state.recording = 1;
     }
     lv_obj_clean(data_list);
@@ -434,9 +456,7 @@ static void command(lv_event_t *e){
     render();
 }
 
-#ifdef SOLIS_SERVICES
-#include "acquisition.h"
-#else
+#ifndef SOLIS_SERVICES
 static float terminal_current(void){
     /* 计算总电流(带符号): 放电为负, 充电为正 (符合BQ40Z80规范) */
     float total_current_a = 0.0f;
@@ -473,6 +493,11 @@ void voltage_chart_task(void)
 
     uint32_t now = xTaskGetTickCount();
 
+#ifdef SOLIS_SERVICES
+    // Integrate on publication. This task only takes a snapshot for the log.
+    uint16_t mv=record_snapshot(false);
+    if(!mv || mv==UINT16_MAX)return;
+#else
     /* === 1. 容量累加(每次调用都执行,500ms一次=每秒2次) === */
     uint32_t dt_ms = (now - g_vc_state.last_current_tick) * portTICK_PERIOD_MS;
     g_vc_state.last_current_tick = now;
@@ -480,19 +505,6 @@ void voltage_chart_task(void)
     if(dt_ms > 5000) dt_ms = 500;
 
     float total_current_a,batt_v;
-#ifdef SOLIS_SERVICES
-    if(bq40z80_is_online()){
-        int32_t ma;uint16_t mv;
-        if(!acquisition_pack(&ma,&mv,false))return;
-        total_current_a=ma/1000.0f;
-        batt_v=mv/1000.0f;
-    }else if(xt30_internal()){
-        xt30_sample_t sample=xt30_sample();
-        if(!sample.valid)return;
-        total_current_a=sample.ma/1000.0f;
-        batt_v=sample.mv/1000.0f;
-    }else if(!acquisition_terminal(&total_current_a,&batt_v))return;
-#else
     if(xt30_internal()){
         xt30_sample_t s=xt30_sample();
         if(!s.valid)return; // No stale voltage sample or integration through a data gap.
@@ -503,7 +515,6 @@ void voltage_chart_task(void)
         batt_v=(float)ina226_dev.Result.BusVoltage_uV/1000000.0f;
     }
 
-#endif
     /* 累计容量(uAh): 无论充电还是放电,容量都按绝对值递增 */
     /* 横轴是采样序号。累计电量在摘要和明细中展示。 */
     /* 公式: Q(uAh) = |I(A)| * t(ms) / 3.6 */
@@ -514,6 +525,7 @@ void voltage_chart_task(void)
         else g_vc_state.cap_accum_uah+=(int32_t)delta;
     }
 
+#endif
     /* === 2. 检查是否到达保存时间 === */
     uint32_t save_interval_ms = (uint32_t)g_interval_min * 60 * 1000;
     if((now - g_vc_state.last_save_tick) < pdMS_TO_TICKS(save_interval_ms))
@@ -525,7 +537,7 @@ void voltage_chart_task(void)
     vc_group_t * grp = &g_vc_state.groups[g_vc_state.cur_group];
     if(grp->count >= VC_MAX_POINTS)
     {
-        g_vc_state.recording = 0;
+        end_record();
         save_to_flash();
         g_vc_state.need_refresh = 1;
         return;
@@ -535,13 +547,17 @@ void voltage_chart_task(void)
 
     uint8_t cells = g_sys_config.cell_count;
     if(cells < 2) cells = 2;
+#ifdef SOLIS_SERVICES
+    int16_t volt_mv = mv / cells;
+#else
     float cell_v = batt_v / (float)cells;
     int16_t volt_mv = (int16_t)(cell_v * 1000.0f);
 
+#endif
     grp->points[grp->count].volt_mv = volt_mv;
     grp->points[grp->count].cap_uah = g_vc_state.cap_accum_uah;
     grp->count++;
-    if(grp->count==VC_MAX_POINTS)g_vc_state.recording=0;
+    if(grp->count==VC_MAX_POINTS)end_record();
 
     save_to_flash();
 

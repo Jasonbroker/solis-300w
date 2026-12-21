@@ -272,7 +272,9 @@ static void home_battery(bool online,int valid,int min,int max){
     snprintf(buf,sizeof buf,"%u.%02uA",a/100,a%100);
     bq_text(home_current,INK,pack_missing?"--":buf);
     bq_text(flow_text,INK,pack_missing?"--":in?"IN":out?"OUT":"IDLE");
-    lv_obj_set_style_bg_color(direction_badge,in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB),0);
+    lv_color_t color=in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB);
+    if(lv_obj_get_style_bg_color(direction_badge,0).full!=color.full)
+        lv_obj_set_style_bg_color(direction_badge,color,0);
     visibility(cell_strip,online);
     visibility(fallback,!online);
     if(!online){
@@ -712,7 +714,7 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  bool timed=active && minutes && minutes<65535;
  if(timed){
   snprintf(buf,sizeof(buf),"%uh %02um",minutes/60,minutes%60);
-  lv_obj_clear_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
+  if(lv_obj_has_flag(eta_clock,LV_OBJ_FLAG_HIDDEN))lv_obj_clear_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
  }else{
   lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
   strcpy(buf,!valid?"--":active?(watts>0?"CHARGING":"DISCHARGING"):charge==100?"FULL":"IDLE");
@@ -760,7 +762,8 @@ void solis_totals(float input,float output){
  }
  if(filled && lv_tick_elaps(last)<500)return;
  last=lv_tick_get();
- if(filled<60)filled++;
+ bool growing=filled<60;
+ if(growing)filled++;
  for(int i=0;i<2;i++){
   unsigned v=(unsigned)((i?output:input)*10+0.5f);
   char buf[20];snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
@@ -775,11 +778,14 @@ void solis_totals(float input,float output){
  unsigned peak=100;
  for(int i=0;i<2;i++)for(int j=0;j<60;j++)if(history[i][j]>peak)peak=history[i][j];
  for(int i=0;i<2;i++){
+  bool changed=growing;
   for(unsigned j=60-filled;j<60;j++){
+   int y=42-history[i][j]*41/peak;
+   if(points[i][j].y!=y)changed=true;
    points[i][j].x=j*103/59;
-   points[i][j].y=42-history[i][j]*41/peak;
+   points[i][j].y=y;
   }
-  if(filled>1)lv_line_set_points(traces[i],points[i]+60-filled,filled);
+  if(changed && filled>1)lv_line_set_points(traces[i],points[i]+60-filled,filled);
  }
 }
 static void apply(void){

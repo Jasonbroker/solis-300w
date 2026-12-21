@@ -484,8 +484,8 @@ static void temperature_label(lv_obj_t *label,float degrees)
     if(degrees>0 && degrees<200){
         char buf[16];
         snprintf(buf,sizeof(buf),"%.1f",degrees);
-        lv_label_set_text(label,buf);
-    }else lv_label_set_text(label,"NA");
+        home_text(label,buf);
+    }else home_text(label,"NA");
 }
 
 #ifdef SOLIS_BETA
@@ -497,6 +497,9 @@ static void flush_area(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *pi
      * The IRQ clears flushing, so LVGL normally skips the idle wait_cb
      * that resets the V7 driver's timeout counter. Reset it before launch. */
     lcd_ili9488_flush_wait_cb(drv);
+#ifdef SOLIS_SERVICES
+    task_profile_flush((area->x2-area->x1+1u)*(area->y2-area->y1+1u));
+#endif
     panel_flush(drv, area, pixels);
 }
 #endif
@@ -607,7 +610,12 @@ void task_lvgl_gui_func(void *pvParameters)
         static uint32_t last_battery;
 #ifdef SOLIS_SERVICES
         acquisition_dispatch();
+        bool had_temperature=display_feed.available;
         thermal_dispatch(&display_feed,xTaskGetTickCount());
+        if(had_temperature && !display_feed.available){
+            display_temperature=(board_value){0};
+            temperature_dirty=true;
+        }
         bool refresh=temperature_dirty || (gauge_dirty && lv_tick_elaps(last_battery)>=200);
         if(!last_battery || refresh || lv_tick_elaps(last_battery)>=1000){
             temperature_dirty=false;
@@ -1580,11 +1588,21 @@ void task_system_aux_func(void *pvParameters)
 #ifdef SOLIS_SERVICES
         thermal_dispatch(&fan_feed,xTaskGetTickCount());
 #endif
-        if(g_sys_config.fan_enable)
-        {
+        // Hold the last fan output if the sensor feed expires. An explicit
+        // disable still takes effect even while waiting for fresh data.
+        if(!g_sys_config.fan_enable){
+            if(fan_state){
+                Fan_Disable();
+                fan_state=0;
+            }
+        }
 #ifdef SOLIS_SERVICES
+        else if(fan_feed.available)
+        {
             int16_t max_temp=fan_peak;
 #else
+        else
+        {
             int16_t max_temp = g_adc_sample_data.ntc1_temp;
             if(g_adc_sample_data.ntc2_temp > max_temp) max_temp = g_adc_sample_data.ntc2_temp;
             if(g_adc_sample_data.ntc3_temp > max_temp) max_temp = g_adc_sample_data.ntc3_temp;
@@ -1604,14 +1622,6 @@ void task_system_aux_func(void *pvParameters)
                 fan_state = 1;
             }
             else if(fan_state && temp_c <= off_threshold)
-            {
-                Fan_Disable();
-                fan_state = 0;
-            }
-        }
-        else
-        {
-            if(fan_state)
             {
                 Fan_Disable();
                 fan_state = 0;

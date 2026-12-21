@@ -5,10 +5,100 @@
 #include "../src/bus_profile.h"
 #include "../src/xt30.h"
 #include "soc.h"
+#include "BQ40Z80.h"
 #include <string.h>
 
 static acq_registry devices[DEVICE_COUNT];
 static uint32_t single[DEVICE_COUNT];
+
+// Serialize the recorder with cache publication. No extra I2C, callbacks,
+// flash writes or 64-bit division inside this critical section.
+static record_integral recording;
+static record_source selected_source(void)
+{
+    if(bq40z80_is_online())return REC_BQ;
+    return xt30_internal()?REC_XT30:REC_ESTIMATE;
+}
+
+static bool fresh(unsigned d,uint32_t field,uint32_t now,uint32_t limit)
+{
+    const acq_snapshot *s=&devices[d].cache;
+    return (s->valid&field) && !(s->failed&field) &&
+           now-s->last_ms[__builtin_ctz(field)]<=limit;
+}
+
+static bool meter_ok(void)
+{
+    const meter_value *m=&devices[METER].cache.value.meter;
+    return m->uv>=5000000 && m->uv<=36000000 && m->ua>=-20500000 && m->ua<=20500000;
+}
+
+static void record_sample(record_source src,uint32_t now,uint32_t limit)
+{
+    if(src==REC_BQ){
+        if(!fresh(GAUGE,BQ_AMPS,now,limit))goto missing;
+        record_step(&recording,now,src,devices[GAUGE].cache.value.gauge.ma*1000);
+        return;
+    }
+    if(!fresh(METER,METER_VI,now,limit) || !meter_ok())goto missing;
+    int32_t ua=devices[METER].cache.value.meter.ua;
+    if(src==REC_XT30){
+        if(ua>-10000 && ua<10000)ua=0;
+    }else{
+        // Same terminal estimate as before, aligned to each INA226 completion.
+        float sum=0;
+        for(unsigned i=0;i<3;i++){
+            if(!fresh(i,PORT_DIRECTION,now,limit) || !fresh(i,PORT_VI,now,limit))goto missing;
+            const port_value *p=&devices[i].cache.value.port;
+            if(p->direction<2)sum+=p->direction?p->battery_amps:-p->battery_amps;
+        }
+        if(!(sum>=-1000 && sum<=1000))goto missing;
+        ua=(int32_t)(sum*1000000.0f)-ua;
+    }
+    record_step(&recording,now,src,ua);
+    return;
+missing:
+    record_step(&recording,now,REC_NONE,0);
+}
+
+static void record_event(unsigned d,power_result result,uint32_t now)
+{
+    if(!recording.active || d==BOARD_ADC)return;
+    record_source src=selected_source();
+    unsigned owner=src==REC_BQ?GAUGE:METER;
+    uint32_t field=src==REC_BQ?BQ_AMPS:METER_VI;
+    if((recording.source!=REC_NONE && recording.source!=src) ||
+       (src==REC_ESTIMATE && d<=USB_3 && (result.failed&(PORT_DIRECTION|PORT_VI))) ||
+       (d==owner && (result.failed&field)))
+        record_step(&recording,now,REC_NONE,0);
+    if(d==owner && (result.ok&field))record_sample(src,now,RECORD_GAP_MS);
+}
+
+void acquisition_record_start(void)
+{
+    taskENTER_CRITICAL();
+    uint32_t now=xTaskGetTickCount();
+    recording=(record_integral){.active=true,.last_ms=now};
+    record_sample(selected_source(),now,500);
+    taskEXIT_CRITICAL();
+}
+
+record_integral acquisition_record_snapshot(bool stop,uint16_t *mv)
+{
+    taskENTER_CRITICAL();
+    uint32_t now=xTaskGetTickCount();
+    if(stop)recording.active=false;
+    record_integral copy=recording;
+    *mv=0;
+    if(copy.source==selected_source() && now-copy.last_ms<=RECORD_GAP_MS){
+        if(copy.source==REC_BQ){
+            if(fresh(GAUGE,BQ_VOLTS,now,1000))*mv=devices[GAUGE].cache.value.gauge.mv;
+        }else if(meter_ok())*mv=devices[METER].cache.value.meter.uv/1000;
+    }
+    taskEXIT_CRITICAL();
+    return copy;
+}
+
 bool request_once(unsigned d,uint32_t fields)
 {
     if(d>=DEVICE_COUNT || !fields || fields>>ACQ_FIELDS)return false;
@@ -82,6 +172,7 @@ void acquisition_invalidate(unsigned d,uint32_t mask)
 {
     taskENTER_CRITICAL();
     acq_invalidate(&devices[d],mask);
+    record_event(d,(power_result){.failed=mask},xTaskGetTickCount());
     single[d]&=~mask;
     if(mask==UINT32_MAX)memset(&devices[d].cache,0,sizeof(acq_snapshot));
     taskEXIT_CRITICAL();
@@ -100,7 +191,9 @@ void acquisition_publish(unsigned d,const power_value *v,power_result r,uint32_t
     taskENTER_CRITICAL();
     single[d]&=~(r.ok|r.failed);
     if(v)devices[d].cache.value=*v;
-    acq_completed(&devices[d],r,start,xTaskGetTickCount());
+    uint32_t end=xTaskGetTickCount();
+    acq_completed(&devices[d],r,start,end);
+    record_event(d,r,end);
     taskEXIT_CRITICAL();
 }
 
@@ -157,23 +250,4 @@ bool acquisition_pack(int32_t *ma,uint16_t *mv,bool display)
     *ma=current?s.value.gauge.ma:0;
     *mv=voltage?s.value.gauge.mv:0;
     return current && voltage;
-}
-
-bool acquisition_terminal(float *amps,float *volts)
-{
-    acq_snapshot s;
-    float sum=0;
-    for(unsigned i=0;i<3;i++){
-        acquisition_copy(i,&s);
-        if((s.valid&(PORT_DIRECTION|PORT_VI))!=(PORT_DIRECTION|PORT_VI) ||
-           xTaskGetTickCount()-s.last_ms[__builtin_ctz(PORT_VI)]>500 ||
-           xTaskGetTickCount()-s.last_ms[__builtin_ctz(PORT_DIRECTION)]>500)return false;
-        port_value *p=&s.value.port;
-        if(p->direction<2)sum+=p->direction?p->battery_amps:-p->battery_amps;
-    }
-    acquisition_copy(METER,&s);
-    if(!(s.valid&METER_VI) || xTaskGetTickCount()-s.last_ms[0]>500 || s.value.meter.uv<=0)return false;
-    *amps=sum-s.value.meter.ua/1000000.0f;
-    *volts=s.value.meter.uv/1000000.0f;
-    return true;
 }

@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] in (19,29,44,45,48):
+        if header[8] in (19,29,44,45,48,49):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48, 49),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -130,17 +130,19 @@ def bus_report(dev, hz, pages):
                 print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
                       f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
                 print('  累计', counts)
+    if pages == 49:
+        task_report(page)
     if pages == 32:
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages in (29,44,45,48):
+    if pages in (29,44,45,48,49):
         profile_report(page)
-    if pages in (44,45,48):
-        bq_report(page, pages==48)
-    if pages in (45,48):
-        deadline_report(page, pages==48)
-    if pages in (19,29,44,45,48):
+    if pages in (44,45,48,49):
+        bq_report(page, pages in (48,49))
+    if pages in (45,48,49):
+        deadline_report(page, pages in (48,49))
+    if pages in (19,29,44,45,48,49):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)
@@ -240,6 +242,23 @@ def bq_report(page, services=False):
         result = {0:'完成', 256:'短帧', 257:'PEC 错', 258:'帧头错'}.get(p[8], f'I²C 返回 {p[8]}')
         print(f'  {name}  {p[11]/1000:.3f}  {p[14]/1000:.3f}  {(p[11]-p[14])/1000:.3f}  {parts}  {result}')
     print(f'  传输外（含处理及计时取整） {wall/1000:.3f}，在核 {run/1000:.3f}')
+
+
+def task_report(page):
+    for _ in range(3):
+        p=page(48-STAMP_PAGES)
+        if not p[15]&1:
+            break
+    else:
+        print('任务计数更新中，本次跳过')
+        return
+    n=p[0]
+    print(f'USB3 任务归因 {n}/2048 轮，计数不一致跳过 {p[13]} 轮。中断计入被打断的任务。')
+    if not n:
+        return
+    print(f'平均离核 {p[11]/n/1000:.3f} ms，每轮窗口内显示提交 {p[12]/n:.0f} 像素')
+    for i,name in enumerate(('GUI','I2C2','I2C3','ADC/LED','其他')):
+        print(f'  {name} 平均 {p[i+1]/n/1000:.3f} ms，单轮最长 {p[i+6]/1000:.3f} ms')
 
 
 def profile_report(page):
