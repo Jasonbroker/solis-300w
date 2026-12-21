@@ -9,6 +9,12 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
 from test_arm_start import trace, out
 from test_panel import put, word, EXIT
 
+# V7 bv in bq_details.inc. The static track has no stored pointer.
+# Root, labels, bars, progress, segment, dot, timer; two byte-sized enums.
+BV_PAGE = (1 + 36 + 6 + 3 + 1) * 4
+BV_COUNT = (BV_PAGE + 2 + 3) & ~3
+BV_VALID = BV_COUNT + 4
+
 
 def delivery(u, app, call):
     """Measure LVGL tick delay after publication. No display DMA or wire timing."""
@@ -64,7 +70,7 @@ def delivery(u, app, call):
             if 'bq_view_dispatch' in app:
                 call('bq_view_dispatch')
             call('lv_timer_handler')
-            valid=word(u,app['bv']+200)  # bv.d.valid in the current V7 ABI
+            valid=word(u,app['bv']+BV_VALID)
             for f,posted in list(waiting.items()):
                 if valid & (1<<f):
                     delays.append(tick-posted)
@@ -78,7 +84,7 @@ def delivery(u, app, call):
             put(u,app['xTickCount'],(word(u,app['xTickCount'])+4000)&0xffffffff)
             call('lv_tick_inc',300)
             call('lv_timer_handler')
-            assert not word(u,app['bv']+200)&2
+            assert not word(u,app['bv']+BV_VALID)&2
 
     if 'bq_view_dispatch' in app:
         # Deferred -> success -> error -> retry. No stale protection flag,
@@ -90,7 +96,7 @@ def delivery(u, app, call):
             call('acquisition_dispatch')
             call('bq_view_dispatch')
             call('lv_timer_handler')
-            assert bool(word(u,app['bv']+200)&2)==valid
+            assert bool(word(u,app['bv']+BV_VALID)&2)==valid
         call('bq_view_poll',1,1)
         call('acquisition_dispatch')
         call('bq_view_dispatch')
@@ -148,9 +154,8 @@ def check(slot, cells, replay=False):
     call('lv_obj_update_layout',root,label='details.layout')
     for page,label in ((3,'archive'),(4,'protection'),(2,'cells'),(1,'back')):
         call('bq_render',page,label=label)
-        # 48 pointers, two byte enums and padding precede bv.count.
-        assert u.mem_read(app['bv']+192,1)[0]==page
-        assert word(u,app['bv']+196)==cells
+        assert u.mem_read(app['bv']+BV_PAGE,1)[0]==page
+        assert word(u,app['bv']+BV_COUNT)==cells
         call('lv_obj_update_layout',root,label=label+'.layout')
     if replay:
         u.hook_del(counter)

@@ -792,6 +792,14 @@ void solis_details(lv_event_t*e){
 }
 void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
 #ifdef SOLIS_SIM
+#ifdef CHANNEL_LIMITS
+static void limit_tap(int x,int y){
+    lv_obj_update_layout(lv_scr_act());
+    lv_obj_t *target=lv_indev_search_obj(lv_scr_act(),&(lv_point_t){x,y});
+    if(!target)abort();
+    lv_event_send(target,LV_EVENT_CLICKED,NULL);
+}
+#endif
 void check_ports(void){
  for(int j=0;j<60;j++){
     lv_tick_inc(500);
@@ -815,9 +823,27 @@ void check_ports(void){
     if(focus_limit!=3)abort();
     strcpy(digits,"3.00");lv_event_send(limits_ok,LV_EVENT_CLICKED,NULL);
     draft_limits.in_w=45;draft_limits.out_w=65;
+    draft_limits.in_bat=40;draft_limits.out_bat=70;
     lv_event_send(limits_save,LV_EVENT_CLICKED,NULL);
     if(limits_layer || limits_get(i).in_bus!=51 || limits_get(i).out_bus!=60)abort();
     lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);snap("limits-saved");
+    for(int side=0;side<2;side++){
+        limit_tap(side?390:223,162);
+        if(focus_limit!=2+side)abort();
+        snap("limits-manual-pad");
+        limit_tap(95,280);
+        if(draft_limits.in_bus || draft_limits.out_bus)abort();
+        limit_tap(60,285);
+        if(limits_layer || limits_get(i).in_bus!=51 || limits_get(i).out_bus!=60)abort();
+        lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
+    }
+    limit_tap(223,162);limit_tap(95,280);
+    limit_tap(395,285);
+    if(limits_layer)abort();
+    lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
+    if(draft_limits.in_bus || draft_limits.out_bus || draft_limits.in_w!=45 ||
+       draft_limits.out_w!=65 || draft_limits.in_bat!=40 || draft_limits.out_bat!=70)abort();
+    snap("limits-auto-restored");
     limit_reset(NULL);limit_close(NULL);
     if(limits_get(i).in_w!=45)abort();
     limits_request(i,(port_limits)PORT_DEFAULTS);

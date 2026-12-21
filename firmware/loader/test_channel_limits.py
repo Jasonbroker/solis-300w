@@ -76,6 +76,22 @@ def check(slot):
     call('limits_load')
     call('limits_get',DATA,0)
     assert u.mem_read(DATA,6)==raw
+    # Only IBUS goes back to automatic. Keep the manual power and branch
+    # settings through register readback and a full flash save/load cycle.
+    auto=bytes([45,65,0,0,40,70])
+    for i,reg in enumerate(bus):
+        assert save(i,auto)==2
+        assert reg[0x40]==0xa4 and reg[0x45]==45 and reg[0x4f]==65
+        assert reg[0x44]==70 and reg[0x4a]==40
+    call('limits_store')
+    assert u.mem_read(FLASH+4,18)==auto*3
+    for i in range(3):
+        assert save(i,raw)==2
+    call('limits_load')
+    for i in range(3):
+        call('limits_get',DATA,i)
+        assert u.mem_read(DATA,6)==auto
+        assert save(i,raw)==2
     u.mem_write(s['g_dc_output_on'],b'\1')
     assert save(2,raw)==5
     def dc(mv):
