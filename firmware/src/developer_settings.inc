@@ -20,40 +20,10 @@ static void about_open(lv_event_t *e){
 }
 
 typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY, RESTART_SWITCH } restart_target_t;
-static bool restart_allowed(restart_target_t target){
-#ifdef SOLIS_DEV_SLOT
-    if(!solis_dev_ready)return false;
-#endif
-    if(target==RESTART_NEXT || target==RESTART_SWITCH)
-        return upgrade_idle(solis_restart_state,xt30_internal());
-    return solis_restart_state==REBOOT_IDLE;
-}
-
-static const char *restart_error(restart_target_t target){
-#ifdef SOLIS_DEV_SLOT
-    if(!solis_dev_ready)return solis_tr("应用尚未确认","應用程式尚未確認","App not confirmed");
-    if(restart_allowed(target))return solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed");
-#else
-    (void)target;
-#endif
-    switch(solis_restart_state){
-    case REBOOT_DC:return solis_tr("请先关闭 DC","請先關閉 DC","Turn off DC first");
-    case REBOOT_MPPT:return solis_tr("请先关闭 MPPT","請先關閉 MPPT","Turn off MPPT first");
-    case REBOOT_POWER_OFF:return solis_tr("正在关机","正在關機","Shutting down");
-    case REBOOT_USB1:return solis_tr("USB1 正在使用","USB1 正在使用","USB1 is active");
-    case REBOOT_USB2:return solis_tr("USB2 正在使用","USB2 正在使用","USB2 is active");
-    case REBOOT_USB3:return solis_tr("USB3 状态不允许重启","USB3 狀態不允許重啟","Check USB3 power direction");
-    case REBOOT_XT30:return solis_tr("XT30 电流超过 50 mA","XT30 電流超過 50 mA","XT30 current exceeds 50 mA");
-    default:return solis_tr("正在检查端口","正在檢查連接埠","Checking ports");
-    }
-}
-
+// The local operator confirms each action. Port telemetry only gates USB
+// requests. Next BL still owns journal validation and trial rollback.
 static void restart_confirm(lv_event_t *e){
     restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
-    if(!restart_allowed(target)){
-        lv_label_set_text(upgrade_status,restart_error(target));
-        return;
-    }
     lv_label_set_text(upgrade_status,solis_tr("正在重启","正在重新啟動","Restarting"));
     lv_refr_now(NULL);
     sys_config_flush_now();
@@ -63,7 +33,8 @@ static void restart_confirm(lv_event_t *e){
         return;
     case RESTART_NEXT:
 #ifdef SOLIS_DEV_SLOT
-        firmware_upgrade_trigger();
+        if(developer_request())NVIC_SystemReset();
+        else lv_label_set_text(upgrade_status,solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed"));
 #else
         mark_next_request();
         NVIC_SystemReset();

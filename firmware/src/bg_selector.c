@@ -749,13 +749,10 @@ static __attribute__((noinline)) void factory_bl_restart(void){
 #ifdef SOLIS_DEV_SLOT
 bool solis_dev_ready;
 
-// USB and the Next BL menu item only. Never fall back to the factory path.
+// Computer-initiated upgrades retain their own interlock through reset.
 void firmware_upgrade_trigger(void){
-    if(!restart_allowed(RESTART_NEXT) || !developer_request()){
-        if(upgrade_status)lv_label_set_text(upgrade_status,restart_error(RESTART_NEXT));
-        return;
-    }
-    NVIC_SystemReset();
+    if(solis_dev_ready && upgrade_idle(solis_restart_state,xt30_internal()) && developer_request())
+        NVIC_SystemReset();
 }
 #else
 void firmware_upgrade_trigger(void){
@@ -1227,12 +1224,9 @@ static void check_developer(void){
     snap("slot-switch");tap_at(140,202);
     if(prompt || sim_switches!=switches || sim_resets!=resets)abort();
     tap_at(SOLIS_DEV_SLOT?215:390,105);
-    solis_restart_state=REBOOT_DC;tap_at(320,202);
-    solis_restart_state=REBOOT_MPPT;tap_at(320,202);
-    solis_restart_state=REBOOT_USB1;tap_at(320,202);
-    solis_restart_state=REBOOT_IDLE;solis_dev_ready=false;tap_at(320,202);
-    if(sim_switches!=switches || sim_resets!=resets)abort();
-    solis_dev_ready=true;sim_request_ok=false;tap_at(320,202);
+    solis_restart_state=REBOOT_PENDING;
+    solis_dev_ready=false;
+    sim_request_ok=false;tap_at(320,202);
     if(sim_switches!=switches+1 || sim_resets!=resets)abort();
     sim_request_ok=true;tap_at(320,202);
     if(sim_switches!=switches+2 || sim_resets!=resets+1 ||
@@ -1256,27 +1250,33 @@ static void check_developer(void){
     tap_at(420,164);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
+    bool previous_internal=xt30_internal();
+    xt30_set_internal(true);
     tap_at(195,restart_y);solis_restart_state=REBOOT_XT30;tap_at(320,202);
-    snap("restart-busy");
-    if(sim_resets!=resets)abort();
-    solis_restart_state=REBOOT_IDLE;tap_at(320,202);
     if(sim_resets!=resets+1 || sim_requests!=requests)abort();
     dismiss();
     tap_at(310,164);
-    solis_restart_state=REBOOT_XT30;tap_at(320,202);
-    if(sim_requests!=requests || sim_resets!=resets+1)abort();
+    solis_restart_state=REBOOT_XT30;
 #ifdef SOLIS_DEV_SLOT
-    xt30_set_internal(true);
-    if(restart_allowed(RESTART_APP) || restart_allowed(RESTART_FACTORY))abort();
-    solis_dev_ready=false;tap_at(320,202);
+    // Only the local button may proceed with unknown or occupied ports.
+    solis_dev_ready=true;
+    xt30_set_internal(false);
+    for(unsigned state=REBOOT_PENDING;state<=REBOOT_XT30;state++){
+        if(state==REBOOT_IDLE)continue;
+        solis_restart_state=(restart_state_t)state;
+        firmware_upgrade_trigger();
+    }
+    solis_restart_state=REBOOT_IDLE;
+    solis_dev_ready=false;
+    firmware_upgrade_trigger();
     if(sim_requests!=requests || sim_resets!=resets+1)abort();
-    solis_dev_ready=true;sim_request_ok=false;tap_at(320,202);
+    solis_restart_state=REBOOT_XT30;
+    xt30_set_internal(true);
+    sim_request_ok=false;tap_at(320,202);
     if(sim_requests!=requests+1 || sim_resets!=resets+1)abort();
     sim_request_ok=true;tap_at(320,202);
     if(sim_requests!=requests+2 || sim_resets!=resets+2)abort();
-    xt30_set_internal(false);
 #else
-    solis_restart_state=REBOOT_IDLE;
     if(ertc_bpr_data_read(ERTC_DT20))abort();
     tap_at(320,202);
     if(sim_requests!=requests || sim_resets!=resets+2 ||
@@ -1294,23 +1294,24 @@ static void check_developer(void){
     tap_at(300,230);if(!prompt)abort();
     snap("factory");tap_at(140,202);
     if(prompt || sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    tap_at(420,230);solis_restart_state=REBOOT_XT30;tap_at(320,202);
-    if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    solis_restart_state=REBOOT_IDLE;
-#ifdef SOLIS_DEV_SLOT
-    solis_dev_ready=false;tap_at(320,202);
-    if(sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    solis_dev_ready=true;
-#endif
+    tap_at(420,230);solis_restart_state=REBOOT_MPPT;
     sim_erase_ok=false;tap_at(320,202);
     if(sim_factory_erases!=erases+1 || sim_resets!=resets+2)abort();
     tap_at(140,202);sim_erase_ok=true;
-    tap_at(300,230);tap_at(320,202);
+    solis_restart_state=REBOOT_XT30;tap_at(300,230);tap_at(320,202);
     if(sim_factory_erases!=erases+2 || sim_resets!=resets+3 || sim_requests!=before_factory)abort();
 #ifndef SOLIS_DEV_SLOT
     if(ertc_bpr_data_read(ERTC_DT20))abort();
 #endif
     dismiss();
+#ifdef SOLIS_DEV_SLOT
+    // The same USB request that external XT30 blocks is allowed for the pack.
+    solis_dev_ready=true;
+    firmware_upgrade_trigger();
+    if(sim_requests!=before_factory+1 || sim_resets!=resets+4)abort();
+#endif
+    xt30_set_internal(previous_internal);
+    solis_restart_state=REBOOT_IDLE;
 }
 void next_theme(void){
     unsigned saves=sim_config_saves;

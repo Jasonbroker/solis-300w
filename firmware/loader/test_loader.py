@@ -283,9 +283,14 @@ class TestLoader(unittest.TestCase):
             self.assertIn('<developer_request>',entry)
             self.assertNotIn('flash_sector_erase',entry)
             self.assertNotIn('flash_unlock',entry)
-            for name in ('bg_selector','usb_upgrade'):
-                calls=subprocess.check_output([prefix+'objdump','-r',OUT/target/(name+'.c.o')],text=True)
-                self.assertIn('firmware_upgrade_trigger',calls)
+            calls=subprocess.check_output([prefix+'objdump','-r',OUT/target/'usb_upgrade.c.o'],text=True)
+            self.assertIn('firmware_upgrade_trigger',calls)
+            if not control:
+                manual=subprocess.check_output([prefix+'objdump','-d','--disassemble=restart_confirm',
+                                                OUT/target/'app.elf'],text=True)
+                self.assertIn('<developer_request>',manual)
+                self.assertIn('<developer_switch>',manual)
+                self.assertNotIn('<firmware_upgrade_trigger>',manual)
             self.assertNotIn('factory_bl_restart',entry)
             self.assertNotIn('factory_bl_restart',calls)  # usb_upgrade.c
             code=subprocess.check_output([prefix+'objdump','-d',OUT/target/'app.elf'],text=True)
