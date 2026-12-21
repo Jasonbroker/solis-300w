@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] in (19,29,44,45,48,49,50):
+        if header[8] in (19,29,44,45,48,49,50,51):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48, 49, 50),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48, 49, 50, 51),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -130,26 +130,39 @@ def bus_report(dev, hz, pages):
                 print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
                       f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
                 print('  累计', counts)
-    if pages == 50:
+    if pages==51:
+        p=page(50-STAMP_PAGES)
+        if p[15]==0x36334c4d:
+            for i in range(3):
+                total,failed=p[2*i:2*i+2]
+                if total:
+                    print(f'USB{i+1} 到期字段成功 {total-failed}/{total} ({100*(total-failed)/total:.4f}%)')
+            if p[6]:
+                print(f'BQ 详情整笔 {p[6]} 次，失败 {p[7]}，最长 {p[8]} µs，超过 30 ms {p[9]} 次')
+            else:
+                print('BQ 详情尚未采样')
+            print(f'LVGL 累计 {p[10]} 轮，最长 {p[11]} µs，超过 50 ms {p[12]} 次，'
+                  f'GUI 执行/完成间隔超过 50 ms 各 {p[13]}/{p[14]} 次')
+    if pages in (50,51):
         p=page(49-STAMP_PAGES)
         if p[2] and not p[15]&1:
             print(f'GUI 窗口 {p[0]}–{p[1]} ms，{p[2]} 轮，最长完成间隔 {p[7]} ms，'
                   f'间隔/执行 ≥50 ms 各 {p[8]}/{p[9]} 次')
             print(f'  LVGL {p[12]} 轮，累计 {p[5]/1000:.1f} ms，最长 {p[6]/1000:.1f} ms，'
                   f'其余逻辑单轮最长 {p[13]/1000:.1f} ms，显示 {p[10]} 像素/{p[11]} 次提交')
-    if pages in (49,50):
+    if pages in (49,50,51):
         task_report(page)
     if pages == 32:
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages in (29,44,45,48,49,50):
+    if pages in (29,44,45,48,49,50,51):
         profile_report(page)
-    if pages in (44,45,48,49,50):
-        bq_report(page, pages in (48,49,50))
-    if pages in (45,48,49,50):
-        deadline_report(page, pages in (48,49,50))
-    if pages in (19,29,44,45,48,49,50):
+    if pages in (44,45,48,49,50,51):
+        bq_report(page, pages in (48,49,50,51))
+    if pages in (45,48,49,50,51):
+        deadline_report(page, pages in (48,49,50,51), pages==51)
+    if pages in (19,29,44,45,48,49,50,51):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)
@@ -193,7 +206,7 @@ def gauge_ops(services):
     return BQ_OPS + (('09 总压','详情命令','详情读数') if services else ())
 
 
-def deadline_report(page, services=False):
+def deadline_report(page, services=False, detail=False):
     ops = gauge_ops(services)
     for _ in range(4):
         p = page(21+len(ops))
@@ -202,8 +215,9 @@ def deadline_report(page, services=False):
     else:
         print('BQ 限时计数正在更新，本次未读')
         return
-    causes = ('50 ms 到期', 'NACK', '提前 STOP', '总线或中断错误', '循环耗尽')
-    print(f'BQ 单笔限时 50 ms，已发起 {p[1]} 笔，超时后确认已完成 {p[7]} 笔')
+    causes = ('预算到期', 'NACK', '提前 STOP', '总线或中断错误', '循环耗尽')
+    extra='（详情命令与应答共用 22 ms）' if detail else ''
+    print(f'BQ 单笔限时 50 ms{extra}，已发起 {p[1]} 笔，超时后确认已完成 {p[7]} 笔')
     print('  ' + '，'.join(f'{name} {p[i]}' for i, name in enumerate(causes, 2)))
     if 2 <= p[12] <= 6 and p[8] < len(ops):
         phase = {0:'DMA', 2:'TDIS', 64:'TDC', 128:'TCRLD', 32768:'BUSY'}.get(p[9], '?')

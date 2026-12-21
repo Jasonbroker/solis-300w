@@ -69,6 +69,18 @@ def check(slot, loader):
     for name in ('__wrap_i2c_memory_read_dma','i2c_memory_write_dma','__wrap_i2c_wait_end','bq_config_df_busy'):
         hook(name,transfer)
 
+    priority=3
+    def scheduler(cpu,pc,size,name):
+        nonlocal priority
+        if name=='uxTaskPriorityGet':
+            cpu.reg_write(UC_ARM_REG_R0,priority)
+        else:
+            priority=cpu.reg_read(UC_ARM_REG_R1)
+        cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
+    if 'detail_profile' in app:
+        hook('uxTaskPriorityGet',scheduler)
+        hook('vTaskPrioritySet',scheduler)
+
     def tick(ms):
         put(u,app['xTickCount'],(0xfffff800+ms)&0xffffffff)
     def run(ms):
@@ -76,6 +88,7 @@ def check(slot, loader):
         tick(ms)
         call('acquisition_gauge_tick')
         call('bq_view_poll',1,1)
+        assert priority==3
         call('acquisition_dispatch')
         return ops.copy()
 
@@ -140,6 +153,11 @@ def check(slot, loader):
         cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
     for name in ('solis_sw6306_sample','I2C2_ReadBytes','I2C3_ReadBytes','I2C4_SW_ReadBytes'):
         hook(name,wire)
+    sleep=0
+    def power_state(cpu,*args):
+        cpu.reg_write(UC_ARM_REG_R0,sleep)
+        cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
+    hook('sleep_ctrl_get_state',power_state)
     clock=0x2005b200
     for bus in range(3):
         stamps.clear()
@@ -152,6 +170,14 @@ def check(slot, loader):
         assert [t for t,m in stamps if m&1]==list(range(0,4100,200))
         assert [t for t,m in stamps if m&2]==([0,50,2050,4050] if bus==0 else [0,2000,4000])
         assert [t for t,m in stamps if m&4]==[0,2000,4000]
+        stamps.clear()
+        for ms,sleep,control in [(6100,1,0),(8100,2,0),(8150,0,0),(10150,2,1)]:
+            tick(ms)
+            put(u,clock,word(u,app['xTickCount']))
+            call('port_sample',clock,bus,control)
+        sleep=0
+        assert [t for t,m in stamps if m&2]==[6100,8150,10150],stamps
+        assert stamps[1][1]&5==5,stamps  # V/I and NTC stay scheduled
     print('AB'[slot],'three ports, grouped V/I, 2s IC and NTC, immediate IC retry OK')
 
 if __name__=='__main__':

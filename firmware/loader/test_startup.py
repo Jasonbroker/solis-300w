@@ -401,7 +401,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15,18,19,23,29,32,44,45,48,49,50) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18,19,23,29,32,44,45,48,49,50,51) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -442,7 +442,7 @@ def run(slot, loader):
             put(cpu, app['xTickCount'], 10000)
             assert call('__wrap_i2c_wait_end', h) == 0
             assert word(cpu, call('startup_page', 10)) == 3
-            if pages == 50:
+            if pages in (50,51):
                 # Publish a complete GUI window over a DWT wrap. The whole
                 # loop is 60 ms but only 20 ms is inside lv_timer_handler.
                 put(cpu,DWT+4,0xffff0000)
@@ -457,12 +457,18 @@ def run(slot, loader):
                 assert w[1:3]==(10000,2) and w[4:7]==(60000,20000,20000),w
                 assert w[8:14]==(1,1,4800,1,1,40000),w
                 assert w[15]==2
+                if pages==51:
+                    for duration in (30000,30001):
+                        cpu.reg_write(UC_ARM_REG_R1,int(duration>30000))
+                        call('detail_profile',288*duration)
+                    limits=struct.unpack('<16I',cpu.mem_read(call('startup_page',50),64))
+                    assert limits[6:13]==(2,1,30001,1,1,20000,0),limits
                 put(cpu, DWT+4, hz*6-124)
             if pages >= 15:
                 test_fault(cpu, app, call, h, port, rx, control)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
-            if pages in (19,23,29,44,45,48,49,50):
+            if pages in (19,23,29,44,45,48,49,50,51):
                 test_sample(cpu, app, call, h, port, rx)
             if pages == 32:
                 test_trace(cpu, app, call, h, port, rx, control)
@@ -490,11 +496,11 @@ def run(slot, loader):
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
-            if pages in (19,29,44,45,48,49,50):
+            if pages in (19,29,44,45,48,49,50,51):
                 assert 'USB3 50 ms 调度' in buf.getvalue() and 'ADC 未收齐' in buf.getvalue()
-            if pages in (45,48,49,50):
+            if pages in (45,48,49,50,51):
                 assert 'BQ 单笔限时 50 ms' in buf.getvalue()
-            if pages == 50:
+            if pages in (50,51):
                 assert 'GUI 窗口 0–10000 ms' in buf.getvalue()
                 assert '显示 4800 像素/1 次提交' in buf.getvalue()
             if pages == 23:

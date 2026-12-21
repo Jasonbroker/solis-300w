@@ -13,6 +13,9 @@ enum { POWER_DUE=1, IC_DUE=2, NTC_DUE=4 };
 typedef struct {
     uint32_t start, slot, power, ic, ntc, protocol, sbs, detect, balance, view, ina, ina_retry;
     bool retried, have_port;
+#ifdef SOLIS_SERVICES
+    bool ic_deferred;
+#endif
     uint8_t port;
 } port_clock_t;
 

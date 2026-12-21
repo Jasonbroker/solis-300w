@@ -17,6 +17,22 @@ typedef struct {volatile uint32_t cycles, start, epoch;} trace_clock;
 extern TaskHandle_t task_lvgl_gui_handle,task_breath_led_handle;
 static trace_clock owners[6];
 static volatile uint32_t pixels;
+// Lifetime high water marks. Each group has one writer. As for other USB
+// pages a read can be one in-flight operation behind another group.
+void detail_profile(unsigned cycles,int status){
+    volatile uint32_t *p=pages[LIMITS_PAGE];
+    if(status<0)return; // Deferred by the configuration owner, no request sent.
+    p[6]++;
+    if(status)p[7]++;
+    uint32_t us=cycles/288u+!!(cycles%288u);
+    if(us>p[8])p[8]=us;
+    if(us>30000)p[9]++;
+}
+void port_profile(unsigned bus,uint32_t mask,uint32_t success){
+    volatile uint32_t *p=pages[LIMITS_PAGE]+2*bus;
+    p[0]+=__builtin_popcount(mask);
+    p[1]+=__builtin_popcount(mask & ~success);
+}
 // GUI is the only writer. Publish a completed window so USB reads do not
 // mix a partially painted frame with a previous window. Units: ms and us.
 static uint32_t window[15], previous_end, render_start, render_cycles;
@@ -32,6 +48,16 @@ void gui_profile_render(bool begin){
 void gui_profile_end(uint32_t now,uint32_t cycles){
     uint32_t elapsed=cycles/288, render=render_cycles/288;
     uint32_t gap=now-previous_end;
+    volatile uint32_t *limits=pages[LIMITS_PAGE];
+    if(render_cycles){
+        uint32_t us=render_cycles/288u+!!(render_cycles%288u);
+        limits[10]++;
+        if(us>limits[11])limits[11]=us;
+        if(us>50000)limits[12]++;
+    }
+    if(cycles>50000u*288u)limits[13]++;
+    if(previous_end && gap>50)limits[14]++;
+    limits[15]=0x36334c4d;
     if(window[2] || previous_end){
         if(gap>window[7])window[7]=gap;
         if(gap>=50)window[8]++;
@@ -177,7 +203,8 @@ static observation reads[2];
 #ifdef SOLIS_SW1_GUARD
 // +51 showed a narrow interval between transmitting the register and the
 // repeated START on SW1. Keep the original SDK transaction and poll budget.
-// Leave scheduling enabled for address/ACK, the DMA receive and recovery.
+// Services also protect the address phase, with a separate TDIS deadline.
+// DMA receive and recovery always run with scheduling enabled.
 // The sole SW1 owner selects this timing only for its telemetry callback.
 static struct {
     bool armed, held;
@@ -194,13 +221,28 @@ static void guard_release(bool expired)
     xTaskResumeAll();
 }
 
+static void guard_enter(void)
+{
+    vTaskSuspendAll();
+    guard.armed=false;
+    guard.held=true;
+    guard.count++;
+    guard.polls=0;
+    guard.start=DWT->CYCCNT;
+}
+
 // Only the SDK application layer is compiled against this flag getter.
 // A stuck bus must not suspend scheduling through its entire timeout.
 flag_status solis_guard_flag_get(i2c_type *port,uint32_t flag)
 {
     flag_status value=i2c_flag_get(port,flag);
+#ifdef SOLIS_SERVICES
+    if(port==I2C2 && (flag==I2C_TDIS_FLAG || flag==I2C_TDC_FLAG) && guard.held &&
+       (DWT->CYCCNT-guard.start>=780u*288u || ++guard.polls>=16384u))
+#else
     if(port==I2C2 && flag==I2C_TDC_FLAG && guard.held &&
        (DWT->CYCCNT-guard.start>=450u*288u || ++guard.polls>=16384u))
+#endif
         guard_release(true);
     return value;
 }
@@ -246,6 +288,9 @@ void __wrap_i2c_transmit_set(i2c_type *port,uint16_t addr,uint8_t n,
         unsigned i=port==I2C3;
         observation *o=&reads[i];
         if(addr==0x78 && n==1 && mode==I2C_SOFT_STOP_MODE && start==I2C_GEN_START_WRITE){
+#if defined(SOLIS_SERVICES) && defined(SOLIS_SW1_GUARD)
+            if(!i && guard.armed && !__get_IPSR() && running==&owners[0])guard_enter();
+#endif
             o->stage=1;
             o->epoch=owners[i].epoch;
             o->start=DWT->CYCCNT;
@@ -270,12 +315,7 @@ void __wrap_i2c_data_send(i2c_type *port,uint8_t data)
         if(o->stage==1){
 #ifdef SOLIS_SW1_GUARD
             if(!i && guard.armed && !__get_IPSR() && running==&owners[0]){
-                vTaskSuspendAll();
-                guard.armed=false;
-                guard.held=true;
-                guard.count++;
-                guard.polls=0;
-                guard.start=DWT->CYCCNT;
+                guard_enter();
             }
 #endif
             unsigned epoch=owners[i].epoch;

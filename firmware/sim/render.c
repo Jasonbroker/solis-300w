@@ -16,6 +16,41 @@ static void flush(lv_disp_drv_t*d,const lv_area_t*a,lv_color_t*c){
  for(int y=a->y1;y<=a->y2;y++)for(int x=a->x1;x<=a->x2;x++)pix[y*480+x]=*c++;
  lv_disp_flush_ready(d);
 }
+#ifdef SOLIS_DEV_SLOT
+#include "refresh_slice.h"
+#include <assert.h>
+static void check_slices(void){
+ lv_disp_t *d=lv_disp_get_default();
+ static lv_color_t expected[480*320];
+ lv_refr_now(NULL);
+ memcpy(expected,pix,sizeof pix);
+ memset(pix,0,sizeof pix);
+ lv_obj_invalidate(lv_scr_act());
+ lv_timer_set_cb(d->refr_timer,refresh_slice);
+ for(unsigned i=0;i<20;i++){
+  pixels_sent=0;
+  lv_tick_inc(20);
+  lv_timer_handler();
+  assert(pixels_sent==SLICE_PIXELS);
+ }
+ assert(memcmp(expected,pix,sizeof pix)==0);
+ lv_obj_t *home=lv_scr_act(),*other=lv_obj_create(NULL);
+ lv_scr_load(other);
+ refresh_slice(d->refr_timer);
+ lv_scr_load(home);
+ lv_obj_del(other);
+ for(unsigned i=0;i<60;i++){
+  if(!d->inv_p && painting.next==painting.count)break;
+  pixels_sent=0;
+  refresh_slice(d->refr_timer);
+  assert(pixels_sent<=SLICE_PIXELS);
+  if(i==12)lv_obj_invalidate(g_scui.cap_val[1]);
+ }
+ assert(!d->inv_p && painting.next==painting.count);
+ assert(memcmp(expected,pix,sizeof pix)==0);
+ puts("Sliced LCD: full frame, page replacement and pending invalidation OK");
+}
+#endif
 // Count actual LVGL flush rectangles, not desktop time or estimated MCU cycles.
 // Warm up each scenario first, including 60 samples of power history.
 static void bench_home(void){
@@ -54,6 +89,9 @@ int main(int argc,char **argv){
  lv_init();lv_disp_draw_buf_t db;lv_disp_draw_buf_init(&db,buf,NULL,480*40);
  lv_disp_drv_t drv;lv_disp_drv_init(&drv);drv.hor_res=480;drv.ver_res=320;drv.draw_buf=&db;drv.flush_cb=flush;lv_disp_drv_register(&drv);
  guider_ui.screen_C=lv_scr_act();screen_C_ui_build(&guider_ui);bg_selector_set_main_screen_only(guider_ui.screen_C);
+#ifdef SOLIS_DEV_SLOT
+ if(argc==2 && !strcmp(argv[1],"--slices")){check_slices();return 0;}
+#endif
  if(argc>=3){
   solis_balance_t active=solis_get_balance();
   if(argc==6 && (active.blue!=atoi(argv[4]) || active.green!=atoi(argv[5])))abort();

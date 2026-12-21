@@ -278,9 +278,16 @@ void bq_view_poll(bool online,bool slot)
     unsigned f=__builtin_ctz(jobs);
     uint32_t bit=BQ_BIT(f);
     uint8_t bytes[32];
+    // Match GUI priority only for one detail command and its response.
+    // Keep interrupts and the RTOS tick live. Restore before decoding.
+    UBaseType_t previous=uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL,configMAX_PRIORITIES-1);
     bus_begin(P_SBS);
+    uint32_t started=DWT->CYCCNT;
     int status=power_detail_read(f,bytes);
+    detail_profile(DWT->CYCCNT-started,status);
     bus_end(P_SBS);
+    vTaskPrioritySet(NULL,previous);
     if(status<0)return;
     taskENTER_CRITICAL();
     if(epoch==visit){

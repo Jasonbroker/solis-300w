@@ -13,7 +13,9 @@ enum { BQ_STEPS=14 };
 enum { BQ_PAGES=BASE_PROFILE_PAGES+BQ_STEPS+1 };
 #ifdef SOLIS_BQ_DEADLINE
 #ifdef SOLIS_SERVICES
-enum { TASK_PAGE=BQ_PAGES+1, GUI_PAGE=TASK_PAGE+1, BUS_PROFILE_PAGES=GUI_PAGE+1 };
+enum { TASK_PAGE=BQ_PAGES+1, GUI_PAGE=TASK_PAGE+1, LIMITS_PAGE=GUI_PAGE+1, BUS_PROFILE_PAGES=LIMITS_PAGE+1 };
+void detail_profile(unsigned cycles,int status);
+void port_profile(unsigned bus,uint32_t mask,uint32_t success);
 void gui_profile_render(bool begin);
 void gui_profile_end(uint32_t now,uint32_t cycles);
 void task_profile_flush(uint32_t pixels);

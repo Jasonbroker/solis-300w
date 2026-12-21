@@ -44,6 +44,7 @@ def check(slot,loader):
         assert magic==0x32354753
         return values
 
+    early='detail_profile' in app
     def run(case,port=I2C2,addr=0x78,clock=SLOW,owner=2):
         call('bus_switch',owner)
         before=stats()
@@ -61,7 +62,7 @@ def check(slot,loader):
 
         def tx(cpu,*_):
             record(cpu,'register')
-            elapsed={'late':455,'frozen':0}.get(case,296)
+            elapsed={'late':785 if early else 455,'frozen':0}.get(case,296)
             put(cpu,DWT,(0xffff0000+288*elapsed)&0xffffffff)
 
         def resume(cpu,*_):
@@ -85,10 +86,10 @@ def check(slot,loader):
         counts=stats()
         delta=[n-m for n,m in zip(counts,before)]
         active=port==I2C2 and addr==0x78 and clock==SLOW and owner==2
-        armed=int(active and case not in ('busy','nack'))
+        armed=int(active and case!='busy' and (early or case!='nack'))
         assert delta[:4]==[armed,armed,int(case in ('late','frozen')),int(active and result!=0)],(case,delta,events)
         expected_events=[]
-        if case!='busy':expected_events.append(('write',0))
+        if case!='busy':expected_events.append(('write',armed if early else 0))
         if case not in ('busy','nack'):expected_events.append(('register',armed))
         if armed and case!='ok':expected_events.append(('resume',1))
         if not result:expected_events.append(('read',armed if case=='ok' else 0))
@@ -103,7 +104,7 @@ def check(slot,loader):
     run('ok',port=I2C3,owner=3)
     run('ok',owner=3)
     run('ok',clock=STOCK)
-    assert stats()==[5,5,2,4,455*288],stats()
+    assert stats()==([6,6,2,4,785*288] if early else [5,5,2,4,455*288]),stats()
     print('Guard', 'AB'[slot], 'SDK ACK, DMA enabled before release, error exits, DWT wrap, late/frozen, BQ, USB2, wrong task, stock OK')
     # Start at the actual ADC callback, then interrupt the calling task
     # after the SDK armed DMA but before its first call to wait_end.

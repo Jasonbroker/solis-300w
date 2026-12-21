@@ -6,6 +6,7 @@
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
 #include "thermal.h"
+#include "refresh_slice.h"
 #endif
 #endif
 #ifdef SOLIS_BOOT_TRACE
@@ -521,6 +522,9 @@ void task_lvgl_gui_func(void *pvParameters)
        drv->flush_cb && drv->flush_cb != flush_area) {
         panel_flush = drv->flush_cb;
         drv->flush_cb = flush_area;
+#ifdef SOLIS_SERVICES
+        lv_timer_set_cb(display->refr_timer, refresh_slice);
+#endif
     }
 #endif
     BOOT_STEP(14);
@@ -550,7 +554,11 @@ void task_lvgl_gui_func(void *pvParameters)
     {
         startup_gui_begin();
         /* 普通应用首次点亮背光，BL2 分区应用从启动亮度过渡到用户亮度。 */
-        if(!bk_lighted && g_lcd_first_flush_done)
+        if(!bk_lighted && g_lcd_first_flush_done
+#ifdef SOLIS_SERVICES
+           && painting.next==painting.count
+#endif
+        )
         {
             startup_mark(GUI_FLUSHED);
 #ifdef SLOT_PANEL_HANDOFF
@@ -1457,14 +1465,17 @@ void task_i2c_sw_func(void *pvParameters)
 	
 	vTaskDelay(pdMS_TO_TICKS(100));
     /* 显式初始化Dev3快充协议开关(全开),防止sw6306_init因I2C错误提前返回时遗漏 */
+#ifndef SOLIS_SERVICES
     vTaskSuspendAll();
+#endif
     bus_begin(P_INIT_SW3);
     startup_mark(SW3_BEGIN);
     PORT_INIT(3);
     startup_mark(SW3_END);
     bus_end(P_INIT_SW3);
-//    sw6306_set_default_protocol(&SW6306_Dev3);
+#ifndef SOLIS_SERVICES
     xTaskResumeAll();
+#endif
 
 #ifdef SOLIS_SCHEDULED
     port_clock_t clock=port_clock_init(xTaskGetTickCount());

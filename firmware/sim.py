@@ -41,4 +41,5 @@ for dev in ((0,) if slot else (0,1)):
   sp.run([str(binary),hex(stored),str(theme)],cwd=work,check=True,timeout=5)
  for code,blue,green in [(0x00,4,3),(0xff,4,3),(0x80,0,0),(0x95,2,5),(0xd5,2,5),(0xa3,4,3),(0xb6,6,6),(0xb7,4,3)]:
   sp.run([str(binary),'0xd6','1',hex(code),str(blue),str(green)],cwd=work,check=True,timeout=5)
+ if slot:sp.run([str(binary),"--slices"],cwd=work,check=True,timeout=5)
  sp.run([str(binary)],cwd=work,check=True,timeout=50)

@@ -10,6 +10,9 @@
 #include "i2c.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#ifdef SOLIS_SERVICES
+#include "sleep_ctrl.h"
+#endif
 
 _Static_assert(configTICK_RATE_HZ==1000 && sizeof(TickType_t)==4,"50 ms clock requires 32-bit ms ticks");
 // Grouped ADC v1. Bits 0..2 request electrical, die and external temperature.
@@ -135,7 +138,17 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     uint8_t system=!!direction.failed;
     if(bus==2)bus_end(P_STATUS);
     if(control_active)mask|=PORT_VI;
-    if(c->retried)mask|=PORT_IC;
+    // Only the home view subscribes to die temperature. In deep sleep
+    // idle converters are locked. Leave the request pending until wake
+    // or a link change, without publishing a sample or touching the fan.
+    bool idle=!control_active && c->have_port && !v->port.link && v->port.direction==2;
+    if(idle && sleep_ctrl_get_state()==SLEEP_STATE_SLEEP){
+        c->ic_deferred=true;
+        mask&=~PORT_IC;
+    }else{
+        if(c->retried || c->ic_deferred)mask|=PORT_IC;
+        c->ic_deferred=false;
+    }
     uint8_t due=(mask>>2)&7;
     if(!bus && due)startup_mark(SW1_ADC_BEGIN);
     if(bus==2)bus_begin(P_ADC);
@@ -153,6 +166,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     if(bus==2 && protocol)bus_end(P_PROTOCOL);
     power_result result={link.ok|direction.ok|adc.ok|proto.ok,
                          link.failed|direction.failed|adc.failed|proto.failed};
+    port_profile(bus,mask,result.ok);
     acquisition_publish(bus,v,result,c->start);
 #else
     uint8_t port=sw6306_read_port_status(dev);

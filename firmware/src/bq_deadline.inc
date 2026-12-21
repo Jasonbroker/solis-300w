@@ -35,6 +35,17 @@ static void gauge_event(unsigned cause,i2c_handle_type *h,uint32_t phase,uint32_
     p[0]++;
 }
 
+static bool gauge_expired(void)
+{
+#ifdef SOLIS_SERVICES
+    // A single detail call includes both the command and reply. Leave
+    // headroom for DMA abort, recovery and validation on the way out.
+    if(bq.step==15 || bq.step==16)
+        return DWT->CYCCNT-starts[P_SBS].wall>=22000u*288u;
+#endif
+    return gauge_elapsed()>=BQ_BUDGET;
+}
+
 static unsigned gauge_fault(uint32_t sts,i2c_status_type error)
 {
     if((sts&I2C_ACKFAIL_FLAG) || error==I2C_ERR_ACKFAIL)return NACK;
@@ -65,7 +76,7 @@ i2c_status_type solis_bq_wait_flag(i2c_handle_type *h,uint16_t address,
         // Before START a STOP can belong to the previous transfer.
         unsigned cause=idle?0:gauge_fault(sts,h->error_code);
         if(!cause && !idle && (sts&I2C_STOPF_FLAG))cause=EARLY_STOP;
-        if(!cause && gauge_elapsed()>=BQ_BUDGET)cause=LIMIT;
+        if(!cause && gauge_expired())cause=LIMIT;
         if(!cause){
             if(idle?!(sts&flag):(sts&flag)){
                 if(flag==I2C_TDC_FLAG || flag==I2C_TCRLD_FLAG)timed_dma=h;
@@ -90,12 +101,12 @@ bool solis_bq_wait_end(i2c_handle_type *h,uint32_t timeout,i2c_status_type *resu
         // STOP is expected here. Only the SDK IRQ can confirm completion.
         uint32_t sts=h->i2cx->sts;
         unsigned cause=gauge_fault(sts,h->error_code);
-        if(!cause && gauge_elapsed()>=BQ_BUDGET)cause=LIMIT;
+        if(!cause && gauge_expired())cause=LIMIT;
         if(!cause && !timeout--)cause=COUNT_LIMIT;
         if(h->status==SDK_END){
             *result=h->error_code;
             if(*result!=I2C_OK)gauge_event(gauge_fault(0,*result),h,0,sts);
-            else if(gauge_elapsed()>=BQ_BUDGET)gauge_event(LATE_OK,h,0,sts);
+            else if(gauge_expired())gauge_event(LATE_OK,h,0,sts);
             return true;
         }
         if(cause){

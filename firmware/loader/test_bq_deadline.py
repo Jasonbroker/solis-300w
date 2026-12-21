@@ -44,11 +44,11 @@ def check(slot, loader):
         put(u, DWT, (0xffff0000 + 288*us) & 0xffffffff)  # include wrap
 
     def run(flags, expect, *, t=350, pre=2, begin=0, budget=0xfffff, write=False,
-            dma=None, cause=0, scope=True, address=0x16, owner=2):
+            dma=None, cause=0, scope=True, address=0x16, owner=2, detail=False):
         before = page()
         at(0)
         call('bus_switch', 2)
-        reg = 0 if write else 0x12
+        reg = 0 if write else 0x18 if detail else 0x12
         if scope:
             call('bus_begin', 7)
             if write:
@@ -116,12 +116,15 @@ def check(slot, loader):
             assert after[0] % 2 == 0 and after[1] == before[1]+1
             assert [after[i]-before[i] for i in range(2,8)] == [int(i==cause) for i in range(2,8)], after
             if 2 <= cause <= 6:
-                assert after[12] == cause and after[8] == (8 if write else 4)
+                assert after[12] == cause and after[8] == (8 if write else 16 if detail else 4)
                 assert after[9] == (0 if dma else {1:32768, 2:2, 4:128 if write else 64}[expect])
                 if sent and not dma:
                     assert len(polls) == (budget+1 if cause==6 else 1)
         return after
 
+    if 'detail_profile' in app:
+        run(0x8040, 4, t=22000, cause=2, detail=True)
+        run(0x8040, 0, t=21999, detail=True)
     for extra in (dict(scope=False), dict(owner=3), dict(address=0x78)):
         run(0x30, 4, budget=7, **extra)  # unmodified SDK path consumes all checks
     run(0, 1, pre=0x8000, begin=50000, cause=2)
