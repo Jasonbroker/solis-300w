@@ -21,3 +21,5 @@ __pycache__/
 firmware/deps/power-core/include/
 !firmware/deps/power-core-scheduled/libsolis_power.a
 firmware/deps/power-core-scheduled/include/
+!firmware/deps/power-core-bq-profile/libsolis_power.a
+firmware/deps/power-core-bq-profile/include/

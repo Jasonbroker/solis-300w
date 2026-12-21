@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] in (19,29):
+        if header[8] in (19,29,44):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -134,9 +134,11 @@ def bus_report(dev, hz, pages):
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages == 29:
+    if pages in (29,44):
         profile_report(page)
-    if pages in (19,29):
+    if pages == 44:
+        bq_report(page)
+    if pages in (19,29,44):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)
@@ -169,6 +171,49 @@ def bus_report(dev, hz, pages):
             print(f'  恢复时 SDA 释放至数字高电平（含程序开销）最快 {best}，'
                   f'≤0.5/1/2/4/>4 µs 分桶 {"/".join(map(str,p[8:13]))}，'
                   f'未见高电平 {p[13]}，跳过 {p[4]}，计时异常 {p[5]}')
+
+
+BQ_OPS = ('0D 电量', '0F 剩余容量', '10 满充容量', '17 循环', '12 放空时间', '13 充满时间',
+          '0A 电流', '4F 健康度', '54 发状态命令', '54 读状态', '71 发单体命令', '71 读 C1–4',
+          '7B 发单体命令', '7B 读 C5–6')
+
+
+def bq_report(page):
+    # Only read the RAM snapshots. Never retry a bus operation or a write.
+    for _ in range(4):
+        s = page(34)
+        if s[0] & 1:
+            continue
+        rows = [page(20+i) for i in range(len(BQ_OPS))]
+        if page(34)[0] == s[0]:
+            break
+    else:
+        print('BQ 分项快照跨轮，已舍弃此次读数')
+        return
+    print(f'BQ 常规轮询 {s[1]} 轮，未计 {s[2]} 轮，累计溢出跳过 {s[8]} 笔。单位 ms。')
+    if not s[1]:
+        return
+    print(f'  驱动返回 NACK {s[9]}，超时 {s[10]}，其他错误 {s[11]}。'
+          f'驱动成功后短帧 {s[12]}，PEC 错 {s[13]}，帧头错 {s[14]}。')
+    print('  操作  次数  I²C错误  帧异常  平均  平均在核  最长  最长时在核  ≥50/200 ms')
+    for name, p in zip(BQ_OPS, rows):
+        if p[0]:
+            print(f'  {name}  {p[0]}  {p[1]}  {p[2]}  {p[3]/p[0]/1000:.3f}  {p[4]/p[0]/1000:.3f}  '
+                  f'{p[5]/1000:.3f}  {p[6]/1000:.3f}  {p[7]}/{p[15]}')
+    print(f'BQ 最慢第 {s[3]} 轮，开始于 {s[7]} ms，总耗时 {s[4]/1000:.3f}，'
+          f'在核 {s[5]/1000:.3f}，离核 {(s[4]-s[5])/1000:.3f}')
+    print('  操作  整笔  在核  离核  发起/等待/收尾（各项括号内为在核）  结果')
+    wall, run = s[4], s[5]
+    for i, (name, p) in enumerate(zip(BQ_OPS, rows)):
+        if not s[6] & (1 << i):
+            continue
+        wall -= p[11]
+        run -= p[14]
+        parts = ' / '.join(f'{(p[j]-a)/1000:.3f}({(p[j+3]-b)/1000:.3f})'
+                           for j, a, b in ((9,0,0), (10,p[9],p[12]), (11,p[10],p[13])))
+        result = {0:'完成', 256:'短帧', 257:'PEC 错', 258:'帧头错'}.get(p[8], f'I²C 返回 {p[8]}')
+        print(f'  {name}  {p[11]/1000:.3f}  {p[14]/1000:.3f}  {(p[11]-p[14])/1000:.3f}  {parts}  {result}')
+    print(f'  传输外（含处理及计时取整） {wall/1000:.3f}，在核 {run/1000:.3f}')
 
 
 def profile_report(page):

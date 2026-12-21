@@ -20,7 +20,7 @@ def api_digest(folder):
     return hashlib.sha256(json.dumps(declarations, sort_keys=True).encode()).hexdigest()
 
 
-def beta_library(package, api, prefix, scheduled=False):
+def beta_library(package, api, prefix, scheduled=False, bq_profile=False):
     manifest = json.loads((package/'manifest.json').read_text())
     if manifest['abi'] != 3 or manifest['target'] != 'AT32F435ZMT7-m4f-hard-short-enums':
         raise ValueError('Incompatible Power Core package, expected V7 ABI 3')
@@ -37,8 +37,16 @@ def beta_library(package, api, prefix, scheduled=False):
         raise ValueError('Unexpected Power Core archive')
     exported = subprocess.check_output([prefix+'nm','-g','--defined-only',lib], text=True)
     entries = re.findall(r'^[0-9a-f]+ ([A-Z]) (.+)$', exported, re.M)
+    if bq_profile and not scheduled:
+        raise ValueError('BQ profiling requires scheduled sampling')
     if scheduled:
-        if (manifest.get('extensions')!=['solis_sw6306_sample:1'] or
+        extensions = ['solis_sw6306_sample:1']
+        if bq_profile:
+            extensions.append('solis_bq_trace:1')
+        imports = subprocess.check_output([prefix+'nm','-u',lib], text=True).split()
+        if ('solis_bq_trace' in imports) != bq_profile:
+            raise ValueError('Mismatched BQ trace callback')
+        if (manifest.get('extensions')!=extensions or
                 ('T','solis_sw6306_sample') not in entries):
             raise ValueError('Scheduled sampling requires grouped ADC v1')
         entries.remove(('T','solis_sw6306_sample'))

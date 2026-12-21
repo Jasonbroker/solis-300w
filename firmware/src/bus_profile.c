@@ -8,7 +8,7 @@
 #include "task.h"
 
 static volatile uint32_t pages[BUS_PROFILE_PAGES][16];
-_Static_assert(P_COUNT==8 && BUS_PROFILE_PAGES==10,"USB diagnostic layout");
+_Static_assert(P_COUNT==8 && BASE_PROFILE_PAGES==10,"USB diagnostic layout");
 const volatile uint32_t *bus_profile_page(unsigned i){return pages[i];}
 
 extern TaskHandle_t task_i2c_sw_handle, task_i2c_hw2_handle, task_i2c_hw3_handle;
@@ -44,12 +44,25 @@ static stamp sample(unsigned phase)
     return (stamp){now,run};
 }
 
-void bus_begin(unsigned phase){starts[phase]=sample(phase);}
+#ifdef SOLIS_BQ_PROFILE
+#include "bq_profile.inc"
+#endif
+
+void bus_begin(unsigned phase)
+{
+    starts[phase]=sample(phase);
+#ifdef SOLIS_BQ_PROFILE
+    if(phase==P_SBS)bq_begin();
+#endif
+}
 void bus_end(unsigned phase)
 {
     stamp a=starts[phase], b=sample(phase);
     volatile uint32_t *p=pages[phase/2]+(phase%2)*8;
     uint32_t wall=(b.wall-a.wall)/288, run=(b.run-a.run)/288;
+#ifdef SOLIS_BQ_PROFILE
+    if(phase==P_SBS && !bq_finish(wall,run)){p[7]++;return;}
+#endif
     if(p[1]>0xffffffffu-wall || p[2]>0xffffffffu-run || run>wall){p[7]++;return;}
     p[1]+=wall;
     p[2]+=run;
