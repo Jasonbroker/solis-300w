@@ -47,7 +47,7 @@ void acquisition_init(acq_callback home)
     }
     request_open(METER,METER_VI,0,home,NULL,NULL);
     request_open(METER,METER_VI,0,NULL,NULL,NULL);
-    request_open(BOARD_ADC,ADC_TEMPS,2000,home,NULL,NULL);
+    // Feed the thermal service at the ADC filter cadence, without GUI notifications.
     request_open(BOARD_ADC,ADC_TEMPS,0,NULL,NULL,NULL);
     request_open(GAUGE,BQ_AMPS|BQ_VOLTS|BQ_CELLS_MV|BQ_OPER|BQ_SOC|BQ_LEFT|
                  BQ_EMPTY_MIN|BQ_FULL_MIN,0,home,NULL,NULL);

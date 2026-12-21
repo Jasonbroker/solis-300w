@@ -21,6 +21,9 @@ flowchart TB
   N --> HOME
   N --> PAGE
   V --> CTRL
+  V --> TEMP[板载温控服务]
+  TEMP -->|500 ms · 辅助任务| FAN[风扇]
+  TEMP -->|2 秒 · GUI 任务| DISPLAY[首页与温度详情]
 ```
 
 ## 接入页面
@@ -40,6 +43,13 @@ request_close(GAUGE, h);
 - `valid` 表示曾成功读取，`failed` 表示最近一次尝试失败，`last_ms` 只在成功时更新。失败按原周期与 1 秒中较短者重试。端口换插立即清空电气量和协议，BQ 离线清掉该包缓存。
 - `request_once` 可以合并常规字段的一次性读取。详情页静态块另用页面代次队列，离开后丢弃迟到的结果。配置请求与遥测共用总线执行者，解锁、写入和数据闪存操作期间暂停 BQ 遥测。
 - 首页端口显示允许电气量沿用最多 3 秒。重启判断要求方向、电气量及电表在 500 ms 内有效。电池卡按通知最快 200 ms 更新，1 秒兜底。界面刷新不触发硬件读取。
+
+## 温控订阅
+
+[温控服务](../firmware/service/thermal.h) 只消费板载 ADC 的滤波结果。六路 MOS 与 MCU 共用一次采集。每个任务用 `thermal_subscribe` 建立自己的订阅，在本任务调用 `thermal_dispatch`。首次有效样本直接交付，此后用 FreeRTOS 时钟分别限频。只交付最新样本，暂停后不补发。回调在读取快照后执行，参数仅在本次调用内有效。
+
+- 辅助任务每轮约 500 ms 取一次六路 MOS 的最高温，MCU 温度不参与风扇决策。保留开机自检、启用开关、原阈值和 5°C 回差。GUI 暂停不影响风扇。
+- 首页和温度详情共用 2 秒显示快照。电流、电压刷新不再读取板载 ADC。SW6306 的 IC 与外接 NTC 继续走各端口的采集策略。
 
 ## 默认策略
 
@@ -62,7 +72,7 @@ request_close(GAUGE, h);
 | SW6306 × 3 | IC、外接 NTC | 2 秒，IC 失败下一拍额外重试一次 |
 | SW6306 × 3 | 协议、异常、库仑计 | 协议 1 秒及插拔时，异常 1 秒、库仑计 5 秒仅按需 |
 | INA226 | 总线电压、XT30 支路电流、功率 | 200 ms 成组读取 |
-| 板载 ADC | 六路 NTC、MCU 温度 | 控制侧 10 ms 检查转换完成，首页订阅 2 秒，与控制合并 |
+| 板载 ADC | 六路 NTC、MCU 温度 | 10 ms 检查转换完成，风扇约 500 ms、界面 2 秒独立交付 |
 
 BQ 每轮在到期的电流、总压、单体及运行状态之外，最多读一个慢速字和一个详情块。I²C2 同时承担 USB1。总线事务仍有耗时，表内数字是目标周期。BQ 在线时优先采用 BQ 电压和电流。未连接时使用原 INA226 总线电压路径，XT30 内置电源模式使用支路电流，外部端口模式沿用电池侧估算。软件不能据此判定接在前板还是背板。
 
@@ -82,6 +92,8 @@ python3 loader/test_loader.py
 python3 loader/test_panel.py
 cc -std=c11 -Wall -Wextra -Werror service/subscriptions.c service/test_subscriptions.c -o /tmp/solis-subscriptions
 /tmp/solis-subscriptions
+cc -std=c11 -Wall -Wextra -Werror service/test_thermal.c -o /tmp/solis-thermal
+/tmp/solis-thermal
 ```
 
 ARM 仿真验证实际链接后的两区固件，外设用模拟响应。另用 `python3 sim.py --next A` 和 B 检查 LVGL 页面。板上用 `loader/startup.py` 读取 48 页计时和总线诊断，区分采集失败、刷新等待和实际显示。

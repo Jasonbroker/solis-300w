@@ -5,6 +5,7 @@
 #include "port_sample.h"
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
+#include "thermal.h"
 #endif
 #endif
 #ifdef SOLIS_BOOT_TRACE
@@ -161,6 +162,18 @@ static void wdt_init_8s(void)
 
 #ifdef SOLIS_SERVICES
 static bool gauge_dirty;
+static board_value display_temperature;
+static bool temperature_dirty;
+static void display_temperature_changed(const board_value *sample)
+{
+    display_temperature=*sample;
+    temperature_dirty=true;
+}
+static int16_t fan_peak;
+static void fan_temperature_changed(const board_value *sample)
+{
+    fan_peak=thermal_max_mos(sample);
+}
 static void home_changed(unsigned device,uint32_t fields,void *context)
 {
     (void)fields;
@@ -409,9 +422,8 @@ static void screen_c_battery_refresh(void)
         minutes=(snap.valid&bit) && xTaskGetTickCount()-snap.last_ms[__builtin_ctz(bit)]<=30000?
                 (ma>0?g->full_min:g->empty_min):0;
     }
-    acquisition_copy(BOARD_ADC,&snap);
-    int ntc[6],ic[3],core=snap.value.board.core;
-    for(unsigned i=0;i<6;i++)ntc[i]=snap.value.board.ntc[i];
+    int ntc[6],ic[3],core=display_temperature.core;
+    for(unsigned i=0;i<6;i++)ntc[i]=display_temperature.ntc[i];
     for(unsigned i=0;i<3;i++){
         acquisition_copy(i,&snap);
         ic[i]=(snap.valid&PORT_IC) && xTaskGetTickCount()-snap.last_ms[3]<=6000?
@@ -518,6 +530,9 @@ void task_lvgl_gui_func(void *pvParameters)
     bg_selector_init();
     bg_selector_set_main_screen_only(guider_ui.screen_C);
     BOOT_STEP(16);
+#ifdef SOLIS_SERVICES
+    thermal_subscription display_feed=thermal_subscribe(THERMAL_DISPLAY_MS,display_temperature_changed);
+#endif
     startup_mark(GUI_BUILT);
     lv_obj_invalidate(guider_ui.screen_C);
 
@@ -592,8 +607,10 @@ void task_lvgl_gui_func(void *pvParameters)
         static uint32_t last_battery;
 #ifdef SOLIS_SERVICES
         acquisition_dispatch();
-        bool refresh=gauge_dirty && lv_tick_elaps(last_battery)>=200;
+        thermal_dispatch(&display_feed,xTaskGetTickCount());
+        bool refresh=temperature_dirty || (gauge_dirty && lv_tick_elaps(last_battery)>=200);
         if(!last_battery || refresh || lv_tick_elaps(last_battery)>=1000){
+            temperature_dirty=false;
             gauge_dirty=false;
 #else
         if(!last_battery || lv_tick_elaps(last_battery)>=1000){
@@ -785,13 +802,12 @@ void task_lvgl_gui_func(void *pvParameters)
             if(guider_ui.screen_A_label_MBAT_V)
                 home_text(guider_ui.screen_A_label_MBAT_V,lv_label_get_text(g_scui.cap_val[5]));
             acq_snapshot temp;
-            acquisition_copy(BOARD_ADC,&temp);
             if(guider_ui.screen_A_label_MCU_T)
-                temperature_label(guider_ui.screen_A_label_MCU_T,temp.value.board.core/10.0f);
+                temperature_label(guider_ui.screen_A_label_MCU_T,display_temperature.core/10.0f);
             lv_obj_t *q[]={guider_ui.screen_A_label_Q1A_T,guider_ui.screen_A_label_Q1B_T,
                 guider_ui.screen_A_label_Q2A_T,guider_ui.screen_A_label_Q2B_T,
                 guider_ui.screen_A_label_Q3A_T,guider_ui.screen_A_label_Q3B_T};
-            for(unsigned i=0;i<6;i++)if(q[i])temperature_label(q[i],temp.value.board.ntc[5-i]/10.0f);
+            for(unsigned i=0;i<6;i++)if(q[i])temperature_label(q[i],display_temperature.ntc[5-i]/10.0f);
             lv_obj_t *ic[]={guider_ui.screen_A_label_SW6306_1_T,guider_ui.screen_A_label_SW6306_2_T,
                 guider_ui.screen_A_label_SW6306_3_T};
             for(unsigned i=0;i<3;i++)if(ic[i]){
@@ -1555,16 +1571,19 @@ void task_system_aux_func(void *pvParameters)
     vTaskDelay(pdMS_TO_TICKS(3000));
     Fan_Disable();
     startup_mark(FAN_TEST_END);
+#ifdef SOLIS_SERVICES
+    thermal_subscription fan_feed=thermal_subscribe(THERMAL_FAN_MS,fan_temperature_changed);
+#endif
 
     while(1)
     {
+#ifdef SOLIS_SERVICES
+        thermal_dispatch(&fan_feed,xTaskGetTickCount());
+#endif
         if(g_sys_config.fan_enable)
         {
 #ifdef SOLIS_SERVICES
-            acq_snapshot sensors;
-            acquisition_copy(BOARD_ADC,&sensors);
-            int16_t max_temp=sensors.value.board.ntc[0];
-            for(unsigned i=1;i<6;i++)if(sensors.value.board.ntc[i]>max_temp)max_temp=sensors.value.board.ntc[i];
+            int16_t max_temp=fan_peak;
 #else
             int16_t max_temp = g_adc_sample_data.ntc1_temp;
             if(g_adc_sample_data.ntc2_temp > max_temp) max_temp = g_adc_sample_data.ntc2_temp;
