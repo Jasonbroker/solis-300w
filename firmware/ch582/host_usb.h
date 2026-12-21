@@ -2,7 +2,11 @@
 // Bench-only USB1 (PB10/11). EP0 only, with the WCH vendor example VID/PID.
 // The PC can inspect two fixed snapshots. No command or bus-write path.
 namespace monitor {
+#ifdef SOLIS_RX_BOOT
+constexpr uint8_t device[]={18,1,0,2,0,0,0,64,0x48,0x43,0x37,0x55,2,2,0,1,0,1};
+#else
 constexpr uint8_t device[]={18,1,0,2,0,0,0,64,0x48,0x43,0x37,0x55,1,2,0,1,0,1};
+#endif
 constexpr uint8_t config[]={9,2,18,0,1,1,0,0x80,50,9,4,0,0,0,0xff,0x53,0x42,0};
 constexpr uint8_t lang[]={4,3,9,4};
 constexpr uint8_t product[]={20,3,'S',0,'o',0,'l',0,'i',0,'s',0,' ',0,'B',0,'M',0,'S',0};
@@ -34,6 +38,10 @@ static void setup(){
         // The only interface has no alternate settings.
     }else if(type>=0x80 && type<=0x82 && !cmd){
         buf[0]=buf[1]=0;n=2;
+#if defined(SOLIS_RX_APP) || defined(SOLIS_RX_BOOT)
+    }else if(type==0xc0 && cmd==0x56 && val==0x4c53 && idx==2 && len==48 && configured){
+        memcpy(buf,&update::output,48);n=48;
+#endif
     }else if(type==0xc0 && cmd==0x56 && val==0x4c53 && idx<2 && len==64 && configured){
         memcpy(buf,pages[active][idx],64);n=64;observed=true;
     }else goto bad;

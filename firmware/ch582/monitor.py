@@ -9,7 +9,7 @@ import time
 PHASES = 'Boot Idle Scan Link Exchange BqRead Service Chars Desc Subscribe Send Await Closing'.split()
 
 
-def find():
+def find(path=None):
     try:
         import usb.core
     except ImportError:
@@ -21,6 +21,8 @@ def find():
     driver = usb.backend.libusb1.get_backend(find_library=lambda _: dylib) if Path(dylib).exists() else None
     devices = []
     for d in usb.core.find(find_all=True, backend=driver, idVendor=0x4348, idProduct=0x5537, bcdDevice=0x201):
+        if path is not None and path != '.'.join(map(str, (d.bus, *d.port_numbers))):
+            continue
         iface = d.get_active_configuration()[(0, 0)]
         if (iface.bInterfaceClass, iface.bInterfaceSubClass, iface.bInterfaceProtocol) == (255, 83, 66):
             devices.append(d)
@@ -33,6 +35,22 @@ def read(d, index):
     data = bytes(d.ctrl_transfer(0xc0, 0x56, 0x4c53, index, 64, 1000))
     if len(data) != 64:
         raise ValueError('Short USB snapshot')
+    return data
+
+
+def iap_status(d):
+    from iap.model import STATUS, checked
+    data = bytes(d.ctrl_transfer(0xc0, 0x56, 0x4c53, 2, 48, 1000))
+    if len(data) != 48 or data != checked(data[:44]) or data[:3] != b'SR\x01':
+        raise ValueError('Invalid IAP status')
+    _, _, mode, active, target, flags, _, _, version, uid, extra = STATUS.unpack(data[:44])
+    error, running, abi, _ = struct.unpack('<4I', extra)
+    if mode > 3 or active not in (0, 1, 255) or target > 1 or abi != 1:
+        raise ValueError('Unsupported IAP status')
+    print('IAP', abi, 'provisioned UID suffix', uid[-2:].hex('-').upper(),
+          'mode', ('app', 'loader', 'receiving', 'trial')[mode],
+          'confirmed', 'AB'[active] if active < 2 else '-', version,
+          'running', running, 'ready', flags & 1, 'error', error)
     return data
 
 
@@ -70,8 +88,12 @@ def report(d):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seconds', type=int, choices=range(301), metavar='0..300', default=6)
+    parser.add_argument('--path', help='USB bus.port[.port...] when several receivers are connected')
+    parser.add_argument('--iap', action='store_true', help='Read the optional receiver IAP status')
     args = parser.parse_args()
-    dev = find()
+    dev = find(args.path)
+    if args.iap:
+        iap_status(dev)
     for i in range(args.seconds+1):
         if i:
             time.sleep(1)

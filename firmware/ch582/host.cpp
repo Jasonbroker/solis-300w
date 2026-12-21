@@ -1,10 +1,17 @@
 #include "platform.h"
 #include "lian.h"
 #include "bridge.h"
+#ifdef SOLIS_RX_APP
+#include "iap/app.h"
+#endif
 #include "host_usb.h"
 
 namespace {
+#ifdef SOLIS_RX_APP
+uint8_t target[10],pending[12],control[48],frame[la::report],tx[la::list],reg;
+#else
 uint8_t target[10],pending[12],control[12],frame[la::report],tx[la::list],reg;
+#endif
 uint8_t scan[la::list],results[la::list];
 volatile bool requested;
 volatile uint16_t controls,reads;
@@ -48,6 +55,9 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
     if(f&RB_I2C_STOPF) {
         R16_I2C_CTRL1|=RB_I2C_PE;
         sending=false;
+#ifdef SOLIS_RX_APP
+        if(reg==0xa4 && rx==49) update::receive(control);
+#endif
         if(reg==0xa3 && rx==13) {
             ++controls;
             memcpy(pending,control,12);
@@ -61,6 +71,9 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
         else {
             ++reads;pos=0;
             memset(tx,0xff,sizeof tx);
+#ifdef SOLIS_RX_APP
+            if(reg==0xa5 && rx==1) memcpy(tx,&update::output,sizeof update::output);
+#endif
             if(reg==la::command && rx==1) memcpy(tx,frame,sizeof frame);
             if(reg==0xa2 && rx==1) memcpy(tx,results,sizeof results);
         }
@@ -329,12 +342,18 @@ uint16_t events(uint8_t id,uint16_t ev) {
         tmos_set_event(id,TICK);
     }
     if(ev&TICK) {
+#ifdef SOLIS_RX_APP
+        update::service(phase!=Boot,millisNow());
+#endif
         tick();snapshot(); tmos_start_task(id,TICK,MS1_TO_SYSTEM_TIME(30));
     }
     return 0;
 }
 }
 int main() {
+#ifdef SOLIS_RX_APP
+    update::init();
+#endif
     constructors();
     SetSysClock(CLK_SOURCE_PLL_60MHz);
     CH58X_BLEInit(); HAL_Init(); GAPRole_CentralInit(); GATT_InitClient();
