@@ -19,6 +19,13 @@ static bq_view_data data;
 static uint32_t epoch, generation, stamp[FIELD_COUNT], tried[FIELD_COUNT], attempted;
 static enum bq_view_page active;
 
+#ifdef SOLIS_BQ_PACED
+bool solis_bq_detail_open(void)
+{
+    return requested!=BQ_CLOSED;
+}
+#endif
+
 // Reset on exit so data from one pack cannot leak to the next session.
 void bq_view_select(enum bq_view_page page)
 {

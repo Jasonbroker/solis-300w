@@ -822,6 +822,17 @@ void task_i2c_hw1_func(void *pvParameters)
 static uint8_t  s_sw_last_ps = 0xFFU;  /* 上次端口状态字节(0x1D): 翻转=插拔事件(检测变化不依赖位的语义方向, 避开"未插=1/插入=0"语义混乱) */
 
 #endif
+volatile uint8_t g_bq_cb_active = 0;   /* 1=BQ cell balancing(OperationStatus[CB]), read by UI */
+
+
+#ifdef SOLIS_BQ_PACED
+// The I2C2 owner has already verified the complete OperationStatus response.
+void solis_bq_operation(uint32_t status)
+{
+    g_bq_cb_active=(status & 0x10000000UL)!=0;
+    bq_view_operation(status);
+}
+#else
 /* 读取指定MAC子命令的32位状态值, 返回格式: [count][MAC命令2B][数据4B] */
 static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
 {
@@ -848,9 +859,6 @@ static uint8_t bq_read_mac32(uint8_t mac, uint32_t *out)
     else { return 1; }
     return 0;
 }
-
-volatile uint8_t g_bq_cb_active = 0;   /* 1=BQ cell balancing(OperationStatus[CB]), read by UI */
-
 
 static bool balance_icon_poll(void)
 {
@@ -882,6 +890,8 @@ static bool balance_icon_poll(void)
     }
     return false;
 }
+
+#endif
 
 /* The caller must exclude DataFlash transactions during the SBS MAC read. */
 static void poll_sbs(void)
@@ -1071,8 +1081,10 @@ void task_i2c_hw2_func(void *pvParameters)
 #ifdef SOLIS_SCHEDULED
         bool balance_busy=false;
         if(!g_sys_config.bq_connected || !bq40z80_is_online())g_bq_cb_active=0;
+#ifndef SOLIS_BQ_PACED
         else if(!gauge_busy && poll_due(clock.slot,&clock.balance,BALANCE_SLOTS))
             balance_busy=balance_icon_poll();
+#endif
         bool view_slot=!gauge_busy && !balance_busy && poll_due(clock.slot,&clock.view,VIEW_SLOTS);
 #else
         bool balance_busy=balance_icon_poll();

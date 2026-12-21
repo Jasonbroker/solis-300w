@@ -35,11 +35,22 @@ details[open] summary{margin-bottom:6px}details p{margin:5px 0}
 .meter{display:grid;grid-template-columns:5.5em auto 5.6em;gap:7px;align-items:center;margin:6px 0}
 .meter b{text-align:right}.meter div{height:9px;border-radius:4px;background:var(--tint);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--focus);border-radius:4px}
+nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+nav button{font-size:13px}
+#cycle{font-size:13px}
+.rounds{display:flex;gap:4px;margin:8px 0}
+.rounds button{flex:1;background:var(--tint);font-weight:600;min-width:0;font-size:12px}
+.rounds button[aria-pressed=true]{color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus)}
+#query{font-weight:550}#return{margin-bottom:7px}
+#cycle .meter{grid-template-columns:6em auto 5.6em}
+#cycle .meter i{background:var(--dim)}
+#cycle .meter:last-of-type i{background:var(--focus)}
+@media(max-width:400px){nav button{font-size:12px;padding:6px 0}nav{gap:2px}.rounds button{font-size:11px}}
 </style>
 </head>
 <body><main aria-label="狼兵电子 PD300W V7 软件架构图">
 <nav aria-label="选择实现版本">
-<button aria-pressed="true">+54 实机</button><button aria-pressed="false">原厂 OpenPt</button><button aria-pressed="false">+55 试验</button>
+<button aria-pressed="true">+56 仿真</button><button aria-pressed="false">+54 实机</button><button aria-pressed="false">+55 试验</button><button aria-pressed="false">原厂</button>
 </nav>
 <section aria-live="polite">
 <div class="layer"><span>界面与任务调度</span><h2 id="app">Solis APP · FreeRTOS</h2>
@@ -51,9 +62,9 @@ details[open] summary{margin-bottom:6px}details p{margin:5px 0}
 <p>优先级 1 · 辅助任务起初最多检查 30 次电池总压，每次先等 100 ms。初始化电量估算后做 3 秒风扇自检。之后处理风扇、电池、曲线和配置，每轮结束延时 500 ms。其他任务可同时运行。</p></details></div>
 <div class="arrow">↓ 到期任务　 ↑ 最近有效数据</div>
 <div class="layer"><span>设备与电源管理</span><h2 id="lib"></h2>
-<p>端口与快充、BQ 电量与配置、DC / MPPT、温度采集、休眠、存储和板卡授权。</p>
+<p id="librole">端口与快充、BQ 电量与配置、DC / MPPT、温度采集、休眠、存储和板卡授权。</p>
 <details id="modules"><summary>Power Core 负责哪些设备</summary>
-<p>三颗 SW6306 负责端口、快充和电气量。INA226 测 XT30。BQ40Z80 提供电池读数与参数配置，未连 BQ 时由板端估算电量。</p>
+<p>三颗 SW6306 负责端口、快充和电气量。INA226 测 XT30。BQ40Z80 提供电池读数与参数配置，未连 BQ 时由板端估算电量。还提供 DC、MPPT、休眠和板卡授权接口。</p>
 <p>底层库还提供屏幕、触摸、实时时钟、ADC、PWM 和片外 Flash 接口。应用决定采样时机、风扇策略、显示和升级入口。</p></details></div>
 <div class="arrow">↓ 寄存器操作　 ↑ 数值与错误码</div>
 <div class="layer"><span>单片机外设</span><h2>AT32 驱动与中间件</h2>
@@ -68,6 +79,17 @@ details[open] summary{margin-bottom:6px}details p{margin:5px 0}
 <h2 id="path"></h2><p id="order"></p>
 <div class="steps" id="steps"><span>写地址</span>→<span>寄存器号</span>→<span class="mark">等 TDC</span>→<span>读数据</span></div>
 <p id="timing"></p>
+<div class="sample" id="cycle">
+<strong>点选一个时间，看这一轮读什么</strong>
+<div class="rounds" role="group" aria-label="选择轮询时刻">
+<button>0.2 秒</button><button>0.6 秒</button><button>5 秒</button><button>30 秒</button><button>5 分钟</button>
+</div>
+<p id="query"></p><p id="return"></p>
+<p class="note">以首次读齐为零点，示例假设到期项恰好重合。实机会受抢占和通信耗时影响。</p>
+<details><summary>5 分钟首页仿真 · BQ 传输总数</summary>
+<div class="meter">+55 推算<div><i style="width:100%"></i></div><b>18,600 笔</b></div>
+<div class="meter">+56 回放<div><i style="width:22.38%"></i></div><b>4,163 笔</b></div>
+<p class="note">同样 1500 次轮询、600 次单体请求。+55 含独立均衡查询。+56 用 A、B 两区的应用代码模拟成功传输。未计上电探测、配置与重试，不代表实机提速比例。</p></details></div>
 <div class="sample" id="gauge">
 <strong>BQ 常规轮询 · +54 实机约 319 秒</strong>
 <div class="meter">8 项常规值<div><i style="width:100%"></i></div><b>各 1476 次</b></div>
@@ -85,24 +107,45 @@ details[open] summary{margin-bottom:6px}details p{margin:5px 0}
 <p class="note foot">其他路径 · I²C1 接触摸屏。板载 ADC 采集 MOS 和 MCU 温度，辅助任务更新电量与风扇。引导程序只参与启动和升级。</p>
 </main>
 <script>
-const versions=[...document.querySelectorAll('nav button')],buses=[...document.querySelectorAll('.bus')];
+const tabs=[...document.querySelectorAll('nav button')],versions=[tabs[1],tabs[3],tabs[2],tabs[0]],buses=[...document.querySelectorAll('.bus')];
 const el=id=>document.getElementById(id);
-let version=0,bus=0;
+let version=3,bus=0;
+const rounds=[...document.querySelectorAll('.rounds button')];
+function example(i){
+  rounds.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+  el('query').textContent=[
+    '1 笔 · 电流',
+    '5 笔 · 电流 + 两组单体电压',
+    '9 笔 · 电流 + 单体 + 电量、余量和运行状态',
+    '11 笔 · 电流、单体、5 秒项和两项预计时间',
+    '14 笔 · 常规项、单体、预计时间和三项慢数据'][i];
+  el('return').textContent=[
+    '其他数值继续用缓存。总压走独立的 INA226 任务。',
+    '首页发出单体请求。每组各发一次命令、读一次结果，应用再计算压差。',
+    '运行状态共用一份完整的 0x54 回包。库解析锁定状态，应用提取均衡位。',
+    '按当前方向显示相应的预计时间，反向时清掉另一方向的显示。',
+    '满充容量、循环次数和健康度首次上线先读，之后每 5 分钟更新。失败项 1 秒后可重试。'][i];
+}
+rounds.forEach((b,i)=>b.onclick=()=>example(i));
+example(0);
 function update(){
   versions.forEach((v,i)=>v.setAttribute('aria-pressed',String(i===version)));
   buses.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===bus)));
-  const vendor=version===1;
+  const vendor=version===1, paced=version===3;
+  el('cycle').hidden= !paced || bus!==0;
+  el('steps').innerHTML=paced?'<span>页面请求</span>→<span>按时调用</span>→<span class="mark">分项读取</span>→<span>更新缓存</span>':'<span>写地址</span>→<span>寄存器号</span>→<span class="mark">等 TDC</span>→<span>读数据</span>';
+  el('librole').textContent=paced?'按项读电流、电量、容量和时间。单体电压按请求读。结果写入内存，完整状态回传给 APP。':'端口与快充、BQ 电量与配置、DC / MPPT、温度采集、休眠、存储和板卡授权。';
   el('gauge').hidden=version!==0 || bus!==0;
   el('tasks').hidden=el('modules').hidden=vendor;
   el('app').textContent=vendor?'OpenPt APP · FreeRTOS':'Solis APP · FreeRTOS';
   el('lib').textContent=vendor?'原厂库 · power_mgr.lib':'Solis Power Core';
-  el('clock').textContent=vendor?'每条总线做完一轮再延时 50 ms。实际周期还要加上执行和调度时间。':'三路各按 50 ms 节拍检查到期项。错过的节拍跳过，下一轮不补跑。';
+  el('clock').textContent=paced?'总线任务每 50 ms 检查一次。BQ 在线时每 200 ms 到期，遇配置占用就让行。首页电池卡约每半秒读取缓存并申请单体电压。':vendor?'每条总线做完一轮再延时 50 ms。实际周期还要加上执行和调度时间。':'三路各按 50 ms 节拍检查到期项。错过的节拍跳过，下一轮不补跑。';
   el('path').textContent=['I²C2 · USB1 与电池共用一个任务','I²C3 · USB2 单独轮询','模拟 I²C4 · 电表与 USB3 顺序执行'][bus];
-  el('order').textContent=['USB1 采样 → BQ 探测或读取 → 配置 → 均衡'+(vendor?'':'或详情'),'处理设置 → 端口和系统状态 → 电气量与温度 → 快充协议','DC 和输入控制 → XT30 电表 → USB3 采样'][bus];
+  el('order').textContent=paced && !bus?'APP 先采 USB1，再调用 BQ。空闲时才追加详情字段。':['USB1 采样 → BQ 探测或读取 → 配置 → 均衡'+(vendor?'':'或详情'),'处理设置 → 端口和系统状态 → 电气量与温度 → 快充协议','DC 和输入控制 → XT30 电表 → USB3 采样'][bus];
   el('steps').style.display=bus===0?'flex':'none';
   const base=vendor?'端口、系统、ADC 和协议每轮读取。':'状态每拍，电气量 200 ms，协议 1 秒，IC 和 NTC 各 5 秒。';
-  el('timing').textContent=bus===0?base+(vendor?'在线时每 4 轮尝试查 BQ，每 10 轮查均衡。':'BQ 在线时目标 200 ms 一轮，均衡 500 ms。首页读缓存，约每半秒申请一次单体电压。'):(bus===1?base:base+(vendor?'电表初始化完成后每轮读取。':'电表目标 200 ms。DC 或 MPPT 工作时 USB3 电气量每拍读取。'));
-  el('note').textContent=bus===0?['+54 实测有一笔在等待发送完成时超时，未开始收数据。整笔用时 2.224 秒，USB1 的下一轮也被推迟。','原厂 I²C2 读写和 +54 都给驱动传入 0xFFFFF。各阶段按循环次数分别等待。','只给 BQ 常规轮询的每笔传输设 50 ms 计时预算，遇明确错误提前退出。尚未上板。'][version]:
+  el('timing').textContent=paced && !bus?'下一次界面刷新时，APP 对比新旧值。百分比变了才更新电量数字。水波动画按自己的节奏继续。':bus===0?base+(vendor?'在线时每 4 轮尝试查 BQ，每 10 轮查均衡。':'BQ 在线时目标 200 ms 一轮，均衡 500 ms。首页读缓存，约每半秒申请一次单体电压。'):(bus===1?base:base+(vendor?'电表初始化完成后每轮读取。':'电表目标 200 ms。DC 或 MPPT 工作时 USB3 电气量每拍读取。'));
+  el('note').textContent=paced && !bus?'进入详情后，APP 按当前页指定温度、保护或历史等额外字段。退出即停止追加查询。':bus===0?['+54 实测有一笔在等待发送完成时超时，未开始收数据。整笔用时 2.224 秒，USB1 的下一轮也被推迟。','原厂 I²C2 读写和 +54 都给驱动传入 0xFFFFF。各阶段按循环次数分别等待。','只给 BQ 常规轮询的每笔传输设 50 ms 计时预算，遇明确错误提前退出。尚未上板。'][version]:
      bus===1?'USB1 的 BQ 操作不占用 I²C3，但三个任务共享 CPU。':'一次正常的 INA226 测量读 10 次寄存器。单次测量较慢时，USB3 也要等。';
 }
 versions.forEach((v,i)=>v.onclick=()=>{version=i;update()});

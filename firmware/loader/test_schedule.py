@@ -131,7 +131,9 @@ def run(slot, loader, bus, case, count):
         assert calls[0x0e] == ticks[1::20]
         assert stats[4:8] == (50,50,2,2) and stats[9:14] == (5000,2,2,10,10)
         if bus == 0:
-            assert calls['sbs'] == ticks[3::4] and len(calls['balance']) == 19
+            # +56 shares the status response from the (mocked) BQ poller.
+            standalone = 0 if 'solis_bq_operation' in app else 19
+            assert calls['sbs'] == ticks[3::4] and len(calls['balance']) == standalone
         if bus == 2:
             assert calls['ina'] == ticks[::4]
     if bus == 2:

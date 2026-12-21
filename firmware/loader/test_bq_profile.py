@@ -13,13 +13,14 @@ from test_arm_start import out, trace
 from test_panel import execute, put, word, EXIT
 
 
-def word_frame(reg):
+def word_frame(reg, value=60):
+    lo, hi = struct.pack('<H', value & 0xffff)
     crc = 0
-    for b in (0x16, reg, 0x17, 60, 0):
+    for b in (0x16, reg, 0x17, lo, hi):
         crc ^= b
         for _ in range(8):
             crc = ((crc << 1) ^ (7 if crc & 0x80 else 0)) & 255
-    return bytes((60, 0, crc))
+    return bytes((lo, hi, crc))
 
 
 def check(slot, loader):
@@ -113,15 +114,22 @@ def check(slot, loader):
         addr = app[name] & ~1
         u.hook_add(UC_HOOK_CODE, sdk, begin=addr, end=addr, user_data=name)
     u.mem_write(app['g_bq40z80_online'], b'\1')
+    paced = 'solis_bq_operation' in app
     for faulty in (False, True):
         ops.clear()
         at(now)
         if not faulty:
             call('bq40z80_request_cells')
+        elif paced:
+            # Advance to a poll on which the five-minute fields are due.
+            now += 301000000
+            at(now)
         call('bus_begin', 7)
         call('bq40z80_poll')
         call('bus_end', 7)
         expected = [13,15,16,23,18,19,10,79,84,68]
+        if paced:
+            expected = [10,13,15,16,23,18,19,79,84,68]
         assert ops == expected + ([] if faulty else [113,68,123,68]), ops
     assert page(43)[:7] == (6,3,0,1,4004000,1004000,3), page(43)
     assert page(43)[9:15] == (1,1,0,0,1,1), page(43)

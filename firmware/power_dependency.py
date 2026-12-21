@@ -20,7 +20,7 @@ def api_digest(folder):
     return hashlib.sha256(json.dumps(declarations, sort_keys=True).encode()).hexdigest()
 
 
-def beta_library(package, api, prefix, scheduled=False, bq_profile=False):
+def beta_library(package, api, prefix, scheduled=False, bq_profile=False, bq_paced=False):
     manifest = json.loads((package/'manifest.json').read_text())
     if manifest['abi'] != 3 or manifest['target'] != 'AT32F435ZMT7-m4f-hard-short-enums':
         raise ValueError('Incompatible Power Core package, expected V7 ABI 3')
@@ -37,6 +37,8 @@ def beta_library(package, api, prefix, scheduled=False, bq_profile=False):
         raise ValueError('Unexpected Power Core archive')
     exported = subprocess.check_output([prefix+'nm','-g','--defined-only',lib], text=True)
     entries = re.findall(r'^[0-9a-f]+ ([A-Z]) (.+)$', exported, re.M)
+    if bq_paced and not bq_profile:
+        raise ValueError('Paced BQ requires the diagnostic interface')
     if bq_profile and not scheduled:
         raise ValueError('BQ profiling requires scheduled sampling')
     if scheduled:
@@ -44,6 +46,10 @@ def beta_library(package, api, prefix, scheduled=False, bq_profile=False):
         if bq_profile:
             extensions.append('solis_bq_trace:1')
         imports = subprocess.check_output([prefix+'nm','-u',lib], text=True).split()
+        if bq_paced:
+            extensions.append('solis_bq_paced:1')
+        if any((name in imports) != bq_paced for name in ('solis_bq_operation','solis_bq_detail_open')):
+            raise ValueError('Mismatched BQ sampling callbacks')
         if ('solis_bq_trace' in imports) != bq_profile:
             raise ValueError('Mismatched BQ trace callback')
         if (manifest.get('extensions')!=extensions or
