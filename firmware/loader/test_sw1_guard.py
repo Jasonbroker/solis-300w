@@ -2,7 +2,7 @@
 from pathlib import Path
 import struct
 import sys
-from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ
 from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
     UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
     UC_ARM_REG_BASEPRI)
@@ -45,11 +45,19 @@ def check(slot,loader):
         return values
 
     early='detail_profile' in app
-    def run(case,port=I2C2,addr=0x78,clock=SLOW,owner=2):
+    staged='solis_sw1_prepare_dma' in app
+    def run(case,port=I2C2,addr=0x78,clock=SLOW,owner=2,length=2):
+        # Sentinel transfer count distinguishes setup before TDC from the SDK path.
+        u.mem_write(RX,struct.pack('<4I',0,99,0,0))
+        at_tdc=[]
+        def waiting(cpu,*_):
+            if cpu.reg_read(UC_ARM_REG_R2)==0x40:
+                at_tdc.append((word(cpu,RX)&3,word(cpu,port)&0x8000,word(cpu,RX+4)))
+
         call('bus_switch',owner)
         before=stats()
         put(u,DWT,0xffff0000)
-        u.mem_write(H,struct.pack('<8I',port,BUF,2,5,0,0,RX-20,RX))
+        u.mem_write(H,struct.pack('<8I',port,BUF,length<<16,5,0,0,RX-20,RX))
         put(u,port,1)
         put(u,port+4,0)
         put(u,port+16,clock)
@@ -79,8 +87,33 @@ def check(slot,loader):
         hooks=[u.hook_add(UC_HOOK_MEM_WRITE,tx,begin=port+40,end=port+40),
                u.hook_add(UC_HOOK_MEM_WRITE,start,begin=port+4,end=port+4),
                u.hook_add(UC_HOOK_CODE,resume,begin=pc,end=pc)]
-        result=call('__wrap_i2c_memory_read_dma',H,1,addr,0x1c,BUF,2,17000 if case=='frozen' else 10)
+        # Count actual Thumb instructions from the last TDC status read to
+        # the repeated START register write. This is not a cycle estimate.
+        trace_cost = case=='ok' and port==I2C2 and addr==0x78 and clock==SLOW and owner==2 and length==2
+        span=[]
+        if trace_cost:
+            def count(cpu,*_):
+                if len(span)==1:
+                    span[0]+=1
+            def tdc(cpu,*_):
+                if events and events[-1][0]=='register':
+                    span[:]=[0]
+            def restart(cpu,access,address,size,value,_):
+                if value&0x2400==0x2400:
+                    span.append(0)
+            hooks.extend([u.hook_add(UC_HOOK_CODE,count),
+                          u.hook_add(UC_HOOK_MEM_READ,tdc,begin=port+24,end=port+24),
+                          u.hook_add(UC_HOOK_MEM_WRITE,restart,begin=port+4,end=port+4)])
+            u.ctl_flush_tb()
+        if staged:
+            w=app['solis_bq_wait_flag']&~1
+            hooks.append(u.hook_add(UC_HOOK_CODE,waiting,begin=w,end=w))
+        result=call('__wrap_i2c_memory_read_dma',H,1,addr,0x1c,BUF,length,17000 if case=='frozen' else 10)
         for hook in hooks:u.hook_del(hook)
+        if trace_cost:
+            assert len(span)==2 and span[0]>0,span
+            print('USB1 TDC to repeated START instructions', span[0])
+            u.ctl_flush_tb()
         expected={'busy':1,'nack':2,'timeout':4,'frozen':4}.get(case,0)
         assert result==expected and word(u,suspended)==0,(case,result,events)
         counts=stats()
@@ -96,7 +129,17 @@ def check(slot,loader):
         if armed and case=='ok':expected_events.append(('resume',1))
         assert events==expected_events,(case,events,expected_events)
         if not result:
-            assert word(u,RX+4)==2 and word(u,port+4)==0x02022400|addr
+            assert word(u,RX+4)==length and word(u,port+4)==0x02002400|(length<<16)|addr
+        if staged:
+            if case in ('nack','busy'):
+                assert not at_tdc
+            else:
+                assert at_tdc==[(0,0,length if active and length<=8 else 99)],(case,at_tdc)
+            if result:
+                assert not (word(u,RX)&3 or word(u,port)&0x8000)
+            else:
+                assert word(u,RX)&3==3 and word(u,port)&0x8000
+                assert word(u,RX+8)==port+0x24 and word(u,RX+12)==BUF
 
     for case in ('ok','busy','nack','timeout','late','frozen','ok'):
         run(case)
@@ -106,6 +149,12 @@ def check(slot,loader):
     run('ok',clock=STOCK)
     assert stats()==([6,6,2,4,785*288] if early else [5,5,2,4,455*288]),stats()
     print('Guard', 'AB'[slot], 'SDK ACK, DMA enabled before release, error exits, DWT wrap, late/frozen, BQ, USB2, wrong task, stock OK')
+    if staged:
+        for length in (1,2,8,9):
+            run('ok',length=length)
+        page=call('startup_page',52)
+        assert word(u,page+48)==8,word(u,page+48)
+        print('Disabled channel before TDC, error exits, owner and length isolation OK')
     # Start at the actual ADC callback, then interrupt the calling task
     # after the SDK armed DMA but before its first call to wait_end.
     u.mem_map(0x40020000,4096)

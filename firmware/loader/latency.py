@@ -55,7 +55,7 @@ def main():
     dev = send.find(args.serial, send.APP)
     send.require(dev is not None, 'No matching application')
     info, _, _ = startup.header(dev)
-    send.require(info[8] in (51,52), 'Requires +63 diagnostic pages')
+    send.require(info[8] in (51,52,53), 'Requires +63 diagnostic pages')
     def sample():
         return {i:struct.unpack('<16I', startup.read_page(dev, i)) for i in (50,13,14,15,16,17)}
 

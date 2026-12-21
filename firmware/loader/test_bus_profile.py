@@ -93,6 +93,19 @@ def check(slot,loader):
         startup.profile_report(lambda k:page(9+k))
     assert '离核 180.000' in text.getvalue() and 'DMA FFFF' in text.getvalue()
     assert '300–319 0/1' in text.getvalue() and '≥1000 1/1' in text.getvalue()
+    if 'solis_sw1_prepare_dma' in app:
+        assert not any(page(52))
+        for i,controller in enumerate((port,0x40005c00)):
+            put(u,h,controller)
+            for n,gap in enumerate((149,150,299,300)):
+                at(0)
+                call('__wrap_i2c_transmit_set',controller,0x78,1,0,0x2000)
+                call('__wrap_i2c_data_send',controller,0x31)
+                at(gap)
+                call('__wrap_i2c_transmit_set',controller,0x78,2,0x02000000,0x2400)
+                call('bus_received',h,18 if n==i*3 else 0)
+        assert page(52)[:12]==(1,1,2,0,1,0,1,0,2,0,1,1),page(52)
+        print('ADC-only restart buckets at 149/150/299/300 us and independent USB1/2 counts OK')
     if 'task_profile_flush' in app:
         assert page(48)[:13]==(1,0,180000,0,0,0,0,180000,0,0,0,180000,0)
         put(u,app['task_lvgl_gui_handle'],4)

@@ -241,6 +241,29 @@ static struct {
     uint32_t start, polls, count, released, expired, failed, peak;
 } guard;
 
+#ifdef SOLIS_SERVICES
+// While the controller shifts the register byte, set up the same buffer as
+// the SDK. Keep the channel, its completion interrupt and RX requests off
+// until the SDK observes TDC. A timeout leaves no live DMA to a stack buffer.
+bool solis_sw1_prepare_dma(i2c_handle_type *h,uint16_t addr)
+{
+    if(h->i2cx!=I2C2 || addr!=0x78 || !guard.held || __get_IPSR() ||
+       running!=&owners[0] || h->i2cx->clkctrl!=0xf0302bef ||
+       !h->pcount || h->pcount>8 || h->error_code!=I2C_OK)return false;
+    dma_channel_type *rx=h->dma_rx_channel;
+    i2c_dma_enable(h->i2cx,I2C_DMA_REQUEST_RX,FALSE);
+    dma_channel_enable(rx,FALSE);
+    dma_interrupt_enable(rx,DMA_FDT_INT,FALSE);
+    h->dma_init_struct.memory_base_addr=(uint32_t)h->pbuff;
+    h->dma_init_struct.direction=DMA_DIR_PERIPHERAL_TO_MEMORY;
+    h->dma_init_struct.peripheral_base_addr=(uint32_t)&h->i2cx->rxdt;
+    h->dma_init_struct.buffer_size=h->pcount;
+    dma_init(rx,&h->dma_init_struct);
+    pages[SW_ADC_PAGE][12]++;
+    return true;
+}
+#endif
+
 static void guard_release(bool expired)
 {
     uint32_t elapsed=DWT->CYCCNT-guard.start;
@@ -419,6 +442,16 @@ void bus_received(i2c_handle_type *h,i2c_status_type result)
     unsigned us=dt/288;
     unsigned bin=us<150?0:us<300?1:us<320?2:us<350?3:us<400?4:us<500?5:us<1000?6:7;
     pages[6+i][2*bin+bad]++;
+#ifdef SOLIS_SERVICES
+    // Separate ADC traffic from port state. Count at the receive wait,
+    // including errors, even if the subsequent group does not complete.
+    if(o->reg==0x31){
+        volatile uint32_t *q=pages[SW_ADC_PAGE]+6*i;
+        unsigned group=us<150?0:us<300?1:2;
+        q[2*group]++;
+        q[2*group+1]+=bad;
+    }
+#endif
     if(full && (o->rises==27 || o->rises==28) && o->gap<288*4){
         volatile uint32_t *edge=pages[8+i]+8*bad;
         if(!edge[0] || edge[1]>o->gap){

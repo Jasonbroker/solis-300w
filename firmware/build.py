@@ -25,7 +25,7 @@ parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compa
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
 parser.add_argument('--sw1-completion',action='store_true',help='Next BL +53, retain the USB1 read identity through an early STOP')
-parser.add_argument('--services',action='store_true',help='Next BL +64, optimized LVGL service build')
+parser.add_argument('--services',action='store_true',help='Next BL +65, staged USB1 RX and LVGL service build')
 parser.add_argument('--bq-paced',action='store_true',help='Next BL +56, independent BQ field intervals')
 parser.add_argument('--bq-deadline',action='store_true',help='Next BL +55, time-limit BQ telemetry waits')
 parser.add_argument('--bq-profile',action='store_true',help='Next BL +54, profile individual SBS transfers')
@@ -195,6 +195,20 @@ def bounded_dma_source(src):
         calls=re.findall(rb'i2c_wait_flag\(hi2c, I2C_(\w+)_FLAG, I2C_EVENT_CHECK_(\w+), timeout\)',function)
         if calls != [(b'BUSYF',b'NONE'),(b'TDIS',b'ACKFAIL'),(last,b'NONE')]:
             raise ValueError('Unsupported SDK DMA wait sequence')
+        if args.services and op==b'read':
+            # Only prepare the disabled channel while the register byte is
+            # on the wire. Keep the SDK's wait and all failure exits intact.
+            wait=b'if (i2c_wait_flag(hi2c, I2C_TDC_FLAG,'
+            begin=b'i2c_start_transfer_dma(hi2c, hi2c->dma_rx_channel, address, I2C_GEN_START_READ);'
+            if function.count(wait)!=1 or function.count(begin)!=1 or function.index(wait)>function.index(begin):
+                raise ValueError('Unsupported SDK RX DMA setup')
+            function=function.replace(wait,b'bool prepared = solis_sw1_prepare_dma(hi2c, address);\n  '+wait)
+            function=function.replace(begin,b'''if(prepared) {
+    hi2c->psize = hi2c->pcount;
+    dma_interrupt_enable(hi2c->dma_rx_channel, DMA_FDT_INT, TRUE);
+    dma_channel_enable(hi2c->dma_rx_channel, TRUE);
+    i2c_transmit_set(hi2c->i2cx, address, hi2c->psize, I2C_AUTO_STOP_MODE, I2C_GEN_START_READ);
+  } else '''+begin)
         code=code[:start]+function.replace(b'i2c_wait_flag(hi2c,',b'solis_bq_wait_flag(hi2c, address,')+code[end:]
     target=out/src.name
     target.write_bytes(code)
