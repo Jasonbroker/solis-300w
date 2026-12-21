@@ -1,5 +1,5 @@
 """Boundary cases for the on-board performance report."""
-from latency import checks
+from latency import checks, port_checks
 import unittest
 
 
@@ -17,6 +17,17 @@ class Latency(unittest.TestCase):
         self.pages[50][8] += 1
         self.pages[50][11] += 1
         self.assertEqual(self.results(), [False,True,True,True,True,False,True,False])
+
+    def test_short_window(self):
+        old = {k:list(v) for k,v in self.pages.items()}
+        self.pages[50][:2] = [10200,1]
+        old[50][:2] = [10001,0]
+        self.assertTrue(self.results()[0])
+        self.assertEqual([ok for _,ok,_ in port_checks(self.pages.get,old.get)],
+                         [False,None,None,None,None])
+        old[50][0] = 10201
+        with self.assertRaises(ValueError):
+            list(port_checks(self.pages.get,old.get))
 
     def test_missing_or_failed(self):
         self.pages[50][6] = 0
