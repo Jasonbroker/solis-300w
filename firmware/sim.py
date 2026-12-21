@@ -30,7 +30,9 @@ sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']
 for d in ['api','inc','LVGL/src/generated','Component/BQ40Z80','Component/BatterySOC','../middlewares/3rd_party/fatfs/source']:flags.append('-I'+str(root/d))
 files=[f for f in (v/'src').glob('*.c') if f.name not in {'main.c','port_sample.c','bus_profile.c','sw1_probe.c','sw1_trace.c','sw1_sample.c'}]+[root/'src/custom_icons.c',root/'src/language.c',root/'Component/BQ40Z80/bq_cat_icons.c',fonts/'lv_font_SourceHanSerifSC_Regular_20.c',*list((v/'sim').glob('*.c'))]
-if slot:flags+=['-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
+if slot:
+ files.append(v/'service/channel_limits.c')
+ flags+=['-I'+str(v/'service'),'-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
 for dev in ((0,) if slot else (0,1)):
  work=v if dev else out/'release'
  (work/'preview').mkdir(parents=True,exist_ok=True)

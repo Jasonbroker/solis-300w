@@ -38,3 +38,24 @@ power_result power_read(unsigned device,uint32_t fields,power_value *value);
 int power_execute(unsigned device,unsigned action,unsigned arg,unsigned enable);
 int power_config_write(unsigned id,float value);
 int power_detail_read(unsigned field,uint8_t *out);
+
+/* One bidirectional converter. Values are W, 50 mA and 100 mA respectively.
+ * Both IBUS codes zero select protocol control. Never raise V7 current ceilings. */
+typedef struct { uint8_t in_w,out_w,in_bus,out_bus,in_bat,out_bat; } port_limits;
+#define PORT_DEFAULTS {100,100,0,0,90,90}
+static inline int port_limits_valid(port_limits p){
+    return p.in_w && p.in_w<=100 && p.out_w && p.out_w<=100 &&
+        ((!p.in_bus && !p.out_bus) ||
+         (p.in_bus>=4 && p.in_bus<=100 && p.out_bus>=4 && p.out_bus<=140)) &&
+        p.in_bat && p.in_bat<=90 && p.out_bat && p.out_bat<=90;
+}
+// Round down to a hardware step. Zero means the minimum 200 mA would exceed the cap.
+static inline unsigned port_dc_ma(port_limits p,unsigned mv,unsigned requested){
+    if(mv<5000 || mv>27300)return 0;
+    unsigned ceiling=p.out_w*1000000u/mv;
+    if(p.out_bus && ceiling>p.out_bus*50u)ceiling=p.out_bus*50u;
+    if(ceiling>requested)ceiling=requested;
+    return ceiling<200?0:ceiling/50*50;
+}
+enum { LIMIT_STAGE, LIMIT_WRITE, LIMIT_STATUS };
+int power_limits(unsigned device,unsigned action,const port_limits *settings);

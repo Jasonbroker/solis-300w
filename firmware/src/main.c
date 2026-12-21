@@ -5,6 +5,7 @@
 #include "port_sample.h"
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
+#include "channel_limits.h"
 #include "thermal.h"
 #include "refresh_slice.h"
 #endif
@@ -208,6 +209,9 @@ int main(void)
      * 319行的LED初始占空比需要读取g_sys_config.led_mode, 关闭模式上电即保持灭灯 */
     BOOT_STEP(3);
     sys_config_load();
+#ifdef SOLIS_SERVICES
+    limits_load();
+#endif
 
     // LVGL心跳
     BOOT_STEP(4);
@@ -1172,6 +1176,9 @@ void task_i2c_hw2_func(void *pvParameters)
 #endif
     while(1)
     {
+#ifdef SOLIS_SERVICES
+        limits_poll(0);
+#endif
         if(g_sw6306_config_dirty & 0x01) {
             PORT_CONFIG(1);
             g_sw6306_config_dirty &= ~0x01;
@@ -1370,6 +1377,9 @@ void task_i2c_hw3_func(void *pvParameters)
 #endif
     while(1)
     {
+#ifdef SOLIS_SERVICES
+        limits_poll(1);
+#endif
         if(g_sw6306_config_dirty & 0x02) {
             PORT_CONFIG(2);
             g_sw6306_config_dirty &= ~0x02;
@@ -1495,6 +1505,9 @@ void task_i2c_sw_func(void *pvParameters)
 #endif
     while(1)
     {
+#ifdef SOLIS_SERVICES
+        limits_poll(2);
+#endif
         if(g_sw6306_config_dirty & 0x04) {
             PORT_CONFIG(3);
             g_sw6306_config_dirty &= ~0x04;

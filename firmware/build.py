@@ -158,7 +158,7 @@ if beta:
     if args.services:
         variant='power-core-services'
         flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
-        sources.extend([Path('service/acquisition.c'),Path('service/subscriptions.c')])
+        sources.extend([Path('service/acquisition.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
     library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled, args.bq_profile, args.bq_paced, args.services)
     if args.scheduled:
         flags.append('-DSOLIS_SCHEDULED=1')
@@ -227,6 +227,13 @@ def compile_source(src):
     obj = out/(src.name+'.o')
     options = [cc,*cpu,'-Os','-fshort-enums','-fshort-wchar','-fno-strict-aliasing',
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
+    if args.services and src.name=='sys_config.c':
+        code=src.read_bytes()
+        if code.count(b'flash_lock();')!=1 or code.count(b'flash_sector_erase(SYS_CONFIG_FLASH_ADDR);')!=1:
+            raise ValueError('Unexpected V7 settings writer')
+        options += ['-include','service/channel_limits.h']
+        src=out/src.name
+        src.write_bytes(code.replace(b'flash_lock();',b'limits_store(); flash_lock();'))
     if args.services and src.name.startswith('lv_') and 'lvgl' in src.parts:
         options += ['-O2']
     if args.services and src.name=='lv_port_disp_template.c':
