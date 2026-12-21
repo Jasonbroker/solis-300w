@@ -25,6 +25,11 @@ static void bq_begin(void)
 static unsigned bq_step(unsigned event,unsigned reg)
 {
     static const uint8_t words[]={0x0d,0x0f,0x10,0x17,0x12,0x13,0x0a,0x4f};
+#ifdef SOLIS_SERVICES
+    if(event==BQ_READ && reg==9)return 14;
+    if(event==BQ_READ && (reg==0x18 || reg==0x0c))return 16;
+    if(bq.cmd && bq.cmd!=0x54 && bq.cmd!=0x71 && bq.cmd!=0x7b)return 15+(event==BQ_READ);
+#endif
     if(event==BQ_READ && reg!=0x44){
         for(unsigned i=0;i<sizeof words;i++)if(reg==words[i])return i;
         return BQ_STEPS;

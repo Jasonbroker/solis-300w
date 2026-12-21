@@ -20,7 +20,7 @@ def api_digest(folder):
     return hashlib.sha256(json.dumps(declarations, sort_keys=True).encode()).hexdigest()
 
 
-def beta_library(package, api, prefix, scheduled=False, bq_profile=False, bq_paced=False):
+def beta_library(package, api, prefix, scheduled=False, bq_profile=False, bq_paced=False, services=False):
     manifest = json.loads((package/'manifest.json').read_text())
     if manifest['abi'] != 3 or manifest['target'] != 'AT32F435ZMT7-m4f-hard-short-enums':
         raise ValueError('Incompatible Power Core package, expected V7 ABI 3')
@@ -48,6 +48,13 @@ def beta_library(package, api, prefix, scheduled=False, bq_profile=False, bq_pac
         imports = subprocess.check_output([prefix+'nm','-u',lib], text=True).split()
         if bq_paced:
             extensions.append('solis_bq_paced:1')
+        if services:
+            extensions.append('power_acquisition:1')
+            header=Path(__file__).parent/'service/power_api.h'
+            if not bq_paced or manifest.get('contract_sha256')!=hashlib.sha256(header.read_bytes()).hexdigest():
+                raise ValueError('Acquisition API mismatch')
+            for name in ('power_read','power_execute','power_strategy','power_detail_read','power_config_write'):
+                entries.remove(('T',name))
         if any((name in imports) != bq_paced for name in ('solis_bq_operation','solis_bq_detail_open')):
             raise ValueError('Mismatched BQ sampling callbacks')
         if ('solis_bq_trace' in imports) != bq_profile:

@@ -434,6 +434,9 @@ static void command(lv_event_t *e){
     render();
 }
 
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#else
 static float terminal_current(void){
     /* 计算总电流(带符号): 放电为负, 充电为正 (符合BQ40Z80规范) */
     float total_current_a = 0.0f;
@@ -461,6 +464,7 @@ static float terminal_current(void){
     return total_current_a;
 }
 
+#endif
 /* 采样, 在aux任务里调: 间隔g_interval_min分钟, 只更新RAM并置need_refresh
  * recording=1就一直采, 跨页面不中断 */
 void voltage_chart_task(void)
@@ -476,6 +480,19 @@ void voltage_chart_task(void)
     if(dt_ms > 5000) dt_ms = 500;
 
     float total_current_a,batt_v;
+#ifdef SOLIS_SERVICES
+    if(bq40z80_is_online()){
+        int32_t ma;uint16_t mv;
+        if(!acquisition_pack(&ma,&mv,false))return;
+        total_current_a=ma/1000.0f;
+        batt_v=mv/1000.0f;
+    }else if(xt30_internal()){
+        xt30_sample_t sample=xt30_sample();
+        if(!sample.valid)return;
+        total_current_a=sample.ma/1000.0f;
+        batt_v=sample.mv/1000.0f;
+    }else if(!acquisition_terminal(&total_current_a,&batt_v))return;
+#else
     if(xt30_internal()){
         xt30_sample_t s=xt30_sample();
         if(!s.valid)return; // No stale voltage sample or integration through a data gap.
@@ -486,6 +503,7 @@ void voltage_chart_task(void)
         batt_v=(float)ina226_dev.Result.BusVoltage_uV/1000000.0f;
     }
 
+#endif
     /* 累计容量(uAh): 无论充电还是放电,容量都按绝对值递增 */
     /* 横轴是采样序号。累计电量在摘要和明细中展示。 */
     /* 公式: Q(uAh) = |I(A)| * t(ms) / 3.6 */

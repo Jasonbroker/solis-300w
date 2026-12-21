@@ -25,3 +25,6 @@ firmware/deps/power-core-scheduled/include/
 firmware/deps/power-core-bq-profile/include/
 !firmware/deps/power-core-bq-paced/libsolis_power.a
 firmware/deps/power-core-bq-paced/include/
+
+!firmware/deps/power-core-services/libsolis_power.a
+firmware/deps/power-core-services/include/

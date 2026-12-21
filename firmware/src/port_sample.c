@@ -1,5 +1,8 @@
 // Scheduled Beta. All calls are made from the existing I2C owner tasks.
 #include "port_sample.h"
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#endif
 #include "startup_stats.h"
 #include "at32f435_437_board.h"
 #include "i2c_application.h"
@@ -108,6 +111,50 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     bool swap=bus==0 && dev->dev_addr==0x78 && dev->i2c_read==I2C2_ReadBytes;
     if(swap)dev->i2c_read=read_sw1;
     if(bus==2)bus_begin(P_STATUS);
+#ifdef SOLIS_SERVICES
+    uint32_t mask=acquisition_due(bus,c->start);
+    acq_snapshot snapshot;
+    acquisition_copy(bus,&snapshot);
+    power_value *v=&snapshot.value;
+    power_result link={0};
+    if(mask&PORT_LINK)link=power_read(bus,PORT_LINK,v);
+    uint8_t port=!!(link.failed&PORT_LINK);
+    if((link.ok&PORT_LINK) && (!c->have_port || c->port!=v->port.link)){
+        c->port=v->port.link;
+        c->have_port=true;
+        // Never carry a previous attachment's readings into this one.
+        dev->data.adc_data[0]=dev->data.adc_data[1]=dev->data.adc_data[3]=0;
+        dev->data.fc_info.fast_charge_ind=0;
+        v->port.volts=v->port.amps=v->port.watts=v->port.battery_amps=0;
+        v->port.protocol=0;
+        mask|=PORT_VI|PORT_PROTOCOL;
+        acquisition_invalidate(bus,PORT_VI|PORT_PROTOCOL);
+    }
+    power_result direction={0};
+    if(mask&PORT_DIRECTION)direction=power_read(bus,PORT_DIRECTION,v);
+    uint8_t system=!!direction.failed;
+    if(bus==2)bus_end(P_STATUS);
+    if(control_active)mask|=PORT_VI;
+    if(c->retried)mask|=PORT_IC;
+    uint8_t due=(mask>>2)&7;
+    if(!bus && due)startup_mark(SW1_ADC_BEGIN);
+    if(bus==2)bus_begin(P_ADC);
+    power_result adc=power_read(bus,due<<2,v);
+    if(bus==2)bus_end(P_ADC);
+    if(!bus && due)startup_mark(SW1_ADC_END);
+    uint8_t failed=adc.failed>>2;
+    c->retried=(failed&IC_DUE) && !c->retried;
+    bool protocol=mask&PORT_PROTOCOL;
+    if(bus==2 && protocol)bus_begin(P_PROTOCOL);
+    power_result proto={0};
+    uint32_t extra=mask&(PORT_PROTOCOL|PORT_FAULTS|PORT_COULOMB);
+    if(extra)proto=power_read(bus,extra,v);
+    uint8_t status=!!(proto.failed&PORT_PROTOCOL);
+    if(bus==2 && protocol)bus_end(P_PROTOCOL);
+    power_result result={link.ok|direction.ok|adc.ok|proto.ok,
+                         link.failed|direction.failed|adc.failed|proto.failed};
+    acquisition_publish(bus,v,result,c->start);
+#else
     uint8_t port=sw6306_read_port_status(dev);
     if(!port){
         uint8_t state=*(const unsigned char *)&dev->data.port_state;
@@ -140,6 +187,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     if(bus==2 && protocol)bus_begin(P_PROTOCOL);
     uint8_t status=protocol?sw6306_read_status_all(dev):0;
     if(bus==2 && protocol)bus_end(P_PROTOCOL);
+#endif
     if(swap)dev->i2c_read=I2C2_ReadBytes;
     if(!bus){
         startup_sw1(SW1_PORT,port);

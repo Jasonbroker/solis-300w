@@ -35,7 +35,9 @@ def check(slot, loader):
         assert u.reg_read(UC_ARM_REG_PC) == EXIT, name
         return u.reg_read(UC_ARM_REG_R0)
 
+    services="acquisition_init" in app
     def page(i=35):
+        if services and i==35:i=38
         return struct.unpack('<16I', u.mem_read(call('startup_page', i+9), 64))
 
     def at(us):

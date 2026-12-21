@@ -244,6 +244,21 @@ static int32_t pack_ma;
 static uint16_t home_xt30_mv;
 static bool pack_missing;
 static unsigned charge=101;
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#include "FreeRTOS.h"
+#include "task.h"
+static int16_t cell_snapshot[6];
+static void sync_cells(void)
+{
+    acq_snapshot s;
+    acquisition_copy(GAUGE,&s);
+    bool valid=(s.valid&BQ_CELLS_MV) && xTaskGetTickCount()-s.last_ms[17]<=3000;
+    for(unsigned i=0;i<6;i++)cell_snapshot[i]=valid?s.value.gauge.cells[i]:-1;
+}
+#else
+#define cell_snapshot g_bq_cell_mv
+#endif
 #if defined(SOLIS_BETA) || defined(SOLIS_SIM)
 #define BQ_DETAILS 1
 #include "soc.h"
@@ -298,10 +313,13 @@ static void home_battery(bool online,int valid,int min,int max){
 static void show_cells(lv_obj_t *const value[6],
                        lv_obj_t *status, bool compact)
 {
+#ifdef SOLIS_SERVICES
+    sync_cells();
+#endif
     bool online = bq40z80_is_online();
     int mv[6], min = 65535, max = 0, valid = 0;
     for(int i=0;i<6;i++){
-        mv[i] = online ? g_bq_cell_mv[i] : 0;
+        mv[i] = online ? cell_snapshot[i] : 0;
         if(mv[i]<=0)continue;
         min=LV_MIN(min,mv[i]);
         max=LV_MAX(max,mv[i]);
@@ -360,10 +378,14 @@ void solis_home_cells(int32_t ma)
     pack_ma=ma;
 #if BQ_DETAILS
     observe_session(ma);
+#ifndef SOLIS_SERVICES
     if(bv.root && bq_online())bq40z80_request_cells();
 #endif
+#endif
     if(lv_scr_act()!=home)return;
+#ifndef SOLIS_SERVICES
     if(bq40z80_is_online())bq40z80_request_cells();
+#endif
     show_cells(cell_value,bq_status,true);
 }
 
@@ -671,7 +693,11 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  bool active=valid && (watts>0.1f || watts< -0.1f);
  int old_role=net_role;
  net_role=!active?SUB:watts>0?AMBER:GREEN;
+#ifdef SOLIS_SERVICES
+ pack_missing=!valid;
+#else
  pack_missing=xt30_internal() && !measured && !valid;
+#endif
  home_text(net_source,measured?LV_SYMBOL_BATTERY_2:xt30_internal()?"XT30":"EST");
  home_text(net_dir,!active?"":watts>0?"IN":"OUT");
  if(!valid)strcpy(buf,"--");

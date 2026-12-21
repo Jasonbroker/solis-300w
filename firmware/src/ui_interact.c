@@ -1,4 +1,7 @@
 #include "solis.h"
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#endif
 #include "ui_interact.h"
 #include "sys_config.h"
 #include "gui_guider.h"  
@@ -315,7 +318,14 @@ static void sw_ch1_lcm_sync_timer_cb(lv_timer_t * t)
     if(g_small_current_req != 0xFF) return;
     /* 读取SW6306_Dev1缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
     extern SW6306_DeviceTypeDef SW6306_Dev1;
+#ifdef SOLIS_SERVICES
+    acq_snapshot snapshot;
+    acquisition_copy(USB_1,&snapshot);
+    if(!(snapshot.valid&PORT_PROTOCOL))return;
+    uint8_t actual=snapshot.value.port.small_current;
+#else
     uint8_t actual = SW6306_Dev1.data.mode_stat.small_current_mode;
+#endif
     uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH1_LCM, LV_STATE_CHECKED) ? 1 : 0;
     /* 实际状态与显示不一致时校正开关勾选态 */
     if(actual != shown) {
@@ -344,7 +354,14 @@ static void sw_ch2_lcm_sync_timer_cb(lv_timer_t * t)
     if(g_small_current_req2 != 0xFF) return;
     /* 读取SW6306_Dev2缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
     extern SW6306_DeviceTypeDef SW6306_Dev2;
+#ifdef SOLIS_SERVICES
+    acq_snapshot snapshot;
+    acquisition_copy(USB_2,&snapshot);
+    if(!(snapshot.valid&PORT_PROTOCOL))return;
+    uint8_t actual=snapshot.value.port.small_current;
+#else
     uint8_t actual = SW6306_Dev2.data.mode_stat.small_current_mode;
+#endif
     uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH2_LCM, LV_STATE_CHECKED) ? 1 : 0;
     /* 实际状态与显示不一致时校正开关勾选态 */
     if(actual != shown) {
@@ -373,7 +390,14 @@ static void sw_ch3_lcm_sync_timer_cb(lv_timer_t * t)
     if(g_small_current_req3 != 0xFF) return;
     /* 读取SW6306_Dev3缓存的小电流模式位(软件I2C轮询更新的mode_stat) */
     extern SW6306_DeviceTypeDef SW6306_Dev3;
+#ifdef SOLIS_SERVICES
+    acq_snapshot snapshot;
+    acquisition_copy(USB_3,&snapshot);
+    if(!(snapshot.valid&PORT_PROTOCOL))return;
+    uint8_t actual=snapshot.value.port.small_current;
+#else
     uint8_t actual = SW6306_Dev3.data.mode_stat.small_current_mode;
+#endif
     uint8_t shown = lv_obj_has_state(guider_ui.screen_A_sw_CH3_LCM, LV_STATE_CHECKED) ? 1 : 0;
     /* 实际状态与显示不一致时校正开关勾选态 */
     if(actual != shown) {
@@ -501,7 +525,9 @@ static void battery_page(void){
 }
 static void sync_battery(void){
     bool online=bq40z80_is_online();
+#ifndef SOLIS_SERVICES
     if(online && !phase)bq40z80_request_cells();
+#endif
     phase^=1;
     solis_detail_cells(cells,readout);
     for(int i=0;i<6;i++){

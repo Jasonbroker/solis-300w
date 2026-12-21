@@ -25,12 +25,15 @@ static lv_obj_t *note;
 
 static bool bq_online(void){return g_sys_config.bq_connected && bq40z80_is_online();}
 static int bq_count(void){
+#ifdef SOLIS_SERVICES
+    sync_cells();
+#endif
     // BQ has six exported slots. The module's configured series count may
     // differ from the connected pack. The last populated tap sets the span.
     // A transient missing top tap must not make a 6S pack appear to be 5S.
     // Keep the observed span for this visit, but reset it on disconnect.
     int seen=bv.root?bv.count:0;
-    for(int i=5;i>=1;i--)if(g_bq_cell_mv[i]>0)return LV_MAX(seen,i+1);
+    for(int i=5;i>=1;i--)if(cell_snapshot[i]>0)return LV_MAX(seen,i+1);
     return seen?seen:LV_CLAMP(2,g_sys_config.cell_count,6);
 }
 static void observe_session(int32_t ma){
@@ -329,7 +332,7 @@ static void update_cells(void){
     int mv[6],low=6000,high=0,longest=0;
     bool complete=true,detail=bv.page==BQ_CELLS;
     for(int i=0;i<bv.count;i++){
-        mv[i]=g_bq_cell_mv[i];
+        mv[i]=cell_snapshot[i];
         if(mv[i]<=0||mv[i]>6000)complete=false;
         low=LV_MIN(low,mv[i]);high=LV_MAX(high,mv[i]);
         longest=LV_MAX(longest,bv.d.balance_s[i]);
@@ -368,7 +371,13 @@ static void update_archive(void){
     val(0,INK,"%s",lv_label_get_text(g_scui.cap_val[3]));
     val(1,INK,"%s",lv_label_get_text(g_scui.cap_val[2]));
     if(have(ERROR_PCT))val(2,INK,"%u%%",bv.d.error_pct);else val(2,SUB,"--");
+#ifdef SOLIS_SERVICES
+    acq_snapshot gauge;
+    acquisition_copy(GAUGE,&gauge);
+    unsigned full=gauge.valid&BQ_FULL?gauge.value.gauge.full:0;
+#else
     unsigned full=soc_get_full_capacity_mah();
+#endif
     if(full&&full<65535)val(3,INK,"%u mAh",full);else val(3,SUB,"--");
     if(have(DESIGN))val(4,INK,"%u mAh",(unsigned)bv.d.design_mah);else val(4,SUB,"--");
     bool valid=lifetime()&&have(PEAKS);
@@ -437,6 +446,10 @@ static void bq_refresh(lv_timer_t *timer){
     if(timer&&bv.count!=bq_count()&&(bv.page==BQ_NOW||bv.page==BQ_CELLS)){
         bq_render(bv.page);return;
     }
+#ifdef SOLIS_SERVICES
+    // Events are coalesced until the LVGL refresh, including rapid tab switches.
+    if(timer && !bq_view_changed())return;
+#endif
     bq_view_copy(&bv.d);
     if(bv.page==BQ_NOW)update_now();
     if(bv.page==BQ_NOW||bv.page==BQ_CELLS)update_cells();
@@ -462,7 +475,9 @@ static void open_bq(lv_event_t *e){
     lv_obj_set_style_bg_color(bv.root,sol(PAPER),0);
     lv_obj_set_style_bg_opa(bv.root,255,0);
     lv_obj_clear_flag(bv.root,LV_OBJ_FLAG_SCROLLABLE);
+#ifndef SOLIS_SERVICES
     bq40z80_request_cells();
+#endif
     bq_render(BQ_NOW);
     lv_scr_load(bv.root);
     bv.timer=lv_timer_create(bq_refresh,300,NULL);

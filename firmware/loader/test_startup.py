@@ -401,7 +401,7 @@ def run(slot, loader):
         put(cpu, app['xTickCount'], 6010)
         call('startup_mark', 29)  # preserve the first event
         pages = word(cpu, call('startup_page')+32)
-        assert pages in (9,13,15,18,19,23,29,32,44,45) and call('startup_page', pages) == 0
+        assert pages in (9,13,15,18,19,23,29,32,44,45,48) and call('startup_page', pages) == 0
         assert word(cpu, app['uxCriticalNesting']) == 0
         assert startup.rtc(0x5a0000) is None and startup.rtc(256) is None
 
@@ -446,7 +446,7 @@ def run(slot, loader):
                 test_fault(cpu, app, call, h, port, rx, control)
             if pages == 18:
                 test_sw1_probe(cpu, app, call, port)
-            if pages in (19,23,29,44,45):
+            if pages in (19,23,29,44,45,48):
                 test_sample(cpu, app, call, h, port, rx)
             if pages == 32:
                 test_trace(cpu, app, call, h, port, rx, control)
@@ -474,9 +474,9 @@ def run(slot, loader):
             if pages == 18:
                 assert '384/384' in buf.getvalue() and '63/127' in buf.getvalue()
                 assert '最快 0.69 µs' in buf.getvalue() and '未见高电平 1' in buf.getvalue()
-            if pages in (19,29,44,45):
+            if pages in (19,29,44,45,48):
                 assert 'USB3 50 ms 调度' in buf.getvalue() and 'ADC 未收齐' in buf.getvalue()
-            if pages == 45:
+            if pages in (45,48):
                 assert 'BQ 单笔限时 50 ms' in buf.getvalue()
             if pages == 23:
                 assert '持续 27/5' in buf.getvalue() and '有效正温度 2 次' in buf.getvalue()
@@ -491,6 +491,8 @@ def run(slot, loader):
             print('I2C2 timeout, preserved first snapshot, 10 s limit and GUI elapsed OK')
         print('Timing record, first event, RTC rollover, DWT wrap, read-only USB decode OK')
 
+    services = 'acquisition_init' in app
+    if services:call('acquisition_init')
     scheduled = 'solis_sw6306_sample' in app
     masks = []
     # Execute the real task with a known time of first valid voltage. Zero
@@ -520,7 +522,7 @@ def run(slot, loader):
                 value = 18  # one ADC timeout does not change scheduling
         elif name == 'sw6306_read_status_all':
             value = 17 if now == (110 if scheduled else 160) else 0
-        elif name in ('soc_update','bq40z80_poll'):
+        elif name in ('soc_update','bq40z80_poll','acquisition_gauge_tick'):
             u.emu_stop()
             return
         u.reg_write(UC_ARM_REG_R0, value)
@@ -532,7 +534,7 @@ def run(slot, loader):
                  'xTaskResumeAll','sw6306_init','bq40z80_detect','sw6306_read_port_status',
                  'sw6306_read_system_status','sw6306_read_adc','solis_sw6306_sample','sw6306_read_status_all',
                  'bq40z80_is_online','bq_config_df_busy','bq_config_poll','bq_config_get_status',
-                 'bq_view_poll','bq40z80_poll']:
+                 'bq_view_poll','bq40z80_poll','acquisition_gauge_tick']:
         if name in app:
             addr = app[name] & ~1
             cpu.hook_add(UC_HOOK_CODE, hook, name, begin=addr, end=addr)
@@ -541,17 +543,21 @@ def run(slot, loader):
     cpu.mem_write(app['g_sys_config']+50, b'\x01')
     now, steps = 0, []
     cpu.emu_start(app['task_i2c_hw2_func']|1, EXIT, count=50000)
-    assert cpu.reg_read(UC_ARM_REG_PC) == app['bq40z80_poll'] & ~1
-    adc = 'solis_sw6306_sample' if scheduled else 'sw6306_read_adc'
-    assert steps == [('bq40z80_detect',60)] + [(adc,t) for t in (60,110,160,210)], steps
-    if scheduled:
-        assert masks == [3,2,4,0], masks
-    print('I2C2, zero-cost sensors: BQ detect at 60 ms, first poll at',now,'ms')
-    if 'startup_page' in app:
-        status = struct.unpack('<16I', cpu.mem_read(call('startup_page'), 64))
-        expected = ((0,4,0xff020000,17<<24,0xff000000,0xffff0000,0) if scheduled
-                    else (0,4,0,18<<16,17<<24,0,0))
-        assert status[9:] == expected, status
+    if services:
+        assert cpu.reg_read(UC_ARM_REG_PC)==app['acquisition_gauge_tick'] & ~1
+        assert steps==[('bq40z80_detect',60),('solis_sw6306_sample',60)] and masks==[7], (steps,masks)
+    else:
+        assert cpu.reg_read(UC_ARM_REG_PC) == app['bq40z80_poll'] & ~1
+        adc = 'solis_sw6306_sample' if scheduled else 'sw6306_read_adc'
+        assert steps == [('bq40z80_detect',60)] + [(adc,t) for t in (60,110,160,210)], steps
+        if scheduled:
+            assert masks == [3,2,4,0], masks
+        print('I2C2, zero-cost sensors: BQ detect at 60 ms, first poll at',now,'ms')
+        if 'startup_page' in app:
+            status = struct.unpack('<16I', cpu.mem_read(call('startup_page'), 64))
+            expected = ((0,4,0xff020000,17<<24,0xff000000,0xffff0000,0) if scheduled
+                        else (0,4,0,18<<16,17<<24,0,0))
+            assert status[9:] == expected, status
     for arrival, expected in [(700, (700,3700)), (2600, (2600,5600)),
                               (3100, (3100,6100)), (3101, (6100,6100))]:
         cpu.context_restore(state)

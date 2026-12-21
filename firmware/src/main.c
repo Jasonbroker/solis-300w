@@ -3,6 +3,9 @@
 #include "bus_profile.h"
 #ifdef SOLIS_SCHEDULED
 #include "port_sample.h"
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#endif
 #endif
 #ifdef SOLIS_BOOT_TRACE
 extern void trace_boot(unsigned stage);
@@ -156,6 +159,16 @@ static void wdt_init_8s(void)
     wdt_enable();
 }
 
+#ifdef SOLIS_SERVICES
+static bool gauge_dirty;
+static void home_changed(unsigned device,uint32_t fields,void *context)
+{
+    (void)fields;
+    (void)context;
+    if(device==GAUGE)gauge_dirty=true;
+}
+#endif
+
 int main(void)
 {
     /* 发布版本：设置中断向量表偏移（IAP 方式） */
@@ -237,6 +250,9 @@ int main(void)
 
     taskENTER_CRITICAL();
 
+#ifdef SOLIS_SERVICES
+    acquisition_init(home_changed);
+#endif
     xTaskCreate(task_breath_led_func,
                 "task_breath_led",
                 STACK_TASK_BREATH_LED,
@@ -313,9 +329,13 @@ void task_breath_led_func(void *pvParameters)
 
     while(1)
     {
+#ifdef SOLIS_SERVICES
+        acquisition_adc();
+#else
         if(g_adc_conv_done_flag){
             adc_update_sample_data();
         }
+#endif
     
         /* LED指示灯模式(g_sys_config.led_mode, 背光设置页配置存Flash):
          * 0=心跳闪(默认,每5秒闪200ms) 1=呼吸灯(3秒渐亮渐暗) 2=关闭 */
@@ -362,6 +382,42 @@ static void screen_c_battery_refresh(void)
     char cbuf[24];
 
     if(g_scui.cap_val[0] == NULL) return;
+#ifdef SOLIS_SERVICES
+    bool measured=bq40z80_is_online();
+    acq_snapshot snap;
+    acquisition_copy(GAUGE,&snap);
+    gauge_value *g=&snap.value.gauge;
+    unsigned pct=measured?((snap.valid&BQ_SOC)?g->percent:101):soc_get_percent();
+    solis_soc(pct);
+    unsigned rem=measured?((snap.valid&BQ_LEFT)?g->remaining:UINT16_MAX):soc_get_remain_capacity_mah();
+    if(rem!=UINT16_MAX && (measured || rem))snprintf(cbuf,sizeof cbuf,"%umAh",rem);
+    else strcpy(cbuf,"--");
+    home_text(g_scui.cap_val[1],cbuf);
+    if(measured && !(snap.valid&BQ_CYCLES))strcpy(cbuf,"--");
+    else snprintf(cbuf,sizeof cbuf,"%u",measured?(unsigned)g->cycles:(unsigned)soc_get_cycle_count());
+    home_text(g_scui.cap_val[2],cbuf);
+    if(measured && !(snap.valid&BQ_SOH))strcpy(cbuf,"--");
+    else snprintf(cbuf,sizeof cbuf,"%u%%",measured?(unsigned)g->health:(unsigned)soc_get_soh());
+    home_text(g_scui.cap_val[3],cbuf);
+    xt30_sample_t meter=xt30_internal()?solis_xt30_card():xt30_display_sample();
+    uint16_t mv=meter.mv;
+    int32_t ma=xt30_internal()?meter.ma:battery_get_total_current_ma();
+    bool valid=measured?acquisition_pack(&ma,&mv,true):meter.valid;
+    unsigned minutes=ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min();
+    if(measured){
+        uint32_t bit=ma>0?BQ_FULL_MIN:BQ_EMPTY_MIN;
+        minutes=(snap.valid&bit) && xTaskGetTickCount()-snap.last_ms[__builtin_ctz(bit)]<=30000?
+                (ma>0?g->full_min:g->empty_min):0;
+    }
+    acquisition_copy(BOARD_ADC,&snap);
+    int ntc[6],ic[3],core=snap.value.board.core;
+    for(unsigned i=0;i<6;i++)ntc[i]=snap.value.board.ntc[i];
+    for(unsigned i=0;i<3;i++){
+        acquisition_copy(i,&snap);
+        ic[i]=(snap.valid&PORT_IC) && xTaskGetTickCount()-snap.last_ms[3]<=6000?
+              (int)snap.value.port.ic:0;
+    }
+#else
     unsigned pct=soc_get_percent();
     solis_soc(pct);
     /* 容量mAh: BQ40Z80剩余容量, 随充放电实时变化; BQ离线/无效时显示"--" */
@@ -386,14 +442,17 @@ static void screen_c_battery_refresh(void)
         mv=s.mv;
         ma=xt30_pack_ma(s,measured,ma);
     }
+    bool valid=mv && mv!=UINT16_MAX;
+    unsigned minutes=ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min();
     int ntc[]={g_adc_sample_data.ntc1_temp,g_adc_sample_data.ntc2_temp,
                g_adc_sample_data.ntc3_temp,g_adc_sample_data.ntc4_temp,
                g_adc_sample_data.ntc5_temp,g_adc_sample_data.ntc6_temp};
     int ic[]={(int)SW6306_Dev1.data.adc_data[4],(int)SW6306_Dev2.data.adc_data[4],
               (int)SW6306_Dev3.data.adc_data[4]};
-    solis_live(mv*(float)ma/1000000.0f,measured,mv!=0 && mv!=UINT16_MAX,
-               ma>0?soc_get_remain_charge_min():soc_get_remain_discharge_min(),
-               soc_get_soh(),ntc,ic,g_adc_sample_data.core_temp,fan_state);
+    int core=g_adc_sample_data.core_temp;
+#endif
+    solis_live(mv*(float)ma/1000000.0f,measured,valid,minutes,
+               soc_get_soh(),ntc,ic,core,fan_state);
     pack_voltage_text(cbuf,sizeof cbuf,mv);
     home_text(g_scui.cap_val[5], cbuf);
     solis_home_cells(ma);
@@ -531,7 +590,14 @@ void task_lvgl_gui_func(void *pvParameters)
         }
 
         static uint32_t last_battery;
+#ifdef SOLIS_SERVICES
+        acquisition_dispatch();
+        bool refresh=gauge_dirty && lv_tick_elaps(last_battery)>=200;
+        if(!last_battery || refresh || lv_tick_elaps(last_battery)>=1000){
+            gauge_dirty=false;
+#else
         if(!last_battery || lv_tick_elaps(last_battery)>=1000){
+#endif
             last_battery=lv_tick_get();
             screen_c_battery_refresh();
         }
@@ -542,6 +608,30 @@ void task_lvgl_gui_func(void *pvParameters)
         {
             sw6306_disp_cnt = 0;
 
+#ifdef SOLIS_SERVICES
+            acq_snapshot latest;
+            port_value ports[3];
+            bool inputs_known=true;
+            for(unsigned i=0;i<3;i++){
+                acquisition_copy(i,&latest);
+                ports[i]=latest.value.port;
+                if((latest.valid&(PORT_VI|PORT_DIRECTION))!=(PORT_VI|PORT_DIRECTION) ||
+                   xTaskGetTickCount()-latest.last_ms[2]>500 ||
+                   xTaskGetTickCount()-latest.last_ms[1]>500)inputs_known=false;
+                if(!(latest.valid&PORT_VI) || xTaskGetTickCount()-latest.last_ms[2]>3000)
+                    ports[i].volts=ports[i].amps=ports[i].watts=0;
+            }
+            acquisition_copy(METER,&latest);
+            meter_value meter=latest.value.meter;
+            if(!(latest.valid&METER_VI) || xTaskGetTickCount()-latest.last_ms[0]>500)
+                inputs_known=false;
+            if(!(latest.valid&METER_VI) || xTaskGetTickCount()-latest.last_ms[0]>3000)
+                meter=(meter_value){0};
+            float vbus4=meter.uv/1000000.0f;
+            float ibus4=meter.ua/1000000.0f;
+            float pbus4=meter.uw/1000000.0f;
+            float i_ina_raw=ibus4;
+#else
             /* SW6306 设备1 数据 */
             float vbus = SW6306_Dev1.data.adc_data[0];
             float ibus = SW6306_Dev1.data.adc_data[1];
@@ -563,9 +653,11 @@ void task_lvgl_gui_func(void *pvParameters)
             /* INA226 设备4 数据 */
             float vbus4 =  ina226_dev.Result.BusVoltage_uV / 1000000.0f;
             float ibus4 =  ina226_dev.Result.Current_uA / 1000000.0f;
+            float pbus4=ina226_dev.Result.Power_uW/1000000.0f;
+            float i_ina_raw=ibus4;
+#endif
             if(ibus4 < 0) ibus4 = -ibus4;
             if(ibus4 < 0.01f) ibus4 = 0;   /* <10mA置0:INA226噪声约1mA,小电流时取绝对值避免UI显示负电流 */
-            float pbus4 =  ina226_dev.Result.Power_uW / 1000000.0f;
             if(pbus4 < 0) pbus4 = -pbus4;
             if(ibus4 == 0) pbus4 = 0;      /* 电流为零时功率也置零(避免乘出极小值) */
 
@@ -589,8 +681,13 @@ void task_lvgl_gui_func(void *pvParameters)
                 uint8_t dir[4], plug[4];
                 uint8_t ri;
                 /* XT30原始电流符号(ibus4上面已取绝对值): >0.3A输出 / <-0.3A输入 */
-                float i_ina_raw = (float)ina226_dev.Result.Current_uA / 1000000.0f;
-
+#ifdef SOLIS_SERVICES
+                for(unsigned i=0;i<3;i++){
+                    cv[i]=ports[i].volts;cc[i]=ports[i].amps;cw[i]=ports[i].watts;
+                    fci[i]=ports[i].protocol;dir[i]=ports[i].direction;
+                }
+                cv[3]=vbus4;cc[3]=ibus4;cw[3]=pbus4;fci[3]=0;
+#else
                 cv[0] = vbus;  cc[0] = ibus;  cw[0] = pbus;  fci[0] = fc_ind;
                 cv[1] = vbus2; cc[1] = ibus2; cw[1] = pbus2; fci[1] = fc_ind2;
                 cv[2] = vbus3; cc[2] = ibus3; cw[2] = pbus3; fci[2] = fc_ind3;
@@ -603,6 +700,7 @@ void task_lvgl_gui_func(void *pvParameters)
                          (SW6306_Dev2.data.sys_state.discharge ? 0 : 2);
                 dir[2] = SW6306_Dev3.data.sys_state.charge ? 1 :
                          (SW6306_Dev3.data.sys_state.discharge ? 0 : 2);
+#endif
                 dir[3] = (i_ina_raw > 0.3f) ? 0 : ((i_ina_raw < -0.3f) ? 1 : 2);
                 /* 插入判定: 只认电流与充放状态(|I|>50mA或该芯片正在充/放)。
                  * 不能用电压判插入——SW6306输出口空口常态带5V(VBUS>0.5V恒真导致
@@ -619,6 +717,10 @@ void task_lvgl_gui_func(void *pvParameters)
                 bool dc=g_dc_output_on || g_dc_in_on, mppt=g_mppt_in_on;
                 bool usb_ok=dir[2]!=0 && !dc && !mppt;
                 solis_restart_state=restart_state(dc,mppt,poweroff_pending,plug,dir[2]);
+#ifdef SOLIS_SERVICES
+                if(!inputs_known && upgrade_idle(solis_restart_state,xt30_internal()))
+                    solis_restart_state=REBOOT_PENDING;
+#endif
                 bool idle=upgrade_idle(solis_restart_state,xt30_internal()) &&
                           lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
@@ -679,6 +781,24 @@ void task_lvgl_gui_func(void *pvParameters)
         /* 温度区域刷新 */
         if(lv_scr_act() == guider_ui.screen_A_cont_TEMP && guider_ui.screen_A_cont_TEMP != NULL &&
            !lv_obj_has_flag(guider_ui.screen_A_cont_TEMP, LV_OBJ_FLAG_HIDDEN)) {
+#ifdef SOLIS_SERVICES
+            if(guider_ui.screen_A_label_MBAT_V)
+                home_text(guider_ui.screen_A_label_MBAT_V,lv_label_get_text(g_scui.cap_val[5]));
+            acq_snapshot temp;
+            acquisition_copy(BOARD_ADC,&temp);
+            if(guider_ui.screen_A_label_MCU_T)
+                temperature_label(guider_ui.screen_A_label_MCU_T,temp.value.board.core/10.0f);
+            lv_obj_t *q[]={guider_ui.screen_A_label_Q1A_T,guider_ui.screen_A_label_Q1B_T,
+                guider_ui.screen_A_label_Q2A_T,guider_ui.screen_A_label_Q2B_T,
+                guider_ui.screen_A_label_Q3A_T,guider_ui.screen_A_label_Q3B_T};
+            for(unsigned i=0;i<6;i++)if(q[i])temperature_label(q[i],temp.value.board.ntc[5-i]/10.0f);
+            lv_obj_t *ic[]={guider_ui.screen_A_label_SW6306_1_T,guider_ui.screen_A_label_SW6306_2_T,
+                guider_ui.screen_A_label_SW6306_3_T};
+            for(unsigned i=0;i<3;i++)if(ic[i]){
+                acquisition_copy(i,&temp);
+                temperature_label(ic[i],temp.value.port.ic);
+            }
+#else
             char tbuf[16];
             /* 电池电压 */
             if(guider_ui.screen_A_label_MBAT_V != NULL) {
@@ -718,6 +838,7 @@ void task_lvgl_gui_func(void *pvParameters)
             if(guider_ui.screen_A_label_Q3B_T != NULL) {
                 temperature_label(guider_ui.screen_A_label_Q3B_T,g_adc_sample_data.ntc1_temp / 10.0f);
             }
+#endif
         }
 
         /* 休眠控制轮询: 仅主界面A/B/C允许自动息屏,
@@ -894,6 +1015,41 @@ static bool balance_icon_poll(void)
 #endif
 
 /* The caller must exclude DataFlash transactions during the SBS MAC read. */
+#ifdef SOLIS_SERVICES
+static void gauge_service(port_clock_t *clock)
+{
+    bool enabled=g_sys_config.bq_connected;
+    uint8_t request=g_bq_detect_req;
+    if(request){
+        g_bq_detect_req=0;
+        acquisition_invalidate(GAUGE,UINT32_MAX);
+        bq_view_poll(false,false);
+        power_execute(GAUGE,enabled && request==1?GAUGE_DETECT:GAUGE_OFF,0,0);
+        clock->detect=clock->slot+REPROBE_SLOTS;
+    }
+    bool online=enabled && bq40z80_is_online();
+    if(enabled){
+        power_execute(GAUGE,CONFIG_STEP,0,0);
+        bqcfg_status_t st=bq_config_get_status();
+        bool free=!bq_config_df_busy() && st!=BQCFG_ST_UNLOCKING && st!=BQCFG_ST_WRITING;
+        if(!online && !request && free && poll_due(clock->slot,&clock->detect,REPROBE_SLOTS)){
+            power_execute(GAUGE,GAUGE_DETECT,0,0);
+            online=bq40z80_is_online();
+        }
+        if(online && free){
+            acquisition_gauge_tick();
+            if(!bq40z80_is_online()){
+                acquisition_invalidate(GAUGE,UINT32_MAX);
+                clock->detect=clock->slot+REPROBE_SLOTS;
+                online=false;
+            }
+        }
+        bq_view_poll(online,free);
+    }
+    if(!online)g_bq_cb_active=0;
+    g_hw2_hb_tick=lv_tick_get();
+}
+#else
 static void poll_sbs(void)
 {
     startup_mark(SBS_BEGIN);
@@ -909,6 +1065,19 @@ static void poll_sbs(void)
 #endif
 }
 
+#endif
+
+#ifdef SOLIS_SERVICES
+#define PORT_INIT(n) power_execute((n)-1,PORT_START,0,0)
+#define PORT_CONFIG(n) power_execute((n)-1,PORT_APPLY,0,0)
+#define PROTOCOL_SET(n,id,on) power_execute((n)-1,PORT_SWITCH,id,on)
+#define SMALL_MODE(n,on) power_execute((n)-1,PORT_SMALL,0,on)
+#else
+#define PORT_INIT(n) sw6306_init(&SW6306_Dev##n)
+#define PORT_CONFIG(n) sw6306_apply_user_config(&SW6306_Dev##n,1)
+#define PROTOCOL_SET(n,id,on) sw6306_set_protocol_switch(&SW6306_Dev##n,id,on)
+#define SMALL_MODE(n,on) ((on)?sw6306_enter_small_current(&SW6306_Dev##n):sw6306_exit_small_current(&SW6306_Dev##n))
+#endif
 void task_i2c_hw2_func(void *pvParameters)
 {
     (void)pvParameters;
@@ -928,17 +1097,21 @@ void task_i2c_hw2_func(void *pvParameters)
      * (设备2/3无此前置, 顺序对齐后三通道同时上线) */
     vTaskSuspendAll();
     startup_mark(SW1_BEGIN);
-    startup_sw1(SW1_INIT, sw6306_init(&SW6306_Dev1));
+    startup_sw1(SW1_INIT, PORT_INIT(1));
     startup_mark(SW1_END);
     xTaskResumeAll();
 
     /* BQ连接开关(sys_config持久化, "其他设置"页可切): 开=上电检测BQ40Z80;
      * 关=I2C2上仅SW6306, 对BQ零访问(探测NACK连环总线恢复会扰动SW6306致Dev1不显示, 已在错误路径区分NACK) */
+#ifdef SOLIS_SERVICES
+    power_execute(GAUGE,g_sys_config.bq_connected?GAUGE_DETECT:GAUGE_OFF,0,0);
+#else
     if(g_sys_config.bq_connected) {
         bq40z80_detect();
     } else {
         bq40z80_set_offline();
     }
+#endif
     startup_mark(BQ_DETECT_END);
 
 #ifdef SOLIS_SCHEDULED
@@ -951,31 +1124,31 @@ void task_i2c_hw2_func(void *pvParameters)
     while(1)
     {
         if(g_sw6306_config_dirty & 0x01) {
-            sw6306_apply_user_config(&SW6306_Dev1, 1);
+            PORT_CONFIG(1);
             g_sw6306_config_dirty &= ~0x01;
         }
 
         /* 协议开关更新 */
         if(g_proto_update_req) {
             if(g_proto_update_req & 0x01) {
-                sw6306_set_protocol_switch(&SW6306_Dev1, 9, g_sys_config.proto_ufcs);
-                sw6306_set_protocol_switch(&SW6306_Dev1, 16, g_sys_config.proto_ufcs);
+                PROTOCOL_SET(1, 9, g_sys_config.proto_ufcs);
+                PROTOCOL_SET(1, 16, g_sys_config.proto_ufcs);
             }
             if(g_proto_update_req & 0x02) {
-                sw6306_set_protocol_switch(&SW6306_Dev1, 6, g_sys_config.proto_scp_l);
-                sw6306_set_protocol_switch(&SW6306_Dev1, 17, g_sys_config.proto_scp_l);
+                PROTOCOL_SET(1, 6, g_sys_config.proto_scp_l);
+                PROTOCOL_SET(1, 17, g_sys_config.proto_scp_l);
             }
             if(g_proto_update_req & 0x04) {
-                sw6306_set_protocol_switch(&SW6306_Dev1, 5, g_sys_config.proto_scp_h);
+                PROTOCOL_SET(1, 5, g_sys_config.proto_scp_h);
             }
             if(g_proto_update_req & 0x08) {
                 uint8_t pps_actual = g_sys_config.proto_pps && g_sys_config.proto_pd;
-                sw6306_set_protocol_switch(&SW6306_Dev1, 12, pps_actual);
+                PROTOCOL_SET(1, 12, pps_actual);
             }
             if(g_proto_update_req & 0x10) {
-                sw6306_set_protocol_switch(&SW6306_Dev1, 10, g_sys_config.proto_pd);
+                PROTOCOL_SET(1, 10, g_sys_config.proto_pd);
                 uint8_t pps_actual = g_sys_config.proto_pps && g_sys_config.proto_pd;
-                sw6306_set_protocol_switch(&SW6306_Dev1, 12, pps_actual);
+                PROTOCOL_SET(1, 12, pps_actual);
             }
             g_proto_update_req = 0;
         }
@@ -983,9 +1156,9 @@ void task_i2c_hw2_func(void *pvParameters)
         /* 小电流模式切换 */
         if(g_small_current_req != 0xFF) {
             if(g_small_current_req == 1) {
-                sw6306_enter_small_current(&SW6306_Dev1);
+                SMALL_MODE(1,1);
             } else {
-                sw6306_exit_small_current(&SW6306_Dev1);
+                SMALL_MODE(1,0);
             }
             g_small_current_req = 0xFF;
         }
@@ -1031,6 +1204,9 @@ void task_i2c_hw2_func(void *pvParameters)
 #endif
 #endif
 
+#ifdef SOLIS_SERVICES
+        gauge_service(&clock);
+#else
 #ifdef SOLIS_SCHEDULED
         bool gauge_busy=false;
 #endif
@@ -1105,6 +1281,7 @@ void task_i2c_hw2_func(void *pvParameters)
 #else
         (void)balance_busy;
 #endif
+#endif
         }
 
 #ifdef SOLIS_SCHEDULED
@@ -1133,7 +1310,7 @@ void task_i2c_hw3_func(void *pvParameters)
 
     vTaskSuspendAll();
     startup_mark(SW2_BEGIN);
-    sw6306_init(&SW6306_Dev2);
+    PORT_INIT(2);
     startup_mark(SW2_END);
     xTaskResumeAll();
 
@@ -1145,39 +1322,39 @@ void task_i2c_hw3_func(void *pvParameters)
     while(1)
     {
         if(g_sw6306_config_dirty & 0x02) {
-            sw6306_apply_user_config(&SW6306_Dev2, 1);
+            PORT_CONFIG(2);
             g_sw6306_config_dirty &= ~0x02;
         }
 
         if(g_proto_update_req2) {
             if(g_proto_update_req2 & 0x01) {
-                sw6306_set_protocol_switch(&SW6306_Dev2, 9, g_sys_config.proto_ufcs_ch2);
-                sw6306_set_protocol_switch(&SW6306_Dev2, 16, g_sys_config.proto_ufcs_ch2);
+                PROTOCOL_SET(2, 9, g_sys_config.proto_ufcs_ch2);
+                PROTOCOL_SET(2, 16, g_sys_config.proto_ufcs_ch2);
             }
             if(g_proto_update_req2 & 0x02) {
-                sw6306_set_protocol_switch(&SW6306_Dev2, 6, g_sys_config.proto_scp_l_ch2);
-                sw6306_set_protocol_switch(&SW6306_Dev2, 17, g_sys_config.proto_scp_l_ch2);
+                PROTOCOL_SET(2, 6, g_sys_config.proto_scp_l_ch2);
+                PROTOCOL_SET(2, 17, g_sys_config.proto_scp_l_ch2);
             }
             if(g_proto_update_req2 & 0x04) {
-                sw6306_set_protocol_switch(&SW6306_Dev2, 5, g_sys_config.proto_scp_h_ch2);
+                PROTOCOL_SET(2, 5, g_sys_config.proto_scp_h_ch2);
             }
             if(g_proto_update_req2 & 0x08) {
                 uint8_t pps_actual = g_sys_config.proto_pps_ch2 && g_sys_config.proto_pd_ch2;
-                sw6306_set_protocol_switch(&SW6306_Dev2, 12, pps_actual);
+                PROTOCOL_SET(2, 12, pps_actual);
             }
             if(g_proto_update_req2 & 0x10) {
-                sw6306_set_protocol_switch(&SW6306_Dev2, 10, g_sys_config.proto_pd_ch2);
+                PROTOCOL_SET(2, 10, g_sys_config.proto_pd_ch2);
                 uint8_t pps_actual = g_sys_config.proto_pps_ch2 && g_sys_config.proto_pd_ch2;
-                sw6306_set_protocol_switch(&SW6306_Dev2, 12, pps_actual);
+                PROTOCOL_SET(2, 12, pps_actual);
             }
             g_proto_update_req2 = 0;
         }
 
         if(g_small_current_req2 != 0xFF) {
             if(g_small_current_req2 == 1) {
-                sw6306_enter_small_current(&SW6306_Dev2);
+                SMALL_MODE(2,1);
             } else {
-                sw6306_exit_small_current(&SW6306_Dev2);
+                SMALL_MODE(2,0);
             }
             g_small_current_req2 = 0xFF;
         }
@@ -1235,7 +1412,11 @@ void task_i2c_sw_func(void *pvParameters)
         startup_mark(INA_BEGIN);
         uint8_t ina_try;
         for(ina_try = 0; ina_try < 3; ina_try++) {
+#ifdef SOLIS_SERVICES
+            if(!power_execute(METER,METER_START,0,0))break;
+#else
             if(INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20) == INA226_OK) break;
+#endif
             vTaskDelay(pdMS_TO_TICKS(100));
         }
         startup_mark(INA_END);
@@ -1249,7 +1430,7 @@ void task_i2c_sw_func(void *pvParameters)
     vTaskSuspendAll();
     bus_begin(P_INIT_SW3);
     startup_mark(SW3_BEGIN);
-    sw6306_init(&SW6306_Dev3);
+    PORT_INIT(3);
     startup_mark(SW3_END);
     bus_end(P_INIT_SW3);
 //    sw6306_set_default_protocol(&SW6306_Dev3);
@@ -1263,15 +1444,15 @@ void task_i2c_sw_func(void *pvParameters)
     while(1)
     {
         if(g_sw6306_config_dirty & 0x04) {
-            sw6306_apply_user_config(&SW6306_Dev3, 1);
+            PORT_CONFIG(3);
             g_sw6306_config_dirty &= ~0x04;
         }
 
         if(g_small_current_req3 != 0xFF) {
             if(g_small_current_req3 == 1) {
-                sw6306_enter_small_current(&SW6306_Dev3);
+                SMALL_MODE(3,1);
             } else {
-                sw6306_exit_small_current(&SW6306_Dev3);
+                SMALL_MODE(3,0);
             }
             g_small_current_req3 = 0xFF;
         }
@@ -1281,6 +1462,11 @@ void task_i2c_sw_func(void *pvParameters)
         input_ctrl_poll();
 
         /* XT30 采样独立于 SW6306。仅在未初始化时走低频重试。 */
+#ifdef SOLIS_SERVICES
+        if(ina226_dev.Config.mInitialized)acquisition_meter();
+        else if(poll_due(clock.slot,&clock.ina_retry,REPROBE_SLOTS))
+            power_execute(METER,METER_START,0,0);
+#else
         if(ina226_dev.Config.mInitialized) {
 #ifdef SOLIS_SCHEDULED
             if(poll_due(clock.slot,&clock.ina,POWER_SLOTS)){
@@ -1306,6 +1492,7 @@ void task_i2c_sw_func(void *pvParameters)
             if(++ina_retry >= 100) { ina_retry = 0; INA226_Init(&ina226_dev, INA226_ADDR_0, 0.001, 20); }
 #endif
         }
+#endif
 #ifdef SOLIS_SCHEDULED
         port_sample(&clock,2,g_dc_in_on || g_dc_output_on || g_mppt_in_on);
         bus_end(P_ROUND);
@@ -1373,6 +1560,12 @@ void task_system_aux_func(void *pvParameters)
     {
         if(g_sys_config.fan_enable)
         {
+#ifdef SOLIS_SERVICES
+            acq_snapshot sensors;
+            acquisition_copy(BOARD_ADC,&sensors);
+            int16_t max_temp=sensors.value.board.ntc[0];
+            for(unsigned i=1;i<6;i++)if(sensors.value.board.ntc[i]>max_temp)max_temp=sensors.value.board.ntc[i];
+#else
             int16_t max_temp = g_adc_sample_data.ntc1_temp;
             if(g_adc_sample_data.ntc2_temp > max_temp) max_temp = g_adc_sample_data.ntc2_temp;
             if(g_adc_sample_data.ntc3_temp > max_temp) max_temp = g_adc_sample_data.ntc3_temp;
@@ -1380,6 +1573,7 @@ void task_system_aux_func(void *pvParameters)
             if(g_adc_sample_data.ntc5_temp > max_temp) max_temp = g_adc_sample_data.ntc5_temp;
             if(g_adc_sample_data.ntc6_temp > max_temp) max_temp = g_adc_sample_data.ntc6_temp;
 
+#endif
             int16_t temp_c = max_temp / 10;
             int16_t on_threshold = (int16_t)g_sys_config.fan_on_temp;
             int16_t off_threshold = on_threshold - 5;

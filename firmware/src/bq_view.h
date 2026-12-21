@@ -20,3 +20,7 @@ void bq_view_select(enum bq_view_page page);
 void bq_view_copy(bq_view_data *dst);
 void bq_view_poll(bool online, bool slot);
 void bq_view_operation(uint32_t status);
+
+#ifdef SOLIS_SERVICES
+bool bq_view_changed(void);
+#endif

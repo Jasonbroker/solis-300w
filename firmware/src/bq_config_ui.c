@@ -12,6 +12,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SOLIS_SERVICES
+#include "power_api.h"
+#define CONFIG_COMMAND(action,legacy) power_execute(GAUGE,CONFIG_##action,0,0)
+#define CONFIG_WRITE(id,value) power_config_write(id,value)
+#else
+#define CONFIG_COMMAND(action,legacy) bq_config_##legacy()
+#define CONFIG_WRITE(id,value) bq_config_request_write(id,value)
+#endif
 #define TR solis_tr
 #define LEN(a) (sizeof(a)/sizeof((a)[0]))
 #define P(id) BQCFG_P_##id
@@ -175,7 +183,7 @@ static void show_value(lv_obj_t *o,int p,float v,int w,int y,bool center,int rol
 static void connect_cb(lv_event_t *e){
     bool on=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);
     if(on==!!g_sys_config.bq_connected)return;
-    if(!on)bq_config_request_close();
+    if(!on)CONFIG_COMMAND(CLOSE,request_close);
     g_sys_config.bq_connected=on;
     sys_config_save();
     g_bq_detect_req=on?1:2;
@@ -234,7 +242,7 @@ static void menu(void){
 static void refresh_live(void){
     ui.live=false;
     ui.live_seq=bq_config_get_live_seq();
-    if(online())bq_config_request_live_read();
+    if(online())CONFIG_COMMAND(LIVE,request_live_read);
 }
 static void tab_cb(lv_event_t *e){
     int id=arg(e);
@@ -339,7 +347,7 @@ static void reset_do(lv_event_t *e){
     (void)e;
     if(ui.view!=RESET_BQ || !available() || bq_config_df_busy())return;
     ui.resetting=true;
-    bq_config_request_reset();
+    CONFIG_COMMAND(RESET,request_reset);
     bq_config_ui_close();
 }
 static void list(void){
@@ -399,7 +407,7 @@ static void password_ok(lv_event_t *e){
     memset(ui.password,0,sizeof ui.password);
     ui.loaded=false;
     ui.opened=bq_config_get_open_seq();
-    bq_config_request_open();
+    CONFIG_COMMAND(OPEN,request_open);
     render(MENU);
 }
 static void password(void){
@@ -417,7 +425,7 @@ static void unlock(lv_event_t *e){
     if(available() || bq_config_get_status()==BQCFG_ST_WR_FAIL){
         ui.loaded=false;
         ui.opened=bq_config_get_open_seq();
-        bq_config_request_probe();
+        CONFIG_COMMAND(PROBE,request_probe);
         render(MENU);
     }else{
         memset(ui.password,0,sizeof ui.password);
@@ -463,7 +471,7 @@ static void submit(lv_event_t *e){
     ui.written=bq_config_get_wr_seq();
     ui.start=lv_tick_get();
     // The V7 ABI returns zero for an accepted request on both backends.
-    if(bq_config_request_write(ui.p,ui.target)!=0){finish(REJECTED);return;}
+    if(CONFIG_WRITE(ui.p,ui.target)!=0){finish(REJECTED);return;}
     ui.loaded=false;
     render(WRITING);
 }
@@ -568,10 +576,10 @@ static void poll(lv_timer_t *t){
         ui.online=on;
         ui.loaded=ui.live=false;
         ui.opened=opened;
-        if(on)bq_config_request_probe();
+        if(on)CONFIG_COMMAND(PROBE,request_probe);
         else{
             memset(ui.password,0,sizeof ui.password);
-            bq_config_request_close();
+            CONFIG_COMMAND(CLOSE,request_close);
             if(ui.view==WRITING || ui.view==EDIT || ui.view==REVIEW)finish(LOST);
             else render(MENU);
             return;
@@ -626,8 +634,8 @@ void solis_bq_mount(lv_obj_t *pane){
     ui.online=online();
     ui.opened=bq_config_get_open_seq();
     if(ui.online){
-        bq_config_preflight();
-        bq_config_request_probe();
+        CONFIG_COMMAND(PREFLIGHT,preflight);
+        CONFIG_COMMAND(PROBE,request_probe);
     }
     ui.status=bq_config_get_status();
     render(MENU);
@@ -635,7 +643,7 @@ void solis_bq_mount(lv_obj_t *pane){
 }
 void solis_bq_leave(void){
     if(!ui.settings)return;
-    if(!ui.resetting)bq_config_request_close();
+    if(!ui.resetting)CONFIG_COMMAND(CLOSE,request_close);
     lv_timer_del(ui.timer);
     if(lv_scr_act()==ui.screen)lv_scr_load(ui.settings);
     lv_obj_del(ui.screen);

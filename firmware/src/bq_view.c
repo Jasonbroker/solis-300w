@@ -14,10 +14,33 @@ extern uint8_t I2C2_WriteBytes(uint8_t,uint8_t,uint8_t*,uint8_t);
 extern uint8_t I2C2_ReadBytes(uint8_t,uint8_t,uint8_t*,uint8_t);
 #endif
 
+#ifdef SOLIS_SERVICES
+#include "acquisition.h"
+#include "bus_profile.h"
+static acq_handle detail_handle,op_handle;
+static uint32_t once;
+static bool view_changed;
+static void detail_changed(unsigned device,uint32_t mask,void *ctx)
+{
+    (void)device;(void)mask;(void)ctx;
+    view_changed=true;
+}
+bool bq_view_changed(void)
+{
+    taskENTER_CRITICAL();
+    bool changed=view_changed;
+    view_changed=false;
+    taskEXIT_CRITICAL();
+    return changed;
+}
+#endif
 static volatile enum bq_view_page requested;
 static bq_view_data data;
-static uint32_t epoch, generation, stamp[FIELD_COUNT], tried[FIELD_COUNT], attempted;
+static uint32_t epoch;
+#ifndef SOLIS_SERVICES
+static uint32_t generation, stamp[FIELD_COUNT], tried[FIELD_COUNT], attempted;
 static enum bq_view_page active;
+#endif
 
 #ifdef SOLIS_BQ_PACED
 bool solis_bq_detail_open(void)
@@ -30,10 +53,36 @@ bool solis_bq_detail_open(void)
 void bq_view_select(enum bq_view_page page)
 {
     taskENTER_CRITICAL();
+#ifdef SOLIS_SERVICES
+    request_close(GAUGE,detail_handle);
+    request_close(GAUGE,op_handle);
+    detail_handle=op_handle=0;
+    epoch++;
+    once=0;
+    data.valid&=0xff;
+    if(page!=BQ_CLOSED){
+        uint32_t mask=BQ_BIT(SAFETY)|BQ_BIT(PF)|BQ_BIT(CHARGING)|BQ_CELLS_MV|BQ_AMPS|BQ_VOLTS;
+        if(page==BQ_NOW || page==BQ_ARCHIVE)mask|=BQ_BIT(TEMP);
+        if(page==BQ_PROTECTION || page==BQ_NOW)mask|=BQ_BIT(ALERT)|BQ_BIT(PF_ALERT);
+        if(page==BQ_CELLS)mask|=BQ_BIT(BALANCE);
+        if(page!=BQ_NOW)once=BQ_BIT(MFG);
+        if(page==BQ_ARCHIVE)once|=BQ_BIT(DESIGN)|BQ_BIT(ERROR_PCT)|BQ_BIT(PEAKS);
+        if(page==BQ_CELLS)once|=BQ_BIT(EXTREMA)|BQ_BIT(PEAKS);
+        if(page==BQ_PROTECTION)once|=BQ_BIT(COUNTS)|BQ_BIT(HEAT_COUNTS);
+        detail_handle=request_open(GAUGE,mask,0,detail_changed,NULL,NULL);
+        acq_snapshot snapshot;
+        op_handle=request_open(GAUGE,BQ_OPER,500,detail_changed,NULL,&snapshot);
+        if(op_handle && (snapshot.valid&BQ_OPER)){
+            data.op=snapshot.value.gauge.operation;
+            data.valid|=BQ_OPER;
+        }
+    }
+#else
     if (page==BQ_CLOSED || requested==BQ_CLOSED) {
         epoch++;
         data.valid=0;
     }
+#endif
     requested=page;
     taskEXIT_CRITICAL();
 }
@@ -41,22 +90,36 @@ void bq_view_copy(bq_view_data *dst)
 {
     taskENTER_CRITICAL();
     *dst=data;
+#ifdef SOLIS_SERVICES
+    acq_snapshot s;
+    acquisition_copy(GAUGE,&s);
+    uint32_t now=xTaskGetTickCount();
+    for(unsigned f=0;f<=BALANCE;f++){
+        unsigned limit=f==BALANCE?65000:f==TEMP?15000:3500;
+        if(!(s.valid&BQ_BIT(f)) || now-s.last_ms[f]>limit)dst->valid&=~BQ_BIT(f);
+    }
+#endif
     taskEXIT_CRITICAL();
 }
+#ifndef SOLIS_SERVICES
 static uint32_t tick;
+#endif
 void bq_view_operation(uint32_t status)
 {
     if (requested==BQ_CLOSED) return;
     taskENTER_CRITICAL();
     data.op=status;
     data.valid |= BQ_BIT(OP);
+#ifndef SOLIS_SERVICES
     stamp[OP]=tick;
+#endif
     taskEXIT_CRITICAL();
 }
 
 static uint16_t read_le16(const uint8_t *p){return p[0]|((uint16_t)p[1]<<8);}
 static uint32_t read_le32(const uint8_t *p){return read_le16(p)|((uint32_t)read_le16(p+2)<<16);}
 
+#ifndef SOLIS_SERVICES
 // Only request the prefix we consume. Each response must cover all of it.
 // Static buffers: RX DMA may still be draining its final byte at STOP.
 static uint8_t rx[34],tx[2];
@@ -97,6 +160,7 @@ static const uint8_t *fetch(enum bq_field field)
     if(rx[0]<size+2 || rx[0]>34 || rx[1]!=cmd || rx[2]!=0)return NULL;
     return rx+3;
 }
+#endif
 static bool decode(enum bq_field f,const uint8_t *v)
 {
     unsigned scale=g_sys_config.bq_scale;
@@ -145,6 +209,7 @@ static bool decode(enum bq_field f,const uint8_t *v)
     return true;
 }
 
+#ifndef SOLIS_SERVICES
 static bool needed(enum bq_field f)
 {
     if(f==SAFETY||f==PF||f==CHARGING)return true;
@@ -189,3 +254,45 @@ void bq_view_poll(bool online,bool slot)
         break;
     }
 }
+
+#else
+// One query per owner tick, never interleave a MAC command and its response.
+// Single-use data is requested afresh on each visit, outside the periodic mask.
+void bq_view_poll(bool online,bool slot)
+{
+    taskENTER_CRITICAL();
+    if(!online){
+        data.valid=0;
+        once=0;
+        epoch++;
+    }
+    uint32_t visit=epoch;
+    uint32_t todo=once;
+    bool open=requested!=BQ_CLOSED;
+    taskEXIT_CRITICAL();
+    if(!online || !open || !slot)return;
+    uint32_t now=xTaskGetTickCount();
+    uint32_t due=acquisition_due(GAUGE,now)&0xfeu;
+    uint32_t jobs=due?due:todo;
+    if(!jobs)return;
+    unsigned f=__builtin_ctz(jobs);
+    uint32_t bit=BQ_BIT(f);
+    uint8_t bytes[32];
+    bus_begin(P_SBS);
+    int status=power_detail_read(f,bytes);
+    bus_end(P_SBS);
+    if(status<0)return;
+    taskENTER_CRITICAL();
+    if(epoch==visit){
+        bool ok=!status && decode(f,bytes);
+        if(ok)data.valid|=bit;
+        else data.valid&=~bit;
+        if(f==MFG && (!ok || !(data.mfg&BQ_BIT(5))))
+            once&=~(BQ_BIT(EXTREMA)|BQ_BIT(PEAKS)|BQ_BIT(COUNTS)|BQ_BIT(HEAT_COUNTS));
+        once&=~bit;
+        if(due)acquisition_publish(GAUGE,NULL,(power_result){ok?bit:0,ok?0:bit},now);
+        else view_changed=true;
+    }
+    taskEXIT_CRITICAL();
+}
+#endif
