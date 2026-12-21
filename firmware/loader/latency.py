@@ -19,6 +19,8 @@ def port_checks(page, previous=None):
     for i in range(3):
         total, failed = delta(50,2*i,2*i+2)
         yield from success(f'USB{i+1} 到期字段', total, failed)
+        attempts, good = delta(15+i,4,6)
+        yield from success(f'USB{i+1} 电压电流组', attempts, attempts-good)
         if i < 2:
             rx = delta(13+i,12,15)
             yield from success(f'USB{i+1} SW6306 RX', sum(rx), sum(rx[1:]))
@@ -55,7 +57,7 @@ def main():
     info, _, _ = startup.header(dev)
     send.require(info[8] in (51,52), 'Requires +63 diagnostic pages')
     def sample():
-        return {i:struct.unpack('<16I', startup.read_page(dev, i)) for i in (50,13,14,15)}
+        return {i:struct.unpack('<16I', startup.read_page(dev, i)) for i in (50,13,14,15,16,17)}
 
     def report(rows):
         passed = True
