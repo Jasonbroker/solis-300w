@@ -1,4 +1,4 @@
-"""Read-only cumulative checks for the +63 service image. No refresh or bus writes."""
+"""Read-only cumulative checks for the +63 or later service image. No refresh or bus writes."""
 import argparse
 import struct
 import send
@@ -37,7 +37,7 @@ def main():
     dev = send.find(args.serial, send.APP)
     send.require(dev is not None, 'No matching application')
     info, _, _ = startup.header(dev)
-    send.require(info[8] == 51, 'Requires +63 diagnostic pages')
+    send.require(info[8] in (51,52), 'Requires +63 diagnostic pages')
     print(f'启动以来 · {args.serial} · {"AB"[info[1]]} 区')
     passed = True
     for label, ok, note in checks(lambda i: struct.unpack('<16I', startup.read_page(dev, i))):

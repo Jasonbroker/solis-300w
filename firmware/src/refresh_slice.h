@@ -16,10 +16,18 @@ static paint_queue painting;
 static void refresh_slice(lv_timer_t *timer)
 {
     lv_disp_t *d = timer->user_data;
+#ifdef SOLIS_SERVICES
+    uint32_t start=gui_clock();
+#endif
     lv_obj_update_layout(d->act_scr);
     if(d->prev_scr) lv_obj_update_layout(d->prev_scr);
     lv_obj_update_layout(d->top_layer);
     lv_obj_update_layout(d->sys_layer);
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_LAYOUT,start);
+    if(!gui_slice_due())return;
+    start=gui_clock();
+#endif
 
     // Finish each batch even when more invalidations arrive, so the
     // bottom rows cannot starve. Always repaint from the current screen.
@@ -57,4 +65,7 @@ static void refresh_slice(lv_timer_t *timer)
     _lv_disp_refr_timer(timer);
     for(unsigned i=0; i<waiting; ++i) _lv_inv_area(d,&incoming[i]);
     if(painting.next < painting.count) lv_timer_resume(timer);
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_PAINT,start);
+#endif
 }

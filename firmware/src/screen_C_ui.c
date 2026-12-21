@@ -215,19 +215,50 @@ lv_color_t sol(int i){
 #endif
  return (lv_color_t){.full=palette565[active_row][i]};
 }
+// These constructors own a new leaf on the GUI task. LVGL itself
+// toggles this global switch in lv_obj_class_init_obj, so never create
+// children or invoke application callbacks while it is disabled.
+static inline void leaf_begin(void){
+#if defined(SOLIS_SERVICES) || (defined(SOLIS_DEV_SLOT) && defined(SOLIS_SIM))
+ lv_obj_enable_style_refresh(false);
+#endif
+}
+static inline void leaf_commit(lv_obj_t *o){
+#if defined(SOLIS_SERVICES) || (defined(SOLIS_DEV_SLOT) && defined(SOLIS_SIM))
+ lv_obj_enable_style_refresh(true);
+ lv_obj_refresh_style(o,LV_PART_ANY,LV_STYLE_PROP_ANY);
+#else
+ (void)o;
+#endif
+}
 static lv_obj_t *box(lv_obj_t*p,int x,int y,int w,int h,int radius,int c){
- lv_obj_t*o=lv_obj_create(p);lv_obj_remove_style_all(o);
+ lv_obj_t*o=lv_obj_create(p);
+ leaf_begin();
+ lv_obj_remove_style_all(o);
  lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
  lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,h);
  lv_obj_add_style(o,&bg[c],0);lv_obj_set_style_radius(o,radius,0);
- lv_obj_set_style_bg_opa(o,255,0);return o;
+ lv_obj_set_style_bg_opa(o,255,0);
+ leaf_commit(o);
+ return o;
+}
+static lv_obj_t *text_leaf(lv_obj_t*p,int x,int y,int w,const lv_font_t *font,int c,const char*s,int align,bool single_line){
+ lv_obj_t*o=lv_label_create(p);
+ leaf_begin();
+ lv_obj_set_pos(o,x,y);
+ if(single_line)lv_obj_set_size(o,w,font->line_height);
+ else lv_obj_set_width(o,w);
+ lv_label_set_long_mode(o,LV_LABEL_LONG_CLIP);
+ lv_obj_set_style_text_font(o,font,0);
+ lv_obj_set_style_text_align(o,align==2?LV_TEXT_ALIGN_RIGHT:align?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT,0);
+ lv_obj_add_style(o,&fg[c],0);
+ leaf_commit(o);
+ lv_label_set_text(o,s);
+ return o;
 }
 static lv_obj_t *txt(lv_obj_t*p,int x,int y,int w,int size,int c,const char*s,int align){
- lv_obj_t*o=lv_label_create(p);
- lv_obj_set_pos(o,x,y);lv_obj_set_width(o,w);lv_label_set_long_mode(o,LV_LABEL_LONG_CLIP);
- lv_obj_set_style_text_font(o,size==30?&lv_font_OPPO_30:size==16?&home_OPPO_16:size==10?&lv_font_CJK_10:&home_OPPO_12,0);
- lv_obj_set_style_text_align(o,align==2?LV_TEXT_ALIGN_RIGHT:align?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT,0);
- lv_obj_add_style(o,&fg[c],0);lv_label_set_text(o,s);return o;
+ const lv_font_t *f=size==30?&lv_font_OPPO_30:size==16?&home_OPPO_16:size==10?&lv_font_CJK_10:&home_OPPO_12;
+ return text_leaf(p,x,y,w,f,c,s,align,false);
 }
 static lv_obj_t *glyph(lv_obj_t *parent,int x,int y,const lv_img_dsc_t *mask,int role){
  lv_obj_t *o=lv_img_create(parent);

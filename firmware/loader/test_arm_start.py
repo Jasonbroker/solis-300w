@@ -58,7 +58,14 @@ def trace(slot,loader=out,before_jump=None):
     crm=struct.pack('<3I',3|(3<<24),1|(144<<6)|(2<<16),10|(4<<10)|(4<<13))
     cpu.mem_write(0x40023800,crm)
     end=app['crm_flag_clear']&~1
-    cpu.emu_start(init|1,end,count=30000)
+    copy_size=app['_edata']-app['_sdata']
+    cpu.emu_start(init|1,end,count=30000+copy_size*2)
+    if app.get('lv_obj_get_style_prop',0)>=0x20000000:
+        # Compare the actual SRAM instructions after Reset_Handler, before
+        # changing any state for the peripheral tests.
+        size=ELFFile(open(out/'AB'[slot]/'app.elf','rb')).get_section_by_name('.ui_fast')['sh_size']
+        assert 0<size<=46080
+        assert cpu.mem_read(app['_sdata'],size)==cpu.mem_read(app['_sidata'],size)
     assert cpu.reg_read(UC_ARM_REG_PC)==end
     assert cpu.mem_read(0x40023800,len(crm))==crm
     assert struct.unpack('<I',cpu.mem_read(app['system_core_clock'],4))[0]==288000000

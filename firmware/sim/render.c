@@ -86,7 +86,12 @@ static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite
 int main(int argc,char **argv){
  if(argc==6)g_sys_config.reserved_bri[0]=strtoul(argv[3],NULL,0);
  if(argc>=3)g_sys_config.reserved_future[16]=strtoul(argv[1],NULL,0);
- lv_init();lv_disp_draw_buf_t db;lv_disp_draw_buf_init(&db,buf,NULL,480*40);
+ lv_init();lv_disp_draw_buf_t db;
+#ifdef SOLIS_DEV_SLOT
+ lv_disp_draw_buf_init(&db,buf,NULL,SLICE_PIXELS);
+#else
+ lv_disp_draw_buf_init(&db,buf,NULL,480*40);
+#endif
  lv_disp_drv_t drv;lv_disp_drv_init(&drv);drv.hor_res=480;drv.ver_res=320;drv.draw_buf=&db;drv.flush_cb=flush;lv_disp_drv_register(&drv);
  guider_ui.screen_C=lv_scr_act();screen_C_ui_build(&guider_ui);bg_selector_set_main_screen_only(guider_ui.screen_C);
 #ifdef SOLIS_DEV_SLOT
@@ -130,6 +135,23 @@ void snap(const char*name){
  char path[160];
  sprintf(path,"preview/%s-%s.ppm",modes[solis_theme()],name);
  lv_tick_inc(40);lv_timer_handler();lv_refr_now(NULL);
+#ifdef SOLIS_DEV_SLOT
+ // Replay a complete sliced refresh at the same tick, with the actual
+ // display buffer size. Compare against the unsliced LVGL reference.
+ if(!strncmp(name,"battery",7)||!strcmp(name,"archive")||!strcmp(name,"fault")||!strncmp(name,"cells",5)){
+  static lv_color_t expected[480*320];
+  lv_disp_t *d=lv_disp_get_default();
+  memcpy(expected,pix,sizeof pix);
+  memset(pix,0,sizeof pix);
+  lv_obj_invalidate(lv_scr_act());
+  for(unsigned i=0;i<20;i++){
+   pixels_sent=0;
+   refresh_slice(d->refr_timer);
+   assert(pixels_sent==SLICE_PIXELS);
+  }
+  assert(painting.next==painting.count && !memcmp(expected,pix,sizeof pix));
+ }
+#endif
  check_glyphs(lv_scr_act(),name);
  lv_mem_monitor_t mem;lv_mem_monitor(&mem);
  printf("%s free=%u\n",path,(unsigned)mem.free_size);fflush(stdout);

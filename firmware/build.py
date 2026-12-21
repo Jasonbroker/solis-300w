@@ -25,7 +25,7 @@ parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compa
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
 parser.add_argument('--sw1-completion',action='store_true',help='Next BL +53, retain the USB1 read identity through an early STOP')
-parser.add_argument('--services',action='store_true',help='Next BL +63, sliced rendering and guarded telemetry')
+parser.add_argument('--services',action='store_true',help='Next BL +64, optimized LVGL service build')
 parser.add_argument('--bq-paced',action='store_true',help='Next BL +56, independent BQ field intervals')
 parser.add_argument('--bq-deadline',action='store_true',help='Next BL +55, time-limit BQ telemetry waits')
 parser.add_argument('--bq-profile',action='store_true',help='Next BL +54, profile individual SBS transfers')
@@ -121,7 +121,7 @@ if len({s.name.lower() for s in sources}) != len(sources):
 
 template=startup/'linker/AT32F435xM_FLASH.ld'
 if args.dev_slot:
-    linker_script(template,out/'app.ld',origin=origin,length=0x19bc00)
+    linker_script(template,out/'app.ld',origin=origin,length=0x19bc00, fast_ui=args.services)
     sources.extend([Path('loader/state.c'), Path('src/startup_stats.c')])
     if args.sw1_probe:
         flags.append('-DSOLIS_SW1_PROBE=1')
@@ -213,6 +213,16 @@ def compile_source(src):
     obj = out/(src.name+'.o')
     options = [cc,*cpu,'-Os','-fshort-enums','-fshort-wchar','-fno-strict-aliasing',
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
+    if args.services and src.name.startswith('lv_') and 'lvgl' in src.parts:
+        options += ['-O2']
+    if args.services and src.name=='lv_port_disp_template.c':
+        # Both buffers and the LVGL pixel count must change together.
+        code=src.read_bytes()
+        if code.count(b'LCD_Width * 40') != 3:
+            raise ValueError('Unexpected SDK display buffer layout')
+        options += ['-I'+str(src.parent)]
+        src=out/src.name
+        src.write_bytes(code.replace(b'LCD_Width * 40', b'LCD_Width * 16'))
     if args.bus_profile and src.name=='tasks.c':
         options += ['-include','src/profile_switch.h']
     if args.sw1_guard and src.name=='i2c_application.c':

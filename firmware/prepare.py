@@ -6,7 +6,7 @@ import subprocess
 from elftools.elf.elffile import ELFFile
 
 
-def linker_script(source, target, *, origin=0x08020000, length=3568*1024):
+def linker_script(source, target, *, origin=0x08020000, length=3568*1024, fast_ui=False):
     text = source.read_text()
     # Use the V7 application slot and include both ARMCC and GCC section names.
     for old, new in [
@@ -20,6 +20,44 @@ def linker_script(source, target, *, origin=0x08020000, length=3568*1024):
         if text.count(old) != 1:
             raise ValueError(f'Unexpected SDK linker script at {old}')
         text = text.replace(old, new)
+    start = text.index('/* Remove information from the standard libraries */')
+    end = text.index('.ARM.attributes 0', start)
+    text = text[:start] + text[end:]
+    if fast_ui:
+        # Only service builds use the smaller sliced display buffers. Spend
+        # the recovered space on LVGL's frequently traversed object paths.
+        units = ('obj_style obj_style_gen obj_pos obj obj_class obj_tree event '
+                 'style area mem tlsf label txt font font_fmt_txt refr').split()
+        files = ' '.join('*lv_' + u + '.c.o' for u in units)
+        # Keep the existing reset copy loop. RX code and RW data are separate
+        # ELF segments but share a contiguous flash image and RAM destination.
+        for old, new in [
+            ('SECTIONS\n{', '''PHDRS
+{
+  firmware PT_LOAD;
+  ui PT_LOAD;
+  writable PT_LOAD;
+}
+SECTIONS
+{'''),
+            ('KEEP(*(.isr_vector)) /* Startup code */\n    . = ALIGN(4);\n  } >FLASH', 'KEEP(*(.isr_vector))\n    . = ALIGN(4);\n  } >FLASH :firmware'),
+            ('} >RAM AT> FLASH', '} >RAM AT> FLASH :writable'),
+            ('*(.text*)', '*(EXCLUDE_FILE (' + files + ') .text*)'),
+            ('_sidata = LOADADDR(.data);', '''_sidata = LOADADDR(.ui_fast);
+  .ui_fast :
+  {
+    _sdata = .;
+    *(.text.*)
+    . = ALIGN(8);
+  } >RAM AT> FLASH :ui'''),
+            ('_sdata = .;        /* create a global symbol at data start */',''),
+            ('.ARM.attributes 0', '''ASSERT(SIZEOF(.ui_fast) > 0 && SIZEOF(.ui_fast) <= 46080, "UI SRAM budget")
+  ASSERT(ADDR(.data) - _sdata == LOADADDR(.data) - _sidata, "Invalid reset copy layout")
+  .ARM.attributes 0'''),
+        ]:
+            if text.count(old) != 1:
+                raise ValueError('Unexpected SDK layout at ' + old)
+            text = text.replace(old, new)
     # Initializer tables are read directly from flash. GCC marks the
     # inputs writable by default, which would make the code segment RWX.
     for section in ('.preinit_array', '.init_array', '.fini_array'):
@@ -27,9 +65,7 @@ def linker_script(source, target, *, origin=0x08020000, length=3568*1024):
                               r'\1 (READONLY) :', text)
         if count != 1:
             raise ValueError(f'Unexpected SDK array section {section}')
-    start = text.index('/* Remove information from the standard libraries */')
-    end = text.index('.ARM.attributes 0', start)
-    target.write_text(text[:start] + text[end:])
+    target.write_text(text)
 
 
 def power_archive(source, out, ar):

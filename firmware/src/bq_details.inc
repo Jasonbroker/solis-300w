@@ -1,6 +1,9 @@
 // Mounted by screen_C_ui.c to reuse its RGB565 palette and home fonts.
 // No I2C transaction is issued from an LVGL callback.
 #include "bq_view.h"
+#ifdef SOLIS_SERVICES
+#include "bus_profile.h"
+#endif
 #include "bq_font.h"
 #include <stdlib.h>
 #include <stdarg.h>
@@ -62,14 +65,12 @@ static void bq_text(lv_obj_t *o, int role, const char *s){
         lv_obj_set_style_text_color(o,sol(role),0);
 }
 static lv_obj_t *caption(lv_obj_t *p,int x,int y,int w,int size,int role,const char*s,int align){
-    lv_obj_t *o=txt(p,x,y,w,16,role,s,align);
-    const lv_font_t *f=size==20?&bq20_font:size==16?&bq16_font:&bq14_font;
-    lv_obj_set_style_text_font(o,f,0);
-    return o;
+    const lv_font_t *f=size==-16?&home_montserrat_16:size==-14?&home_montserrat_14:
+                       size==20?&bq20_font:size==16?&bq16_font:&bq14_font;
+    return text_leaf(p,x,y,w,f,role,s,align,true);
 }
 static void field(unsigned i,lv_obj_t*p,int x,int y,int w,int size,int align){
-    lv_obj_t *o=bv.label[i]=caption(p,x,y,w,size,INK,"",align);
-    if(size<0)lv_obj_set_style_text_font(o,size==-16?&home_montserrat_16:&home_montserrat_14,0);
+    bv.label[i]=caption(p,x,y,w,size,INK,"",align);
 }
 static void val(unsigned i,int role,const char *fmt,...){
     char s[80];
@@ -423,20 +424,36 @@ static void bq_refresh(lv_timer_t *timer);
 static void bq_render(enum bq_view_page page){
     bq_view_select(page);
     bv.page=page;
+#ifdef SOLIS_SERVICES
+    uint32_t start=gui_clock();
+#endif
     lv_obj_clean(bv.root);
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_BQ_DELETE,start);
+    start=gui_clock();
+#endif
     solis_back(bv.root,bq_go,0,0,48,42);
     bv.count=bq_count();
     if(page==BQ_NOW)build_now();
     else if(page==BQ_CELLS)build_cells();
     else if(page==BQ_ARCHIVE)build_archive();
     else build_protection();
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_BQ_BUILD,start);
+#endif
     bq_refresh(NULL);
 }
 static void close_bq(void){
     bq_view_select(BQ_CLOSED);
     if(bv.timer)lv_timer_del(bv.timer);
     lv_scr_load(home);
+#ifdef SOLIS_SERVICES
+    uint32_t start=gui_clock();
+#endif
     lv_obj_del(bv.root);
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_BQ_DELETE,start);
+#endif
     memset(&bv,0,sizeof bv);
     lv_obj_invalidate(home);
 }
@@ -450,12 +467,16 @@ static void bq_refresh(lv_timer_t *timer){
 #ifdef SOLIS_SERVICES
     // Events are coalesced until the LVGL refresh, including rapid tab switches.
     if(timer && !bq_view_changed())return;
+    uint32_t start=gui_clock();
 #endif
     bq_view_copy(&bv.d);
     if(bv.page==BQ_NOW)update_now();
     if(bv.page==BQ_NOW||bv.page==BQ_CELLS)update_cells();
     else if(bv.page==BQ_ARCHIVE)update_archive();
     else update_protection();
+#ifdef SOLIS_SERVICES
+    gui_cost(GUI_BQ_UPDATE,start);
+#endif
 }
 static void bq_go(lv_event_t *e){
     enum bq_view_page target=(uintptr_t)lv_event_get_user_data(e);

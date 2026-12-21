@@ -36,14 +36,42 @@ void port_profile(unsigned bus,uint32_t mask,uint32_t success){
 // GUI is the only writer. Publish a completed window so USB reads do not
 // mix a partially painted frame with a previous window. Units: ms and us.
 static uint32_t window[15], previous_end, render_start, render_cycles;
+static uint32_t paint_cycles;
+uint32_t gui_clock(void){return DWT->CYCCNT;}
+static void phase_cost(enum gui_phase phase,uint32_t cycles){
+    volatile uint32_t *p=pages[PHASE_PAGE]+2*phase;
+    uint32_t us=cycles/288u+!!(cycles%288u);
+    if(us>p[0])p[0]=us;
+    if(us>50000)p[1]++;
+}
+void gui_cost(enum gui_phase phase,uint32_t start){
+    uint32_t cycles=gui_clock()-start;
+    if(phase==GUI_LAYOUT || phase==GUI_PAINT)paint_cycles+=cycles;
+    phase_cost(phase,cycles);
+}
+// Yield one turn after a costly input callback or layout. Always paint
+// on the following opportunity so rapid input cannot starve the display.
+bool gui_slice_due(void){
+    static bool owed;
+    if(!owed && gui_clock()-render_start>=18u*288000u){
+        owed=true;
+        pages[PHASE_PAGE][14]++;
+        return false;
+    }
+    owed=false;
+    return true;
+}
 void task_profile_flush(uint32_t count){
     pixels+=count;
     window[10]+=count;
     window[11]++;
 }
 void gui_profile_render(bool begin){
-    if(begin)render_start=DWT->CYCCNT;
-    else render_cycles=DWT->CYCCNT-render_start;
+    if(begin){paint_cycles=0;render_start=gui_clock();}
+    else{
+        render_cycles=gui_clock()-render_start;
+        if(render_cycles>=paint_cycles)phase_cost(GUI_OTHER,render_cycles-paint_cycles);
+    }
 }
 void gui_profile_end(uint32_t now,uint32_t cycles){
     uint32_t elapsed=cycles/288, render=render_cycles/288;
@@ -55,6 +83,8 @@ void gui_profile_end(uint32_t now,uint32_t cycles){
         if(us>limits[11])limits[11]=us;
         if(us>50000)limits[12]++;
     }
+    if(cycles>=render_cycles)phase_cost(GUI_BEFORE_RENDER,cycles-render_cycles);
+    if(previous_end && gap>pages[PHASE_PAGE][15])pages[PHASE_PAGE][15]=gap;
     if(cycles>50000u*288u)limits[13]++;
     if(previous_end && gap>50)limits[14]++;
     limits[15]=0x36334c4d;
