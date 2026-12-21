@@ -38,6 +38,13 @@ void port_profile(unsigned bus,uint32_t mask,uint32_t success){
 static uint32_t window[15], previous_end, render_start, render_cycles;
 static uint32_t paint_cycles;
 uint32_t gui_clock(void){return DWT->CYCCNT;}
+void boot_cost(bool scan,uint32_t cycles){
+    volatile uint32_t *p=pages[SW_ADC_PAGE];
+    unsigned i=scan?13:14;
+    uint32_t us=cycles/288u+!!(cycles%288u);
+    if(us>p[i])p[i]=us;
+    if(!scan)p[15]++;
+}
 static void phase_cost(enum gui_phase phase,uint32_t cycles){
     volatile uint32_t *p=pages[PHASE_PAGE]+2*phase;
     uint32_t us=cycles/288u+!!(cycles%288u);

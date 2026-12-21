@@ -71,6 +71,15 @@ def report(header, rows):
         print('独立计时样本不足，无法从启动记录推算实频。')
 
 
+def restart_status(word):
+    states = ('采样未就绪', '空载', 'DC', 'MPPT', '关机中', 'USB1', 'USB2', 'USB3', 'XT30')
+    index = word & 255
+    state = states[index] if index < len(states) else '未知'
+    reasons = ('端口条件或非首页', '息屏', '启动未确认', '未连接', '已发起', '已取消')
+    flags = [reason for i, reason in enumerate(reasons) if word & (256 << i)]
+    return f'{state} / ' + ('、'.join(flags) or '无拦截')
+
+
 def read_page(dev, index):
     data = bytes(dev.ctrl_transfer(0xc0, 0x56, 0x3244, index, 64, 1500))
     send.require(len(data) == 64, 'Short timing report')
@@ -119,6 +128,8 @@ def bus_report(dev, hz, pages):
         print(f'INA226 开机至今有效 {gui[5]} 次，最后一次在 {gui[6]} ms，最长间隔 {gui[7]} ms，'
               f'超过 500 ms / 3000 ms 各 {gui[8]} / {gui[13]} 次，'
               f'读取失败 {gui[9]}，超范围 {gui[10]}，显示沿用 {gui[11]}，显示过期 {gui[12]}')
+    if gui[14]>>24 == 0x66:
+        print('USB 升级条件（上次 GUI 检查）', restart_status(gui[14]))
     if pages >= STAMP_PAGES+6:
         for port in (1, 2):
             p = page(3+port)
@@ -146,6 +157,8 @@ def bus_report(dev, hz, pages):
     if pages==53:
         p=page(52-STAMP_PAGES)
         print(f'USB1 预配置接收 DMA {p[12]} 次')
+        if any(p[13:]):
+            print(f'后台启动检查 峰值 {p[13]} µs，启动确认 {p[15]} 次，峰值 {p[14]} µs')
         for i in range(2):
             q=p[6*i:6*i+6]
             print(f'USB{i+1} ADC 0x31 重读间隔（µs，错误/总数） '

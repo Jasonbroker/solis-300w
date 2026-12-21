@@ -171,6 +171,12 @@ i2c_status_type __wrap_i2c_wait_end(i2c_handle_type *h,uint32_t timeout)
     return result;
 }
 
+#ifdef SOLIS_SERVICES
+// Page 12 word 14, last GUI poll only. Not an upgrade token.
+void startup_restart_status(unsigned state,unsigned flags){
+    gui[14]=0x66000000u | (flags<<8) | state;
+}
+#endif
 void startup_gui_begin(void){gui_start=DWT->CYCCNT;}
 // Spare words on page 12. Unlike GUI timing, these counters cover the
 // entire run. INA owns 5..10 and 13, the display task owns 11..12.

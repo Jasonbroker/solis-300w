@@ -24,6 +24,12 @@ typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY, RESTART_SWITCH } rest
 // requests. Next BL still owns journal validation and trial rollback.
 static void restart_confirm(lv_event_t *e){
     restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES) && !defined(SOLIS_SIM)
+    if(boot_storage_busy()){
+        lv_label_set_text(upgrade_status,solis_tr("请稍后重试","請稍後重試","Try again shortly"));
+        return;
+    }
+#endif
     lv_label_set_text(upgrade_status,solis_tr("正在重启","正在重新啟動","Restarting"));
     lv_refr_now(NULL);
     sys_config_flush_now();

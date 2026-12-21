@@ -137,6 +137,11 @@ INA226 ina226_dev;
 #define SLOT_PANEL_HANDOFF 1
 #endif
 static bool trial_boot;
+#ifdef SOLIS_SERVICES
+#include "boot_check.h"
+static boot_job boot_work;
+bool boot_storage_busy(void){return boot_busy(&boot_work);}
+#endif
 #define APP_VTOR_OFFSET (slot_base(SOLIS_DEV_SLOT)+HEADER-0x08000000u)
 #elif defined(APP_BASE_OLDIAP)
 #define APP_VTOR_OFFSET              0x6000   /* 老 IAP 布局: APP 位于 0x08006000 */
@@ -758,6 +763,10 @@ void task_lvgl_gui_func(void *pvParameters)
                           lv_scr_act()==guider_ui.screen_C;
 #ifdef SOLIS_DEV_SLOT
                 // Confirm only after the GUI and the I2C task have both run.
+#ifdef SOLIS_SERVICES
+                if(!solis_dev_ready)
+                    solis_dev_ready=boot_poll(&boot_work,lv_tick_get(),g_hw2_hb_tick);
+#else
                 static bool storage, tested;
                 if(!storage)storage=developer_storage_ready();
                 if(storage && !tested && lv_tick_get()>=5000 && g_hw2_hb_tick &&
@@ -765,6 +774,7 @@ void task_lvgl_gui_func(void *pvParameters)
                     tested=true;
                     solis_dev_ready=developer_confirm();
                 }
+#endif
                 if(trial_boot && !solis_dev_ready && lv_tick_get()>=15000)
                     NVIC_SystemReset();
 #endif
@@ -1677,7 +1687,10 @@ void task_usb_msc_func(void *pvParameters)
 
     while(1)
     {
-        /* USB中断在底层处理, 这里只留任务节拍 */
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+        // EP0 is IRQ-driven. Run the slow SPI2 journal at priority 2.
+        boot_run(&boot_work);
+#endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

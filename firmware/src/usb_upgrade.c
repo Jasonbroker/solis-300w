@@ -162,6 +162,12 @@ void solis_usb_poll(bool can_attach,bool idle){
 #ifdef SOLIS_DEV_SLOT
     ready=ready && solis_dev_ready;
 #endif
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+    // Observe the actual conditions, without creating or accepting a USB request.
+    startup_restart_status(solis_restart_state, (!idle?1u:0u) |
+        (sleep_ctrl_get_state()!=SLEEP_STATE_AWAKE?2u:0u) | (!solis_dev_ready?4u:0u) |
+        (!attached?8u:0u) | (link.requested?16u:0u) | (cancelled?32u:0u));
+#endif
     if(!ready || cancelled || !link.requested){
         if(notice){
             lv_obj_del(notice);

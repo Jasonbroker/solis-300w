@@ -16,6 +16,7 @@ enum { BQ_PAGES=BASE_PROFILE_PAGES+BQ_STEPS+1 };
 enum { TASK_PAGE=BQ_PAGES+1, GUI_PAGE=TASK_PAGE+1, LIMITS_PAGE=GUI_PAGE+1, PHASE_PAGE=LIMITS_PAGE+1, SW_ADC_PAGE=PHASE_PAGE+1, BUS_PROFILE_PAGES=SW_ADC_PAGE+1 };
 enum gui_phase { GUI_LAYOUT, GUI_PAINT, GUI_BQ_BUILD, GUI_BQ_DELETE, GUI_BQ_UPDATE, GUI_OTHER, GUI_BEFORE_RENDER };
 uint32_t gui_clock(void);
+void boot_cost(bool scan,uint32_t cycles);
 void gui_cost(enum gui_phase phase,uint32_t start);
 bool gui_slice_due(void);
 void detail_profile(unsigned cycles,int status);

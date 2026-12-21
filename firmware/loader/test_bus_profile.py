@@ -106,6 +106,15 @@ def check(slot,loader):
                 call('bus_received',h,18 if n==i*3 else 0)
         assert page(52)[:12]==(1,1,2,0,1,0,1,0,2,0,1,1),page(52)
         print('ADC-only restart buckets at 149/150/299/300 us and independent USB1/2 counts OK')
+    if 'boot_cost' in app:
+        for scan,cycles in ((1,288001),(1,288),(0,288*66502)):
+            call('boot_cost',scan,cycles)
+        assert page(52)[13:]==(1001,66502,1)
+        call('startup_restart_status',8,0)
+        assert page(12)[14]==0x66000008
+        assert startup.restart_status(page(12)[14])=='XT30 / 无拦截'
+        call('startup_restart_status',6,3)
+        assert startup.restart_status(page(12)[14])=='USB2 / 端口条件或非首页、息屏'
     if 'task_profile_flush' in app:
         assert page(48)[:13]==(1,0,180000,0,0,0,0,180000,0,0,0,180000,0)
         put(u,app['task_lvgl_gui_handle'],4)

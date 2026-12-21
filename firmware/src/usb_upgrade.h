@@ -83,4 +83,7 @@ static inline bool upgrade_idle(restart_state_t state,bool internal){
 extern restart_state_t solis_restart_state;
 #ifdef SOLIS_DEV_SLOT
 extern bool solis_dev_ready;
+#ifdef SOLIS_SERVICES
+bool boot_storage_busy(void);
+#endif
 #endif

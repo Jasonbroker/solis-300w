@@ -42,6 +42,9 @@ enum { STARTUP_BYTES=64, STAMP_PAGES=1+STARTUP_COUNT/4, STARTUP_PAGES=STAMP_PAGE
 enum sw1_step { SW1_INIT, SW1_PORT, SW1_SYSTEM, SW1_ADC, SW1_STATUS };
 void startup_sw1(enum sw1_step step, uint8_t result);
 void startup_begin(void);
+#ifdef SOLIS_SERVICES
+void startup_restart_status(unsigned state,unsigned flags);
+#endif
 void startup_gui_begin(void);
 void startup_gui_end(void);
 #ifndef SOLIS_SIM
