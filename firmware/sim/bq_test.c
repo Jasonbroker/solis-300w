@@ -12,6 +12,7 @@ uint16_t soc_get_full_capacity_mah(void){return 9600;}
 uint16_t soc_get_ina226_voltage_mv(void){return 23640;}
 static uint8_t command;
 static int queries, fault, malformed;
+static uint16_t charging;
 uint8_t I2C2_WriteBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     assert(addr==0x16&&reg==0&&len==2&&v[1]==0);
     command=v[0];return 0;
@@ -35,7 +36,8 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     uint8_t *p=v+3;
     switch(command){
     case 0x51: p[0]=fault?16:0;break;
-    case 0x50:case 0x52:case 0x53:case 0x55:break;
+    case 0x50:case 0x52:case 0x53:break;
+    case 0x55:put(p,charging);break;
     case 0x57:p[0]=32;break;
     case 0x72:assert(len>=17);put(p,3057);put(p+10,3045);put(p+12,3079);break;
     case 0x76:assert(len>=15);v[0]=32;put(p,185);put(p+4,120);break;
@@ -64,6 +66,45 @@ static void hit(int x,int y){
     lv_obj_t*o=lv_indev_search_obj(lv_scr_act(),&(lv_point_t){x,y});
     assert(o);lv_event_send(o,LV_EVENT_CLICKED,NULL);
 }
+static bool shown(lv_obj_t *o,const char *text){
+    if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return false;
+    if(lv_obj_check_type(o,&lv_label_class)&&strstr(lv_label_get_text(o),text))return true;
+    for(unsigned i=0;i<lv_obj_get_child_cnt(o);i++)
+        if(shown(lv_obj_get_child(o,i),text))return true;
+    return false;
+}
+static void check_flow(int cells){
+    // A late inhibit must not hide an ongoing charge or discharge.
+    bool out=cells==3;
+    if(out){
+        solis_soc(86);
+        for(int i=0;i<3;i++)solis_home_cells(-1800);
+        lv_tick_inc(26*60000);
+        solis_soc(78);
+    }
+    solis_live(out?-21.3f:53.2f,true,true,out?251:68,96,
+        (int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+    solis_home_cells(out?-1800:2250);
+    advance();
+    lv_obj_t *root=lv_scr_act();
+    assert(shown(root,out?"放电中":"充电中")&&!shown(root,"禁止启动充电"));
+    charging=1u<<12;
+    advance();
+    assert(shown(root,out?"放电中":"充电中")&&shown(root,"禁止启动充电"));
+    assert(shown(root,out?"已放":"已充")&&shown(root,out?"预计可用":"预计还需"));
+    assert(shown(root,out?"1.80A":"2.25A")&&shown(root,"起始")&&shown(root,"当前"));
+    assert(shown(root,"充电开关 导通")&&shown(root,"放电开关 导通"));
+    snap(out?"battery-discharge-limit":"battery-charge-limit");
+    if(out){
+        solis_home_cells(0);
+        advance();
+        assert(shown(root,"静置")&&shown(root,"禁止启动充电")&&!shown(root,"预计可用"));
+        solis_home_cells(-1800);
+    }
+    charging=0;
+    advance();
+    assert(!shown(root,"禁止启动充电")&&shown(root,out?"放电中":"充电中"));
+}
 void check_battery_pages(void){
     bq_view_data d;
     int before=queries;
@@ -84,6 +125,7 @@ void check_battery_pages(void){
         hit(60,45);assert(lv_scr_act()!=guider_ui.screen_C);
         advance();bq_view_copy(&d);assert(d.temperature[0]==3045 && d.temperature[1]==3079);
         snap(n==3?"battery3":"battery6");
+        check_flow(n);
         g_bq_cell_mv[n-1]=-1;advance();
         snap(n==3?"missing3":"missing6");
         g_bq_cell_mv[n-1]=cells[n-1];
@@ -93,6 +135,8 @@ void check_battery_pages(void){
         assert(d.design_mah==10000 && d.peak_ma[1]==12600&&d.error_pct==3);snap("archive");
         hit(138,245);fault=1;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
         hit(20,20);hit(20,20);snap("trip");
+        assert(shown(lv_scr_act(),"放电过流保护")&&shown(lv_scr_act(),"OCD1"));
+        assert(shown(lv_scr_act(),n==3?"放电中":"充电中"));
         fault=0;malformed=1;advance();advance();advance();bq_view_copy(&d);
         assert(!(d.valid&BQ_BIT(TEMP)));malformed=0;
         hit(20,20);assert(lv_scr_act()==guider_ui.screen_C);

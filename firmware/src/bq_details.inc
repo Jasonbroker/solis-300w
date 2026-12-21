@@ -9,7 +9,7 @@
 #include <stdarg.h>
 
 static struct {
-    lv_obj_t *root, *label[36], *bar[6], *track, *progress, *segment, *dot;
+    lv_obj_t *root, *label[36], *bar[6], *progress, *segment, *dot;
     lv_timer_t *timer;
     enum bq_view_page page, parent;
     int count;
@@ -127,19 +127,20 @@ static void build_now(void){
     caption(a,0,10,94,16,ACCENT,"电池档案",2);
     link_to(a,105,15,BQ_ARCHIVE);
     a=box(p,8,42,464,105,13,PANEL);
-    link_to(a,443,19,BQ_PROTECTION);
-    bv.dot=box(a,16,20,10,10,5,GREEN);
-    field(2,a,34,12,185,20,0);
-    field(3,a,109,16,116,14,0);
-    field(4,a,221,13,208,16,2);
-    bv.track=box(a,17,48,430,10,5,INSET);
-    bv.progress=box(a,17,48,1,10,5,WATER);
-    bv.segment=box(a,17,48,1,10,5,GREEN);
-    field(5,a,17,70,177,14,0);
-    field(6,a,135,70,199,14,1);
-    field(7,a,345,69,102,16,2);
-    field(8,a,34,48,388,16,0);
-    field(9,a,34,74,388,14,0);
+    link_to(a,443,80,BQ_PROTECTION);
+    bv.dot=box(a,16,14,10,10,5,GREEN);
+    field(2,a,34,6,68,20,0);
+    field(3,a,109,10,118,14,0);
+    field(4,a,230,7,217,16,2);
+    box(a,17,34,430,8,4,INSET);
+    bv.progress=box(a,17,34,1,8,4,WATER);
+    bv.segment=box(a,17,34,1,8,4,GREEN);
+    field(5,a,17,46,144,14,0);
+    field(6,a,17,75,184,16,0);
+    field(7,a,314,45,133,16,2);
+    field(8,a,205,76,226,14,2);
+    field(9,a,162,46,140,-14,1);
+    box(a,17,68,430,1,0,LINE);
     p=box(bv.root,8,154,271,159,13,PANEL);
     link_to(p,251,15,BQ_CELLS);
     caption(p,13,10,74,16,INK,"电芯电压",0);
@@ -276,7 +277,7 @@ static const char *protection(const char **code){
         if(s&BQ_BIT(flags[i].bit)){*code=flags[i].code;return flags[i].name;}
     if(s||(op&BQ_BIT(11)))return "已触发保护";
     if(have(CHARGING)&&(bv.d.charging&BQ_BIT(13)))return "暂停充电";
-    if(have(CHARGING)&&(bv.d.charging&BQ_BIT(12)))return "禁止充电";
+    if(have(CHARGING)&&(bv.d.charging&BQ_BIT(12)))return "禁止启动充电";
     if(op&(BQ_BIT(13)|BQ_BIT(14)))return "充放电受限";
     return NULL;
 }
@@ -295,39 +296,39 @@ static void update_now(void){
     val(0,SUB,"%dS",bv.count);
     val(1,INK,"%s",lv_label_get_text(g_scui.cap_val[5]));
     bool valid=charge<=100;
-    int dir=pack_ma>50?1:pack_ma< -50?-1:0;
-    int color=why?DANGER:dir>0?GREEN:dir<0?AMBER:SUB;
-    bool tracked=!why&&dir&&session.started&&session.direction==dir&&valid;
+    // A charge restriction never changes the direction of measured current.
+    int dir=pack_missing?0:pack_ma>50?1:pack_ma< -50?-1:0;
+    int color=dir>0?GREEN:dir<0?AMBER:SUB;
+    bool tracked=dir&&session.started&&session.direction==dir&&valid;
     block(bv.dot,16,10,color);
-    val(2,color,"%s",why?why:dir>0?"充电中":dir<0?"放电中":"静置");
+    val(2,color,"%s",pack_missing?"待更新":dir>0?"充电中":dir<0?"放电中":"静置");
     if(tracked)val(3,SUB,"%s %u 分钟",dir>0?"已充":"已放",(unsigned)lv_tick_elaps(session.since)/60000u);
     else val(3,SUB,"");
-    if(why)val(4,DANGER,"%s",code);
-    else if(dir&&eta_minutes&&eta_minutes<65535){
+    if(dir&&eta_minutes&&eta_minutes<65535){
         if(eta_minutes>=60)val(4,INK,"%s %u 小时 %u 分",dir>0?"预计还需":"预计可用",eta_minutes/60,eta_minutes%60);
         else val(4,INK,"%s %u 分钟",dir>0?"预计还需":"预计可用",eta_minutes);
     }else val(4,SUB,"%s",dir?"时间待估算":"");
-    visibility(bv.track,!why);
-    if(why){
-        visibility(bv.progress,false);visibility(bv.segment,false);
-        const char *chg=(bv.d.op&BQ_BIT(2))?"导通":"关闭";
-        const char *dsg=(bv.d.op&BQ_BIT(1))?"导通":"关闭";
-        if(have(OP))val(8,INK,"充电开关%s    放电开关%s",chg,dsg);
-        else val(8,SUB,"开关状态待更新");
-        val(9,SUB,"点按查看保护与记录");
-        val(5,SUB,"");val(6,SUB,"");val(7,SUB,"");
-    }else{
-        val(8,SUB,"");val(9,SUB,"");
-        int now=valid?430*charge/100:0,start=tracked?430*session.initial/100:now;
-        block(bv.progress,17,LV_MIN(now,start),WATER);
-        block(bv.segment,17+LV_MIN(now,start),abs(now-start),color);
-        if(tracked)val(5,SUB,"起始  %u%%",session.initial);
-        else if(valid)val(5,SUB,"%s",lv_label_get_text(g_scui.cap_val[1]));
-        else val(5,SUB,"--");
-        val(6,SUB,"%s",!status_known()?"保护状态待更新":
-            (have(ALERT)&&bv.d.alert)||(have(PF_ALERT)&&bv.d.pf_alert)?"保护预警":"");
-        if(valid)val(7,INK,"当前  %u%%",charge);else val(7,SUB,"--");
+    int now=valid?430*charge/100:0,start=tracked?430*session.initial/100:now;
+    block(bv.progress,17,LV_MIN(now,start),WATER);
+    block(bv.segment,17+LV_MIN(now,start),abs(now-start),color);
+    if(tracked)val(5,SUB,"起始  %u%%",session.initial);
+    else if(valid)val(5,SUB,"%s",lv_label_get_text(g_scui.cap_val[1]));
+    else val(5,SUB,"--");
+    if(valid)val(7,INK,"当前  %u%%",charge);else val(7,SUB,"--");
+    if(pack_missing)val(9,SUB,"--");
+    else{
+        unsigned a=((unsigned)abs(pack_ma)+5)/10;
+        val(9,INK,"%u.%02uA",a/100,a%100);
     }
+
+    // Keep protection and FET status visible independently of the session.
+    bool alert=(have(ALERT)&&bv.d.alert)||(have(PF_ALERT)&&bv.d.pf_alert);
+    if(why)val(6,DANGER,"%s%s%s",why,*code?"  ":"",code);
+    else if(alert)val(6,AMBER,"保护预警");
+    else val(6,SUB,"%s",status_known()?"保护与记录":"保护状态待更新");
+    if(have(OP))val(8,INK,"充电开关 %s    放电开关 %s",
+                    (bv.d.op&BQ_BIT(2))?"导通":"关闭",(bv.d.op&BQ_BIT(1))?"导通":"关闭");
+    else val(8,SUB,"开关状态待更新");
     for(int i=0;i<3;i++)temperature(i);
 }
 static void update_cells(void){
