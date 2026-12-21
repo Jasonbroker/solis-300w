@@ -37,7 +37,7 @@ def report(header, rows):
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]
         print(f'SW1 初始化返回 {header[9]}，首轮端口/系统/ADC/状态返回码', *codes)
-        if header[8] in (19,29,44,45,48,49):
+        if header[8] in (19,29,44,45,48,49,50):
             print('ADC 失败位 1 电气量、2 IC、4 NTC。ADC 和状态的 255 表示未到期。')
     first, lv_start, calendar, tick0 = rows[0]
     send.require(tick0, 'Missing scheduler timestamp')
@@ -82,7 +82,7 @@ def header(dev):
     values = struct.unpack('<16I', read_page(dev, 0))
     end = time.monotonic()
     send.require(values[0] == 0x31545353 and values[1] in (0, 1)
-                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48, 49),
+                 and values[2] and values[8] in (STAMP_PAGES, STAMP_PAGES+4, STAMP_PAGES+6, STAMP_PAGES+9, 19, 23, 29, 32, 44, 45, 48, 49, 50),
                  'Unsupported timing report')
     return values, (start+end)/2, end-start
 
@@ -130,19 +130,26 @@ def bus_report(dev, hz, pages):
                 print(f'  首次中断 STS={p[1]:08x} CTRL2={p[2]:08x} CLKCTRL={p[3]:08x}'
                       f' 软件/DMA 剩余 {p[4]>>16}/{p[4]&65535} SCL/SDA {p[5]&1}/{p[5]>>1}')
                 print('  累计', counts)
-    if pages == 49:
+    if pages == 50:
+        p=page(49-STAMP_PAGES)
+        if p[2] and not p[15]&1:
+            print(f'GUI 窗口 {p[0]}–{p[1]} ms，{p[2]} 轮，最长完成间隔 {p[7]} ms，'
+                  f'间隔/执行 ≥50 ms 各 {p[8]}/{p[9]} 次')
+            print(f'  LVGL {p[12]} 轮，累计 {p[5]/1000:.1f} ms，最长 {p[6]/1000:.1f} ms，'
+                  f'其余逻辑单轮最长 {p[13]/1000:.1f} ms，显示 {p[10]} 像素/{p[11]} 次提交')
+    if pages in (49,50):
         task_report(page)
     if pages == 32:
         trace_report(page, hz)
     if pages == 23:
         sample_report(page)
-    if pages in (29,44,45,48,49):
+    if pages in (29,44,45,48,49,50):
         profile_report(page)
-    if pages in (44,45,48,49):
-        bq_report(page, pages in (48,49))
-    if pages in (45,48,49):
-        deadline_report(page, pages in (48,49))
-    if pages in (19,29,44,45,48,49):
+    if pages in (44,45,48,49,50):
+        bq_report(page, pages in (48,49,50))
+    if pages in (45,48,49,50):
+        deadline_report(page, pages in (48,49,50))
+    if pages in (19,29,44,45,48,49,50):
         clocks = page(9)
         for bus in range(3):
             p = page(6+bus)

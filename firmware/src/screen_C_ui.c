@@ -1,4 +1,5 @@
 #include "screen_C_ui.h"
+#include "src/draw/sw/lv_draw_sw_blend.h"
 #include "BQ40Z80.h"
 #include <string.h>
 #include <stdio.h>
@@ -573,6 +574,35 @@ static void water_draw(lv_event_t *event)
     int line=bounds.y2+1-level;
     int amp=LV_MIN(WAVE_HEIGHT,LV_MIN(level,ORB_SIZE-level));
     if(amp && ctx->clip_area->y2>=line-amp && ctx->clip_area->y1<line+amp){
+#if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
+        // Submit one mask per layer instead of up to 328 one-column rectangles.
+        // The software renderer clips against the DMA strip and applies the
+        // same circle mask and RGB565 blend as the rest of the battery.
+        static lv_opa_t alpha[2*WAVE_HEIGHT*ORB_SIZE];
+        static int16_t edge[2][ORB_SIZE];
+        lv_area_t band={bounds.x1,line-amp,bounds.x2,line+amp-1};
+        for(int x=0;x<ORB_SIZE;x++){
+            int a=x*360/ORB_SIZE;
+            edge[0][x]=amp*(32768+lv_trigo_sin(a+phase))/256;
+            edge[1][x]=amp*256+lv_trigo_sin(a-phase)*amp/176;
+        }
+        for(int layer=0;layer<2;layer++){
+            for(int y=0;y<2*amp;y++){
+                lv_opa_t *row=alpha+y*ORB_SIZE;
+                for(int x=0;x<ORB_SIZE;x++){
+                    int e=edge[layer][x];
+                    int opa=255+256*y-e;
+                    if(!layer && e>=edge[1][x])opa=0;
+                    row[x]=opa<=LV_OPA_MIN?0:opa>=LV_OPA_MAX?255:opa;
+                }
+                if(lv_draw_mask_apply(row,band.x1,band.y1+y,ORB_SIZE)==LV_DRAW_MASK_RES_TRANSP)
+                    memset(row,0,ORB_SIZE);
+            }
+            lv_draw_sw_blend_dsc_t d={.blend_area=&band,.color=layer?water:crest,
+                .mask_buf=alpha,.mask_area=&band,.mask_res=LV_DRAW_MASK_RES_CHANGED,.opa=LV_OPA_COVER};
+            lv_draw_sw_blend(ctx,&d);
+        }
+#else
         for(int x=0;x<ORB_SIZE;x++){
             int a=x*360/ORB_SIZE;
             // Keep fractional heights so the top pixel fades between rows.
@@ -592,6 +622,7 @@ static void water_draw(lv_event_t *event)
                 if(col.y1<=col.y2)lv_draw_rect(ctx,&fill,&col);
             }
         }
+#endif
     }
     if(line+amp<=bounds.y2 && ctx->clip_area->y2>=line+amp){
         lv_area_t body=bounds;

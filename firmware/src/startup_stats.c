@@ -193,6 +193,9 @@ void startup_gui_end(void)
 {
     uint32_t delta=DWT->CYCCNT-gui_start;
     uint32_t now=xTaskGetTickCount();
+#ifdef SOLIS_SERVICES
+    gui_profile_end(now,delta);
+#endif
     if(now>=pdMS_TO_TICKS(WINDOW_MS))return;
     gui[0]++;
     gui[1]+=delta;

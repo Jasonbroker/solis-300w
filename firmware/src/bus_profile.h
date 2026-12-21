@@ -1,6 +1,7 @@
 #pragma once
 #ifdef SOLIS_BUS_PROFILE
 #include <stdint.h>
+#include <stdbool.h>
 enum { P_INIT_INA, P_INIT_SW3, P_ROUND, P_INA, P_STATUS, P_ADC, P_PROTOCOL, P_SBS, P_COUNT };
 enum { BASE_PROFILE_PAGES=10 };
 #ifdef SOLIS_BQ_PROFILE
@@ -12,7 +13,9 @@ enum { BQ_STEPS=14 };
 enum { BQ_PAGES=BASE_PROFILE_PAGES+BQ_STEPS+1 };
 #ifdef SOLIS_BQ_DEADLINE
 #ifdef SOLIS_SERVICES
-enum { TASK_PAGE=BQ_PAGES+1, BUS_PROFILE_PAGES=TASK_PAGE+1 };
+enum { TASK_PAGE=BQ_PAGES+1, GUI_PAGE=TASK_PAGE+1, BUS_PROFILE_PAGES=GUI_PAGE+1 };
+void gui_profile_render(bool begin);
+void gui_profile_end(uint32_t now,uint32_t cycles);
 void task_profile_flush(uint32_t pixels);
 #else
 enum { BUS_PROFILE_PAGES=BQ_PAGES+1 };

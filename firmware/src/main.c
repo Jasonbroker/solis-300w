@@ -922,7 +922,13 @@ void task_lvgl_gui_func(void *pvParameters)
 
             /* 渲染期间到达的按键留给下一轮统一处理，避免吞掉取消事件。 */
             voltage_chart_refresh();
+#ifdef SOLIS_SERVICES
+            gui_profile_render(true);
+#endif
             lv_timer_handler();
+#ifdef SOLIS_SERVICES
+            gui_profile_render(false);
+#endif
         }
         else
         {

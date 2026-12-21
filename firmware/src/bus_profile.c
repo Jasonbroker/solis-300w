@@ -17,7 +17,43 @@ typedef struct {volatile uint32_t cycles, start, epoch;} trace_clock;
 extern TaskHandle_t task_lvgl_gui_handle,task_breath_led_handle;
 static trace_clock owners[6];
 static volatile uint32_t pixels;
-void task_profile_flush(uint32_t count){pixels+=count;}
+// GUI is the only writer. Publish a completed window so USB reads do not
+// mix a partially painted frame with a previous window. Units: ms and us.
+static uint32_t window[15], previous_end, render_start, render_cycles;
+void task_profile_flush(uint32_t count){
+    pixels+=count;
+    window[10]+=count;
+    window[11]++;
+}
+void gui_profile_render(bool begin){
+    if(begin)render_start=DWT->CYCCNT;
+    else render_cycles=DWT->CYCCNT-render_start;
+}
+void gui_profile_end(uint32_t now,uint32_t cycles){
+    uint32_t elapsed=cycles/288, render=render_cycles/288;
+    uint32_t gap=now-previous_end;
+    if(window[2] || previous_end){
+        if(gap>window[7])window[7]=gap;
+        if(gap>=50)window[8]++;
+    }
+    previous_end=now;
+    window[1]=now;
+    window[2]++;
+    window[3]+=elapsed;
+    if(elapsed>window[4])window[4]=elapsed;
+    window[5]+=render;
+    if(render>window[6])window[6]=render;
+    if(elapsed>=50000)window[9]++;
+    if(render_cycles)window[12]++;
+    if(elapsed>render && elapsed-render>window[13])window[13]=elapsed-render;
+    render_cycles=0;
+    if(now-window[0]<10000)return;
+    volatile uint32_t *p=pages[GUI_PAGE];
+    p[15]++;
+    for(unsigned i=0;i<15;i++){p[i]=window[i];window[i]=0;}
+    p[15]++;
+    window[0]=now;
+}
 #else
 static trace_clock owners[3];
 #endif

@@ -49,7 +49,7 @@ def beta_library(package, api, prefix, scheduled=False, bq_profile=False, bq_pac
         if bq_paced:
             extensions.append('solis_bq_paced:1')
         if services:
-            extensions.append('power_acquisition:1')
+            extensions.extend(['power_acquisition:1','i2c4_cycle_delay:1'])
             header=Path(__file__).parent/'service/power_api.h'
             if not bq_paced or manifest.get('contract_sha256')!=hashlib.sha256(header.read_bytes()).hexdigest():
                 raise ValueError('Acquisition API mismatch')
