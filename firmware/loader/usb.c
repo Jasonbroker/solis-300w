@@ -39,7 +39,9 @@ enum { FREE, FILLING, READY, PROCESSING };
 static volatile unsigned mailbox;
 #ifndef BL2_PROBE
 static volatile unsigned index_rx, next, state;
-static unsigned target;
+static volatile unsigned target;
+static volatile bool selected;
+static unsigned original;
 static bool provisioning,physical;
 
 static uint8_t frame[FRAME] __attribute__((aligned(4)));
@@ -96,6 +98,7 @@ static usb_sts_type setup(void *ctx,usb_setup_type *q){
             answer[9]=next>>8;
             answer[10]=provisioning;
             answer[11]=physical;
+            if(!provisioning)answer[11]|=0x80 | (selected?0x40:0) | (original<<5);
             usbd_ctrl_send(dev,answer,sizeof answer);
             return USB_OK;
         }
@@ -109,6 +112,15 @@ static usb_sts_type setup(void *ctx,usb_setup_type *q){
         if(q->bmRequestType==0xc0 && q->bRequest==0x62 && q->wValue==0x3244 &&
            !q->wIndex && q->wLength==sizeof signer){
             usbd_ctrl_send(dev,(uint8_t*)signer,sizeof signer);
+            return USB_OK;
+        }
+        // One explicit target per normal session. No flash work in EP0.
+        if(q->bmRequestType==0x40 && q->bRequest==0x65 && q->wValue==0x3244 &&
+           (q->wIndex==0x5300 || q->wIndex==0x5301) && !q->wLength &&
+           !provisioning && !selected && mailbox==FREE && state==WAITING && !next){
+            target=q->wIndex&1;
+            selected=true;
+            usbd_ctrl_send_status(dev);
             return USB_OK;
         }
         if(q->bmRequestType==0x40 && q->bRequest==0x61 && q->wValue==0x3244 &&
@@ -179,12 +191,21 @@ void probe_connect(const probe_status *status){
 }
 bool probe_connected(void){return connected;}
 #else
+static void render_status(const receiver *r,bool link,uint32_t idle,uint32_t elapsed){
+    screen_view v=monitor(r,link,idle,elapsed);
+    if(!provisioning && target==original){
+        v.current=original;
+        v.rewrite=true;
+    }
+    screen_render(v);
+}
 static void verifying(uint32_t length){
     unsigned kib=(length+1023)/1024;
-    screen_render((screen_view){CHECKING,connected,target^1,100,kib,kib,0,0,provisioning});
+    screen_render((screen_view){CHECKING,connected,original,100,kib,kib,0,0,provisioning,!provisioning && target==original});
 }
 void usb_receive(boot_state s,bool manual,bool first){
     receiver r={.state=s,.before_verify=verifying,.first=first};
+    original=s.slot;
     target=first?0:s.slot^1;
     provisioning=first;
     physical=manual;
@@ -210,7 +231,10 @@ void usb_receive(boot_state s,bool manual,bool first){
         if(mailbox==READY){
             mailbox=PROCESSING;
             __DMB();
-            if(!r.offset)start=now;
+            if(!r.offset){
+                start=now;
+                r.rewrite=!first && selected && target==original;
+            }
             receive_frame(&r,index_rx,frame);
             __disable_irq();
             next=r.offset/FRAME;
@@ -226,7 +250,7 @@ void usb_receive(boot_state s,bool manual,bool first){
         if(now-painted>=170 || connected!=was_connected){
             was_connected=connected;
             painted=now;
-            screen_render(monitor(&r,was_connected,now-last,now-start));
+            render_status(&r,was_connected,now-last,now-start);
         }
     }
     // Stop accepting frames before drawing the final view. Leave EP0
@@ -236,7 +260,7 @@ void usb_receive(boot_state s,bool manual,bool first){
         state=REJECTED;
         if(timeout && !first)r.status=WAITING;
         else r.status=REJECTED;
-        if(!first && !state_save(&r.state,STABLE,s.slot)){
+        if(!first && !state_save(&r.state,STABLE,r.state.slot)){
             r.error=RX_JOURNAL;
             r.status=REJECTED;
         }
@@ -245,7 +269,7 @@ void usb_receive(boot_state s,bool manual,bool first){
     bool ok=state==COMMITTED;
     do{
         uint32_t now=ms;
-        screen_render(monitor(&r,connected,ok?0:USB_TIMEOUT_MS,now-start));
+        render_status(&r,connected,ok?0:USB_TIMEOUT_MS,now-start);
         __WFI();
     }while(ms-shown<(ok?1800u:3500u));
     if(first && !ok)for(;;)__WFI(); // No confirmed rollback slot on first install.

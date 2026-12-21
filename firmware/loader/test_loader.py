@@ -57,6 +57,8 @@ class Cable:
         self.writes=0
         self.first=False
         self.ready=True
+        self.selected=None
+        self.capable=True
 
     def find(self,serial,mode):
         assert serial=='000000000001'
@@ -78,6 +80,7 @@ class Cable:
             assert t==0x40 and cmd==0x54 and value==0x3244 and index==88
             assert nor.request_test()
             self.mode=send.BOOT
+            self.selected=None
             self.count=0
             return 0
         assert value==0x3244
@@ -91,7 +94,15 @@ class Cable:
             assert t==0xc0 and data==12
             if self.first:
                 return b'SLB2\1'+bytes([0,nor.status_test(),0])+self.count.to_bytes(2,'little')+bytes([1,1])
-            return b'SLB2\1'+bytes([1-self.active,nor.status_test(),0])+self.count.to_bytes(4,'little')
+            target=self.selected if self.selected is not None else self.active^1
+            flags=(128 | self.active<<5 | (64 if self.selected is not None else 0)) if self.capable else 0
+            return b'SLB2\1'+bytes([target,nor.status_test(),0])+self.count.to_bytes(2,'little')+bytes([0,flags])
+        if cmd==0x65:
+            assert t==0x40 and index in (0x5300,0x5301) and data is None
+            assert self.capable and self.selected is None and not self.count
+            self.selected=index&1
+            assert nor.select_test(self.selected)
+            return 0
         assert t==0x40 and cmd==0x61 and len(data)==1024
         assert index==self.count
         nor.frame_test(index,data)
@@ -235,6 +246,68 @@ class TestLoader(unittest.TestCase):
             self.assertFalse(nor.switch_b())
             nor.cut_test(-1)
             self.assertEqual(nor.reboot_test(),1)
+
+    def test_direct_usb_target(self):
+        self.install_pair()
+        cable=Cable()
+        cable.active=1
+        with patch.object(send,'find',cable.find):
+            for dest,blob in ((1,b),(0,a),(0,a),(1,b)):
+                kw=dict(target='AB'[dest],verified_stable=not dest)
+                before=cable.writes
+                send.update('000000000001',blob,dest,True,pub,**kw)
+                self.assertEqual(cable.writes,before)
+                send.update('000000000001',blob,dest,False,pub,**kw)
+                self.assertEqual(cable.active,dest)
+                self.assertEqual(nor.phase_test(),0)
+
+    def test_direct_legacy_and_guards(self):
+        cable=Cable()
+        self.assertTrue(nor.request_test())
+        cable.mode=send.BOOT
+        with patch.object(send,'find',cable.find):
+            for blob,slot,target in ((a,0,'A'),(b,1,'A')):
+                with self.assertRaises(ValueError):
+                    send.update('000000000001',blob,slot,False,pub,target=target)
+            send.update('000000000001',b,1,True,pub,target='B')
+            cable.capable=False
+            with self.assertRaises(ValueError):
+                send.update('000000000001',b,1,False,pub,target='B')
+            self.assertEqual(cable.writes,0)
+
+    def test_rewrite_before_erase(self):
+        for fault in ('exit','bad-header','bad-fallback','torn-journal'):
+            self.setUp()
+            self.install_pair()
+            self.assertTrue(nor.request_test())
+            writes=nor.mutations()
+            blocks=nor.blocks_test()
+            self.assertTrue(nor.select_test(1))
+            self.assertEqual(nor.mutations(),writes)
+            if fault=='bad-fallback':nor.disturb(7)
+            if fault=='torn-journal':nor.cut_test(7)
+            if fault!='exit':
+                self.assertFalse(nor.frame_test(0,frame(a if fault=='bad-header' else b,0)))
+            self.assertEqual(nor.blocks_test(),blocks)
+            nor.cut_test(-1)
+            self.assertEqual(nor.reboot_test(),1)
+
+    def test_rewrite_rollback(self):
+        for fault in ('interrupted','bad-signature','unconfirmed'):
+            self.setUp()
+            self.install_pair()
+            self.assertTrue(nor.request_test())
+            self.assertTrue(nor.select_test(1))
+            if fault=='interrupted':
+                self.assertTrue(nor.frame_test(0,frame(b,0)))
+                self.assertFalse(nor.select_test(0))
+            elif fault=='bad-signature':
+                self.assertFalse(self.feed(b[:-1]+bytes([b[-1]^1])))
+            else:
+                self.assertTrue(self.feed())
+                self.assertEqual(nor.reboot_test(),1)
+            self.assertEqual(nor.reboot_test(),0)
+            self.assertTrue(nor.confirm_test())
 
     def test_both_slots_with_host(self):
         for capacity in (8,16):

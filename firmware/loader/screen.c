@@ -159,7 +159,7 @@ static void progress(screen_view v,unsigned accent){
         label(x,216,TEXT,u" 秒后退出",SUB);
     }else{
         const uint16_t *s=v.phase==CHECKING ? u"验证签名":
-                         v.phase==VERIFIED ? u"即将重启":v.first?u"安装未完成":u"保留原固件";
+                         v.phase==VERIFIED ? u"即将重启":v.first?u"安装未完成":v.rewrite?u"更新未完成":u"保留原固件";
         label(442-label(0,0,TEXT,s,0),216,TEXT,s,accent);
     }
     present();
@@ -183,11 +183,11 @@ static void footer(screen_view v){
         x=label(x+39,290,TEXT,u"目标",SUB);
     }
     rect(x+9,268,32,30,7,AMBER);
-    draw(x+19,290,SLOT,v.first?'A':'B'-v.current,INK);
+    draw(x+19,290,SLOT,v.first?'A':v.rewrite?'A'+v.current:'B'-v.current,INK);
     const uint16_t *s=v.phase==WAIT_USB?u"请连接电脑":v.phase==WAIT_IMAGE?u"请从电脑发送固件":
         v.phase==STALLED?u"等待数据":v.phase==VERIFIED?(v.first?u"准备启动应用":u"准备试运行"):
         failed(v.phase) && v.first?u"请检查固件和连接":
-        failed(v.phase)?u"即将返回原版本":u"请勿断电或拔线";
+        failed(v.phase)?(v.rewrite?u"即将重启":u"即将返回原版本"):u"请勿断电或拔线";
     label(457-label(0,0,TEXT,s,0),290,TEXT,s,failed(v.phase)?RED:SUB);
     present();
 }
@@ -202,7 +202,7 @@ void screen_render(screen_view v){
     if(phase || v.percent!=prev.percent || v.written_kib!=prev.written_kib ||
        v.total_kib!=prev.total_kib || v.seconds!=prev.seconds ||
        v.speed_kib!=prev.speed_kib)progress(v,accent);
-    if(phase || v.current!=prev.current || v.first!=prev.first)footer(v);
+    if(phase || v.current!=prev.current || v.first!=prev.first || v.rewrite!=prev.rewrite)footer(v);
     if(!painted)panel_light();
     painted=true;
     prev=v;

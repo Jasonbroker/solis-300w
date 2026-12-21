@@ -13,6 +13,9 @@ const uint8_t *slot_data(unsigned slot){
     return (const uint8_t *)(uintptr_t)slot_base(slot);
 }
 #ifndef BL2_PROBE
+void slot_guard(unsigned target){
+    writable=target<2?(int)target:-1;
+}
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame){
     if(slot>1 || (int)slot!=writable || offset%FRAME || offset>SLOT_LEN-FRAME)
         return false;
@@ -60,7 +63,7 @@ _Noreturn static void stop(enum boot_message why){
     for(;;)__WFI();
 }
 _Noreturn static void receive(boot_state s,bool manual,bool first){
-    writable=first?0:(int)(s.slot^1);
+    slot_guard(first?0:s.slot^1);
     usb_receive(s,manual,first);
     NVIC_SystemReset();
     for(;;){}

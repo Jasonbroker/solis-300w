@@ -14,8 +14,9 @@ void panel_send(unsigned y,unsigned rows,uint16_t *pixels){
 }
 const uint16_t *capture(unsigned p,unsigned link,unsigned current,unsigned pct,
                         unsigned done,unsigned total,unsigned rate,unsigned sec){
-    screen_view view={p,link,current,pct,done,total,rate,sec,current==2};
+    screen_view view={p,link,current,pct,done,total,rate,sec,current==2,current==3};
     if(view.first)view.current=0;
+    if(view.rewrite)view.current=1;
     screen_render(view);
     unsigned writes=updates;
     screen_render(view);

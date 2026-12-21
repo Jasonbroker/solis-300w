@@ -121,10 +121,31 @@ def transfer(d, data, slot, pub, first=False):
             print(f'BL2 readback: {count}/{(len(data)+FRAME-1)//FRAME} frames',flush=True)
 
 
-def update(serial, data, slot, check, pub, first=False, entry=False, verified_stable=False):
+def select_target(boot, slot, pub, check):
+    """0x60 advertises direct selection. Never send 0x65 to a legacy loader."""
+    status = read(boot, 0x60)
+    flags = status[11]
+    require(flags & 0x80 and not flags & 0x40, 'USB selection unavailable or already used')
+    current = (flags >> 5) & 1
+    require(boot_state(boot, current ^ 1) == (0, 0, 0), 'Expected a fresh session')
+    require(read(boot, 0x62, 32) == pub, 'Bootloader signing key mismatch')
+    print('Next BL current', 'AB'[current], 'requested', 'AB'[slot], flush=True)
+    if check:
+        return
+    require(boot.ctrl_transfer(0x40, 0x65, 0x3244, 0x5300 | slot, None, 2500) == 0,
+            'Target selection failed')
+    require(read(boot, 0x60)[11] == (flags | 0x40) and
+            boot_state(boot, slot) == (0, 0, 0), 'Target selection not acknowledged')
+    print('USB selected', 'AB'[slot], 'frame 0', flush=True)
+
+
+def update(serial, data, slot, check, pub, first=False, entry=False, verified_stable=False, target=None):
+    if target is not None:
+        require(not first and not entry and target == 'AB'[slot],
+                'Explicit target must match a normal signed slot image')
     if not first:
         require(slot == (0 if verified_stable else 1),
-                'A is reserved for verified stable builds. Switch to A before updating Beta in B.'
+                'A is reserved for verified stable builds. Beta belongs in B.'
                 if not verified_stable else '--verified-stable only accepts slot A')
     else:
         require(not verified_stable, 'First installation is separate from stable updates')
@@ -136,19 +157,24 @@ def update(serial, data, slot, check, pub, first=False, entry=False, verified_st
     require(not first or (slot == 0 and boot is not None), 'First A requires physical BL2 mode')
     if app is not None:
         current, token = app_state(app)
-        require(current != slot, 'Image targets the active slot')
+        require(current != slot or target is not None, 'Updating the active slot requires explicit --target')
         require(token, 'Busy, unconfirmed or unavailable')
+    elif target is not None:
+        if check:
+            select_target(boot, slot, pub, True)
     else:
         require(boot_state(boot, slot, first) == (0, 0, 0), 'Bootloader not ready')
         require(read(boot, 0x62, 32) == pub, 'Bootloader signing key mismatch')
         if first:
             require(read(boot, 0x64, 32) == data[:32], 'Wrong first A image')
-    print('Checked', serial, 'target', 'AB'[slot], 'first A' if first else 'inactive',
+    print('Checked', serial, 'target', 'AB'[slot], 'first A' if first else 'USB selection' if target else 'inactive',
           hashlib.sha256(data).hexdigest(), flush=True)
     if check:
         return
     if app is not None:
         boot = request_loader(serial, app, token)
+    if target is not None:
+        select_target(boot, slot, pub, False)
     transfer(boot, data, slot, pub, first)
     if entry:
         version='PB'+chr(data[-1])
@@ -165,7 +191,7 @@ def update(serial, data, slot, check, pub, first=False, entry=False, verified_st
                 return
             if time.monotonic()>deadline: raise TimeoutError('Probe stopped before completing checks')
             time.sleep(0.5)
-    print('First A verified by BL2. Waiting for APP.' if first else 'Inactive image checked by BL2. Waiting for trial confirmation.', flush=True)
+    print('First A verified by BL2. Waiting for APP.' if first else 'Target image checked by BL2. Waiting for trial confirmation.', flush=True)
     app = wait_for(serial, APP)
     deadline = time.monotonic()+20
     while True:
@@ -187,6 +213,8 @@ if __name__ == '__main__':
     parser.add_argument('--serial', required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--public-key', required=True, type=Path)
+    parser.add_argument('--target', choices=('A', 'B'),
+                        help='Select the USB destination explicitly, even for a same-slot update')
     parser.add_argument('--entry-b',action='store_true',help='Non-confirming B boot diagnostic only')
     parser.add_argument('--verified-stable', action='store_true',
                         help='Explicitly update A with an already tested stable build. Default: B only')
@@ -199,4 +227,4 @@ if __name__ == '__main__':
     binary = args.image.read_bytes()
     pub = args.public_key.read_bytes()
     target = verify_image(binary, args.sha256, pub)
-    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b, args.verified_stable)
+    update(args.serial, binary, target, args.check, pub, args.first_a, args.entry_b, args.verified_stable, args.target)

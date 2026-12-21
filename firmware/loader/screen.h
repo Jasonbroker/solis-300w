@@ -11,7 +11,7 @@ typedef struct {
     enum screen_phase phase;
     bool connected;
     unsigned current, percent, written_kib, total_kib, speed_kib, seconds;
-    bool first;
+    bool first, rewrite;
 } screen_view;
 
 // Only the foreground loop draws to the LCD.

@@ -50,7 +50,9 @@ bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame){
     r->status=REJECTED;
     r->error=RX_PACKET;
     if(r->state.slot>1 || r->offset>=SLOT_LEN || index!=r->offset/FRAME || !frame)return false;
+    if(r->rewrite && r->first)return false;
     unsigned target=r->state.slot^1;
+    if(r->rewrite && !r->offset)target=r->state.slot;
     if(r->first){
 #ifdef BL2_FIRST_A
         if(r->state.sequence || r->state.slot || r->state.phase!=STABLE ||
@@ -60,7 +62,16 @@ bool receive_frame(receiver *r,uint32_t index,const uint8_t *frame){
         return false;
 #endif
     }else if(r->state.phase!=TRANSFER)return false;
-    if(!r->offset)r->length=image_length(target,frame);
+    if(!r->offset){
+        r->length=image_length(target,frame);
+        // A selection alone (or a package for another slot) never mutates flash.
+        if(r->length && r->rewrite){
+            if(!image_valid(target^1)){r->error=RX_VERIFY;return false;}
+            // Persist a signed fallback before unlocking the previous slot.
+            if(!state_save(&r->state,TRANSFER,target^1)){r->error=RX_JOURNAL;return false;}
+            slot_guard(target);
+        }
+    }
     if(r->length<=r->offset || r->length>SLOT_LEN){r->error=RX_HEADER;return false;}
 #ifdef BL2_FIRST_A
     if(r->first){

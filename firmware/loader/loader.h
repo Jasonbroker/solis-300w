@@ -16,7 +16,7 @@ static inline uint32_t slot_base(unsigned b){return b?SLOT_B:SLOT_A;}
 
 enum phase { STABLE, REQUEST, PENDING, TRIAL, TRANSFER };
 typedef struct {
-    uint32_t sequence, slot, phase; // slot is always the last confirmed application
+    uint32_t sequence, slot, phase; // slot is the rollback image while transferring or trying an update
 } boot_state;
 
 bool state_load(boot_state *state);
@@ -30,6 +30,7 @@ extern unsigned app_uid_verify_check(void);
 // Interface shared by firmware and NOR emulator. Offsets are relative to
 // the indicated slot, never supplied by the host as flash addresses.
 const uint8_t *slot_data(unsigned slot);
+void slot_guard(unsigned target);
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame);
 bool image_valid(unsigned slot);
 enum { WAITING, RECEIVING, COMMITTED, REJECTED };
@@ -38,6 +39,7 @@ typedef struct {
     boot_state state;
     uint32_t offset, length, status, buffered;
     enum rx_error error;
+    bool rewrite; // explicit USB target equals the previous application
     bool first; // restricted standalone provisioning, never selected by USB
     void (*before_verify)(uint32_t length);
 } receiver;

@@ -37,6 +37,17 @@ void spi_flash_write(uint32_t addr,uint8_t *data,uint32_t n){
     }
 }
 const uint8_t *slot_data(unsigned slot){assert(slot<2);return internal[slot];}
+void slot_guard(unsigned target){
+    boot_state s;
+    assert(state_load(&s) && s.phase==TRANSFER && s.slot==(target^1));
+    assert(image_valid(s.slot));
+    running=(int)s.slot;
+}
+int select_test(unsigned target){
+    if(r.first || r.status!=WAITING || r.offset || target>1)return 0;
+    r.rewrite=target==r.state.slot;
+    return 1;
+}
 bool slot_write(unsigned slot,uint32_t offset,const uint8_t *frame){
     assert(slot<2 && slot!=(unsigned)running && offset%FRAME==0 && offset+FRAME<=SLOT_LEN);
     blocks++;
