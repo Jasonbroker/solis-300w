@@ -9,7 +9,7 @@
 
 namespace {
 #ifdef SOLIS_RX_APP
-uint8_t target[10],pending[12],control[48],frame[la::report],tx[la::list],reg;
+uint8_t target[10],pending[12],control[76],frame[la::report],tx[la::list],reg;
 #else
 uint8_t target[10],pending[12],control[12],frame[la::report],tx[la::list],reg;
 #endif
@@ -57,7 +57,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
         R16_I2C_CTRL1|=RB_I2C_PE;
         sending=false;
 #ifdef SOLIS_RX_APP
-        if(reg==0xa6 && rx==41) phone::receive(control);
+        if(reg==0xa6 && (rx==41 || rx==77)) phone::receive(control,rx-1);
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
         if(reg==0xa3 && rx==13) {

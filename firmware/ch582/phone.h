@@ -3,8 +3,8 @@
 
 // A separate TMOS task owns the peripheral role. Only the CCCD is writable.
 namespace phone {
-static uint8_t inbox[40],pd[40],body[80];
-static volatile bool pending;
+static uint8_t inbox[76],pd[76],body[80];
+static volatile uint8_t pending;
 static uint32_t received;
 static bool sharing,advertising,dirty,started;
 static unsigned part=5;
@@ -20,10 +20,10 @@ static gattAttribute_t attrs[]={
     {{16,stream},0,0,&dummy},
     {{2,clientCharCfgUUID},GATT_PERMIT_READ|GATT_PERMIT_WRITE,0,(uint8_t*)ccc}
 };
-inline void receive(const uint8_t *p){
-    memcpy(inbox,p,sizeof inbox);
+inline void receive(const uint8_t *p,unsigned len){
+    memcpy(inbox,p,len);
     asm volatile("" ::: "memory");
-    pending=true;
+    pending=len;
 }
 static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16_t offset,uint8_t){
     if(a!=attrs+3 || id!=link || !sharing)return ATT_ERR_WRITE_NOT_PERMITTED;
@@ -75,15 +75,15 @@ static bool init(){
 static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
     if(!started)return;
     if(pending){
-        uint8_t copy[40];
+        uint8_t copy[76];
         PFIC_DisableIRQ(I2C_IRQn);
         asm volatile("" ::: "memory");
-        memcpy(copy,inbox,sizeof copy);pending=false;
+        unsigned len=pending;memcpy(copy,inbox,len);pending=0;
         asm volatile("" ::: "memory");
         PFIC_EnableIRQ(I2C_IRQn);
-        if(valid(copy) && (!sharing || !(copy[4]&1) || copy[3]!=pd[3])){
+        if(valid(copy,len) && (!sharing || !(copy[4]&1) || copy[3]!=pd[3])){
             sharing=copy[4]&1;received=now;dirty=true;part=5;
-            memcpy(pd,copy,sizeof pd);
+            memcpy(pd,copy,len);
         }
     }
     if(now-received>2600)sharing=false;

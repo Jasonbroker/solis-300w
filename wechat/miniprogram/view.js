@@ -18,7 +18,7 @@ function display(data) {
   let pack = null
   if (b) {
     const min = Math.min(...b.cells), max = Math.max(...b.cells)
-    pack = {name:b.brand+' '+('00000'+b.number).slice(-5),soc:b.soc,volts:(b.mv/1000).toFixed(2),
+    pack = {name:b.wired?'有线 BQ40Z80':b.brand+' '+('00000'+b.number).slice(-5),soc:b.soc,volts:(b.mv/1000).toFixed(2),
       amps:(b.ma/1000).toFixed(2),temp:b.temp>1800 && b.temp<4000?(b.temp/10-273.15).toFixed(1):'—',
       left:b.left,full:b.full||'—',span:max-min,
       cells:b.cells.map((v,i)=>({id:'0'+(i+1),value:(v/1000).toFixed(3),
@@ -29,7 +29,7 @@ function display(data) {
 }
 // Only selected explicitly by the user. Never used on a real link.
 function demo() {
-  return display({fw:75,rx:4,dc:'关闭',mppt:'关闭',internal:true,ports:[
+  return display({fw:76,rx:5,dc:'关闭',mppt:'关闭',internal:true,ports:[
     {name:'USB1',dir:0,valid:true,protocol:'PD FIX',mv:20040,ma:2130,cw:4269},
     {name:'USB2',dir:0,valid:true,protocol:'PD PPS',mv:9050,ma:1360,cw:1231},
     {name:'USB3',dir:2,valid:true,protocol:'',mv:0,ma:0,cw:0},

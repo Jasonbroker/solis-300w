@@ -20,8 +20,7 @@ static void about_open(lv_event_t *e){
 }
 
 typedef enum { RESTART_APP, RESTART_NEXT, RESTART_FACTORY, RESTART_SWITCH } restart_target_t;
-// The local operator confirms each action. Port telemetry only gates USB
-// requests. Next BL still owns journal validation and trial rollback.
+// Panel actions use their own confirmation. Next BL owns trial rollback.
 static void restart_confirm(lv_event_t *e){
     restart_target_t target=(uintptr_t)lv_event_get_user_data(e);
 #if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES) && !defined(SOLIS_SIM)
@@ -109,7 +108,7 @@ static void restart_prompt(lv_event_t *e){
 static const char *usb_debug_hint(bool on){
     if(!on)return solis_tr("仅连接可信电脑时开启","僅連接可信電腦時開啟","Enable only with a trusted PC");
 #ifdef SOLIS_DEV_SLOT
-    return solis_tr("电脑可从首页进入 Next BL","電腦可從首頁進入 Next BL","PC can start Next BL from Home");
+    return solis_tr("电脑可直接进入 Next BL","電腦可直接進入 Next BL","PC can start Next BL directly");
 #else
     return solis_tr("电脑可从首页发起原厂升级","電腦可從首頁發起原廠升級","PC can start USB IAP from Home");
 #endif

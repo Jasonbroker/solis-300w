@@ -23,26 +23,41 @@ def board():
     cpu.reg_write(UC_ARM_REG_SP, 0x2005e000)
     put(cpu, sym['uxCriticalNesting'], 0)
     packets = []
+    flash=0x0839c000
+    config=sym['g_sys_config']
     def hook(u, pc, size, what):
         a,b,c,d = (u.reg_read(r) for r in REGS)
-        if what == 'acquisition_copy':
+        if what=='flash_sector_erase':
+            assert a==flash
+            u.mem_write(a,bytes([255])*92)
+        elif what=='flash_word_program':
+            assert flash<=a<flash+92
+            put(u,a,b)
+        elif what in ('flash_lock','flash_unlock'):
+            pass
+        elif what == 'acquisition_copy':
             # ARM acq_snapshot ABI. Source timestamps advance with the test clock.
             buf = bytearray(168)
-            if a==4:
+            if a==3:
+                struct.pack_into('<Hh6hHHH',buf,0,15800,-1250,3940,3950,3950,3960,-1,-1,81,8100,10000)
+            elif a==4:
                 struct.pack_into('<iii',buf,0,15814000,-900000,-14232600)
             else:
                 struct.pack_into('<fff',buf,0,20.04,2.13,42.69)
                 buf[33:35] = bytes([0,6])
             struct.pack_into('<II6I',buf,60,39,0,*([now]*6))
+            if a==3:
+                struct.pack_into('<II25I',buf,60,0x1f8000,0,*([gauge_time]*25))
             u.mem_write(b,bytes(buf))
         else:
-            assert (a,b,d)==(0x58,0xa6,40)
+            assert (a,b)==(0x58,0xa6) and d in (40,76)
             packet=bytes(u.mem_read(c,d))
-            assert binascii.crc_hqx(packet[:38],0)==int.from_bytes(packet[38:],'big')
+            assert binascii.crc_hqx(packet[:-2],0)==int.from_bytes(packet[-2:],'big')
             packets.append(packet)
         u.reg_write(UC_ARM_REG_R0,0)
         u.reg_write(UC_ARM_REG_PC,u.reg_read(UC_ARM_REG_LR))
-    for name in ['acquisition_copy','I2C2_WriteBytes']:
+    for name in ['acquisition_copy','I2C2_WriteBytes','flash_lock','flash_unlock',
+                 'flash_sector_erase','flash_word_program']:
         addr=sym[name]&~1
         cpu.hook_add(UC_HOOK_CODE,hook,name,begin=addr,end=addr)
     cpu.ctl_flush_tb()
@@ -51,11 +66,22 @@ def board():
         cpu.reg_write(UC_ARM_REG_R0,arg)
         cpu.reg_write(UC_ARM_REG_LR,EXIT|1)
         execute(cpu,sym[name])
+    def persist(enabled):
+        call('sys_config_save')
+        call('sys_config_flush_now')
+        cpu.mem_write(config,bytes(68))
+        call('sys_config_load')
+        call('bt_sharing')
+        assert cpu.reg_read(UC_ARM_REG_R0)==enabled
     now=1000
+    put(cpu,config,0xcafd0004)
+    cpu.mem_write(config+13,bytes([255])*3)
+    persist(False)
     call('bt_set_mode',1)
     call('phone_poll')
     assert not packets
     call('bt_share',1)
+    persist(True)
     call('phone_poll')
     now+=999
     call('phone_poll')
@@ -63,9 +89,24 @@ def board():
     now+=1
     call('phone_poll')
     assert len(packets)==2 and packets[1][5]==15
-    now=901000
+    now=901001
+    call('bt_set_mode',0)
+    cpu.mem_write(sym['g_bq40z80_online'],b'\1')
+    gauge_time=now
     call('phone_poll')
-    assert len(packets)==3 and not packets[-1][4]
+    assert len(packets)==3 and len(packets[-1])==76 and packets[-1][38]==1
+    now+=4000
+    call('phone_poll')
+    assert not packets[-1][38] and packets[-1][4]&1
+    now+=1000
+    cpu.mem_write(sym['g_bq40z80_online'],b'\0')
+    gauge_time=now
+    call('phone_poll')
+    assert len(packets)==5 and not packets[-1][38]
+    call('bt_share',0)
+    persist(False)
+    call('phone_poll')
+    assert len(packets)==6 and not packets[-1][4]
     return packets
 
 
@@ -83,7 +124,7 @@ def receiver(slot, packets):
     def field(n):
         return sym['_ZN5phoneL'+str(len(n))+n+'E']
     u.mem_write(field('started'),b'\1')
-    u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',4))
+    u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',5))
     frame=sym['_ZN12_GLOBAL__N_15frameE']
     u.mem_write(frame,REPORT)
     adv,notices,closed=[],[],[]
@@ -144,11 +185,18 @@ def receiver(slot, packets):
     assert closed==[7] and len(notices)==5
     write(packets[1])
     tick(3000)
-    write(packets[2])
-    tick(3040)
+    assert len(notices)==6  # First fragment of the interrupted second snapshot.
+    notices.pop()
+    # A wired frame must override the old live LABMS record, even if blank.
+    for i,p in enumerate(packets[2:5]):
+        write(p)
+        for j in range(5):tick(3100+300*i+30*j)
+    assert len(notices)==20
+    write(packets[5])
+    tick(4500)
     assert closed==[7,7]
     print(name,'malformed packet rejected, notify, duplicate timeout and stop OK')
-    return b''.join(notices[:5])
+    return b''.join(notices)
 
 
 if __name__=='__main__':
@@ -165,9 +213,21 @@ if __name__=='__main__':
       assert.equal(packet.pack.mv,15814)
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
-      assert.equal(packet.rx,4)
+      assert.equal(packet.rx,5)
+      assert.equal(packet.fw,76)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)
+      for(let k=1;k<4;k++){
+        for(let i=k*100;i<(k+1)*100;i+=20) packet=read(bytes.subarray(i,i+20))
+        if(k===1){
+          assert.equal(packet.pack.ma,-1250)
+          assert.equal(packet.pack.left,8100)
+          assert.equal(packet.pack.full,10000)
+          assert.equal(packet.pack.mv,15800)
+          assert.equal(require('./view').display(packet).pack.name,'有线 BQ40Z80')
+        }else assert.equal(packet.pack,null)
+        assert.equal(packet.ports[3].mv,15814)
+      }
       console.log('ARM and RV32 telemetry decoded by WeChat JS',packet.fw,packet.rx)
     """,a.hex()],cwd=ROOT.parent/'wechat/miniprogram',check=True)

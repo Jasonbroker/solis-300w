@@ -10,7 +10,7 @@ def enter(serial, check):
     send.require(app is not None and send.find(serial, send.BOOT) is None,
                  'Expected a running Next BL app with USB debugging enabled')
     slot, token = send.app_state(app)
-    send.require(token, 'Busy: show Home, disconnect loads and disable DC and MPPT')
+    send.require(token, 'Busy: boot not confirmed, transfer active or older firmware interlock')
     if check:
         print('Ready', serial, 'active', 'AB'[slot], 'target', 'AB'[slot ^ 1])
         return

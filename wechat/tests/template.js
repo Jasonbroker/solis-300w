@@ -19,7 +19,8 @@ function words(node) {
 }
 function read() {return words(render(page.data)).replace(/\s+/g,' ')}
 assert.match(read(),/搜索设备/)
-assert.doesNotMatch(read(),/38110/)
+assert.match(read(),/设置 → 高级/)
+assert.doesNotMatch(read(),/38110|15 分钟|保护板 → 蓝牙连接/)
 page.example()
 assert.match(read(),/演示数据/)
 assert.match(read(),/锂安 38110/)

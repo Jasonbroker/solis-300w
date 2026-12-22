@@ -2,7 +2,8 @@
 #include "acquisition.h"
 #include <string.h>
 
-// One 40-byte, big-endian snapshot. Only the I2C2 owner sends it to 0xA6.
+// Register 0xA6. The extended form carries the wired gauge with the same
+// sequence and checksum as the port values, never a second asynchronous cache.
 static inline void phone_u16(uint8_t *p,unsigned v){p[0]=v>>8;p[1]=v;}
 static inline unsigned phone_magnitude(float v,float scale){
     float n=(v<0?-v:v)*scale;
@@ -33,11 +34,35 @@ static inline void phone_port(uint8_t *p,unsigned i,const acq_snapshot *s,uint32
     phone_u16(q+3,phone_magnitude(amps,1000));
     phone_u16(q+5,phone_magnitude(watts,100));
 }
+static inline void phone_wired(uint8_t *p,const acq_snapshot *s,uint32_t now){
+    const gauge_value *g=&s->value.gauge;
+    const uint32_t required=BQ_AMPS|BQ_VOLTS|BQ_CELLS_MV|BQ_SOC|BQ_LEFT;
+    if((s->valid & ~s->failed & required)!=required || g->percent>100 || !g->mv)return;
+    for(unsigned i=15;i<=19;i++)
+        if(now-s->last_ms[i]>(i<=17?3000u:12000u))return;
+    unsigned n=0,sum=0;
+    for(unsigned i=0;i<6;i++){
+        int v=g->cells[i];
+        if(v<=0)continue;
+        if(v>5500)return;
+        sum+=v;++n;
+    }
+    if(n<2 || sum+300u<g->mv || sum>g->mv+300u)return;
+    p[38]=1; // BQ40Z80. No BLE device number on the wired path.
+    p[42]=n;p[43]=g->percent;phone_u16(p+44,g->mv);
+    phone_u16(p+46,g->ma<0?0xffff:0);phone_u16(p+48,(uint16_t)g->ma);
+    phone_u16(p+52,g->remaining);
+    if((s->valid & ~s->failed & BQ_FULL) && now-s->last_ms[20]<=310000)
+        phone_u16(p+54,(g->full+5u)/10u);
+    unsigned at=58;
+    for(unsigned i=0;i<6;i++)if(g->cells[i]>0){phone_u16(p+at,g->cells[i]);at+=2;}
+}
 static inline void phone_seal(uint8_t *p){
+    unsigned end=p[36]==1?74:38;
     uint16_t c=0;
-    for(unsigned i=0;i<38;i++){
+    for(unsigned i=0;i<end;i++){
         c^=(uint16_t)p[i]<<8;
         for(int b=0;b<8;b++)c=(c<<1)^((c&0x8000)?0x1021:0);
     }
-    phone_u16(p+38,c);
+    phone_u16(p+end,c);
 }

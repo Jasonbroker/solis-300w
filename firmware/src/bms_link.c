@@ -2,6 +2,7 @@
 #if BMS_LINK
 #include "sys_config.h"
 #include <string.h>
+#include <stddef.h>
 #ifdef SOLIS_SIM
 #include "lvgl.h"
 #define taskENTER_CRITICAL() ((void)0)
@@ -35,23 +36,23 @@ static bms_id choice;
 static void invalidate(void){
     ++epoch;memset(&latest,0,sizeof latest);
 }
-// RAM only. A missing refresh also makes the receiver stop advertising.
-static bool shared;
-static uint32_t started;
+// Exact opt-in tag in the three unused V7 alignment bytes (offset 13).
+// Keep the BMS selection, theme and port limits in their original locations.
+_Static_assert(offsetof(sys_config_t,reserved_lang)==13,"V7 phone preference");
+static const uint8_t phone_tag[3]={'S','P',1};
 void bt_share(bool on){
     taskENTER_CRITICAL();
-    shared=on && bt_mode();started=xTaskGetTickCount();
+    if(on)memcpy(g_sys_config.reserved_lang,phone_tag,sizeof phone_tag);
+    else memset(g_sys_config.reserved_lang,0,sizeof phone_tag);
     taskEXIT_CRITICAL();
 }
 bool bt_sharing(void){
     taskENTER_CRITICAL();
-    if(shared && (!bt_mode() || xTaskGetTickCount()-started>=900000))shared=false;
-    bool active=shared;
+    bool active=!memcmp(g_sys_config.reserved_lang,phone_tag,sizeof phone_tag);
     taskEXIT_CRITICAL();
     return active;
 }
 void bt_set_mode(bool wireless){
-    if(!wireless)bt_share(false);
     taskENTER_CRITICAL();
     bms_id id=bt_saved();
     slot()[0]=(wireless?0xb0:0xa0)|id.brand;

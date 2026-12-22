@@ -29,6 +29,7 @@ class Cable:
         self.now=0
         self.idle=True
         self.answer=0
+        self.reboots=0
         self.trial=None
         u.mem_map(0x40026000,4096)
         u.mem_map(0xe0001000,4096)
@@ -40,6 +41,7 @@ class Cable:
         u.mem_write(DEV+740,b'\3')
         for name in ['usbd_ctrl_recv','usbd_ctrl_send','usbd_ctrl_unsupport','usb_connect',
                      'sleep_ctrl_on_activity','sleep_ctrl_get_state','boot_storage_busy',
+                     'usb_disconnect','sys_config_flush_now','usbd_ctrl_send_status',
                      'receiver_dialog','I2C2_WriteBytes','I2C2_ReadBytes','firmware_upgrade_trigger']:
             pc=s[name]&~1
             u.hook_add(UC_HOOK_CODE,self.handler,name,begin=pc,end=pc)
@@ -59,14 +61,15 @@ class Cable:
         if self.trial and self.rx.mode==m.TRIAL and self.now-self.trial>20000:
             self.rx.reset()
         put(self.cpu,self.sym['xTickCount'],self.now)
-        self.call('solis_usb_poll',1,int(self.idle))
+        self.call('solis_usb_poll',int(self.idle),int(self.idle))
         self.call('receiver_service')
 
     def handler(self,cpu,pc,n,name):
         a,b,c,d=[cpu.reg_read(r) for r in REGS]
         result=0
         if name=='firmware_upgrade_trigger':
-            raise AssertionError('Unexpected mainboard reboot')
+            self.reboots+=1
+        if name=='sleep_ctrl_get_state':result=int(not self.idle)
         if name=='usbd_ctrl_send':
             self.response=bytes(cpu.mem_read(b,c))
         if name=='usbd_ctrl_recv':
@@ -74,7 +77,7 @@ class Cable:
             self.receiving=True
         if name=='usbd_ctrl_unsupport':
             self.rejected=True
-        if name=='receiver_dialog' and a==1:
+        if name=='receiver_dialog' and a==2:
             result=self.answer&0xffffffff
         if name.startswith('I2C2'):
             assert a==0x58 and d==48
@@ -142,19 +145,19 @@ def test(slot):
                 raise AssertionError('Active slot or old version accepted')
         assert not cable.writes
         cable.idle=False
-        assert bridge.initial().flags&host.LOCKED
-        cable.idle=True
+        cable.call('bt_set_mode',0)
+        assert not bridge.initial().flags&host.LOCKED
         bridge.initial()
         for packet in (m.frame(m.ENTER,1,payload=UID),m.frame(host.ARM,1,3,b'OTHERUID')):
             bridge.write(packet)
             assert not bridge.initial().flags&(host.ARMED|host.WAIT)
         bridge.write(m.frame(host.ARM,1,3,UID))
-        assert bridge.initial().flags&host.WAIT
+        assert bridge.initial().flags&host.ARMED
         assert not cable.ctrl_transfer(0xc0,0x51,0x534c,0,12)[7]
         cable.answer=-1
         cancelled=bridge.initial()
         assert not cancelled.flags&host.ARMED and cancelled.relay==4
-        cable.answer=1
+        cable.answer=0
         bridge.write(m.frame(host.ARM,2,3,UID))
         assert bridge.initial().flags&host.ARMED
         bridge.write(m.frame(m.ENTER,2,payload=UID))
@@ -164,16 +167,26 @@ def test(slot):
         assert not cable.writes
         bridge.write(m.frame(host.ARM,3,3,UID))
         assert bridge.initial().flags&host.ARMED
-        cable.idle=False
-        blocked=bridge.initial()
-        assert blocked.relay&255==2 and blocked.flags&host.LOCKED
-        cable.idle=True
-        assert not bridge.initial().flags&(host.ARMED|host.WAIT)
+        # An expired session must release USB for another transfer.
+        cable.step(11)
+        expired=bridge.initial()
+        assert expired.relay==3 and not expired.flags&(host.ARMED|host.WAIT)
         assert not cable.writes
         bridge.update(image,1,3,'trial')
         assert rx.active==0
         bridge.update(image,1,3,'send')
         assert rx.active==1 and cable.writes.count(m.CONFIRM)==1
+        assert cable.reboots==0
+        # Not home, screen off, ports busy, wired BQ. No countdown or UI approval.
+        assert not cable.idle
+        reply=cable.ctrl_transfer(0xc0,0x51,0x534c,0,12)
+        assert reply[7]
+        token=int.from_bytes(reply[8:10],'little')
+        cable.ctrl_transfer(0x40,0x54,0x3244,token,0)
+        cable.step(.05)
+        assert cable.reboots==0
+        cable.step(.05)
+        assert cable.reboots==1
         print('PD300','AB'[slot],'USB authorization, disconnect, timeout rollback and confirmation OK')
 
 

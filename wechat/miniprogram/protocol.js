@@ -36,7 +36,7 @@ function decode(bytes) {
     for (let i = 0; i < count; i++) cells.push(u(58+2*i))
     const mv = u(44)
     if (!mv || cells.some(x => !x || x > 5500) || Math.abs(cells.reduce((a,b)=>a+b,0)-mv)>300) return null
-    pack = {brand:brand===3?'锂安':'BQ40Z80',number:bytes[39]*65536+u(40),cells,soc,mv,
+    pack = {wired:bytes[36]===1,brand:brand===3?'锂安':'BQ40Z80',number:bytes[39]*65536+u(40),cells,soc,mv,
       ma:d.getInt32(46),left:d.getUint32(50),full:u(54)*10,temp:u(56)}
   }
   return {seq:bytes[3],fw:u(6),rx:d.getUint32(74),internal:!!(flags&2),dc:flags&4?'输出':flags&8?'输入':'关闭',

@@ -1098,7 +1098,7 @@ static bool balance_icon_poll(void)
 #include "phone_report.h"
 static __attribute__((noinline)) void phone_poll(void){
     static uint32_t sent;
-    static uint8_t packet[40],sequence;
+    static uint8_t packet[76],sequence;
     static bool was_on;
     uint32_t now=xTaskGetTickCount();
     bool on=bt_sharing();
@@ -1114,9 +1114,17 @@ static __attribute__((noinline)) void phone_poll(void){
             acquisition_copy(i==3?METER:i,&s);
             phone_port(packet,i,&s,xTaskGetTickCount());
         }
+        if(!bt_mode()){
+            packet[36]=1;
+            if(g_sys_config.bq_connected && !g_bq_detect_req && bq40z80_is_online()){
+                acq_snapshot gauge;
+                acquisition_copy(GAUGE,&gauge);
+                phone_wired(packet,&gauge,xTaskGetTickCount());
+            }
+        }
     }
     phone_seal(packet);
-    I2C2_WriteBytes(0x58,0xa6,packet,sizeof packet);
+    I2C2_WriteBytes(0x58,0xa6,packet,packet[36]?76:40);
     sent=now;was_on=on;
 }
 static void gauge_service(port_clock_t *clock)
@@ -1149,10 +1157,13 @@ static void gauge_service(port_clock_t *clock)
         }
         bq_view_poll(online,free);
     }
-    if(!enabled && bt_mode()){
+    // The receiver exists independently of the selected battery source.
+    // Keep all I2C2 transfers on the owning task, outside BQ Flash operations.
+    if(!enabled || (!bq_config_df_busy() && bq_config_get_status()!=BQCFG_ST_UNLOCKING &&
+                    bq_config_get_status()!=BQCFG_ST_WRITING)){
         receiver_service();
         if(!receiver_active()){
-            if(poll_due(clock->slot,&clock->sbs,8))bt_poll();
+            if(bt_mode() && poll_due(clock->slot,&clock->sbs,8))bt_poll();
             else phone_poll();
         }
     }

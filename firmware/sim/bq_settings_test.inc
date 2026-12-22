@@ -210,13 +210,13 @@ void check_bq(void){
     assert(bt_saved().brand==3 && !available() && displayed.cells==4 && displayed.mv==15814 &&
            displayed.cell[2]==3966 && displayed.aux[0]==3040 && displayed.aux[1]==3037);
     snap("bms-lian-settings");
-    assert(!bt_sharing());tap(427,25);snap("phone-share");solis_test_answer(true);poll(NULL);
-    assert(bt_sharing());tap(427,25);poll(NULL);assert(!bt_sharing());
-    bt_share(true);lv_tick_inc(900001);assert(!bt_sharing());
+    bt_share(true);
     tap(413,76);poll(NULL);assert(searching);
     bt_fake(&list);poll(NULL);snap("bms-remember");
     tap(180,25);poll(NULL);assert(!bt_mode() && g_sys_config.bq_connected);
+    assert(bt_sharing());
     tap(380,24);poll(NULL);assert(bt_mode() && !searching && connecting.addr[0]==1);
+    assert(bt_sharing());lv_tick_inc(900001);assert(bt_sharing());bt_share(false);
     bms_info blue={.state=BMS_LIVE,.id={1,{7},{0,0,7}},.cells=3,.soc=72,.mv=11910,
                    .cell={3970,3970,3970},.aux={94,73},.full=1000};
     tap(413,76);poll(NULL);assert(searching);

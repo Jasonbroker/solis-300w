@@ -726,6 +726,7 @@ static void close_dialog_cb(lv_event_t *e){
     dismiss();
 }
 
+#include "bms_link.h"
 #include "xt30_settings.inc"
 
 /* ---------- 固件升级触发 ---------- */
@@ -752,9 +753,9 @@ static __attribute__((noinline)) void factory_bl_restart(void){
 #ifdef SOLIS_DEV_SLOT
 bool solis_dev_ready;
 
-// Computer-initiated upgrades retain their own interlock through reset.
+// USB debug is the explicit opt-in. Keep the boot journal transaction mandatory.
 void firmware_upgrade_trigger(void){
-    if(solis_dev_ready && upgrade_idle(solis_restart_state,xt30_internal()) && developer_request())
+    if(solis_dev_ready && developer_request())
         NVIC_SystemReset();
 }
 #else
@@ -1261,13 +1262,15 @@ static void check_developer(void){
     tap_at(310,164);
     solis_restart_state=REBOOT_XT30;
 #ifdef SOLIS_DEV_SLOT
-    // Only the local button may proceed with unknown or occupied ports.
+    // Exercise the final reboot path independently of the USB readiness check.
     solis_dev_ready=true;
     xt30_set_internal(false);
     for(unsigned state=REBOOT_PENDING;state<=REBOOT_XT30;state++){
-        if(state==REBOOT_IDLE || state==REBOOT_XT30)continue;
+        unsigned before=sim_requests;
         solis_restart_state=(restart_state_t)state;
         firmware_upgrade_trigger();
+        if(sim_requests!=before+1 || sim_resets!=resets+2)abort();
+        ++requests;++resets;
     }
     solis_restart_state=REBOOT_IDLE;
     solis_dev_ready=false;
@@ -1424,6 +1427,16 @@ void check_settings(void){
     nav_tap(ADVANCED);
     if(page!=ADVANCED || lv_obj_get_scroll_y(pane))abort();
     snap("advanced");
+#if BMS_LINK
+    if(bt_sharing())abort();
+    tap_at(393,232);snap("phone-share");solis_test_answer(false);
+    if(bt_sharing())abort();
+    tap_at(393,232);solis_test_answer(true);snap("phone-active");
+    if(!bt_sharing() || changed())abort();
+    tap_at(393,232);
+    if(bt_sharing() || changed() || sim_config_saves!=saves+2)abort();
+    saves+=2;
+#endif
     if(xt30_internal())abort();
     tap_at(370,75);snap("internal");
     if(xt30_internal() || !xt30_draft)abort();

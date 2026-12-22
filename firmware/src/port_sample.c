@@ -144,7 +144,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     acq_snapshot snapshot;
     acquisition_copy(bus,&snapshot);
     // Re-sample failed input fields on the next regular 50 ms tick during
-    // relay use. Do not extend the 500 ms interlock or repeat control writes.
+    // relay use. Never repeat control writes.
     if(receiver_active())mask|=snapshot.failed&(PORT_LINK|PORT_DIRECTION|PORT_VI);
     power_value *v=&snapshot.value;
     power_result link={0};

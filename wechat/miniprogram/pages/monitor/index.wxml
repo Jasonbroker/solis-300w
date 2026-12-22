@@ -11,7 +11,7 @@
     </view>
     <view class="panel">
       <view class="heading">{{stage==='connecting'?name:'附近设备'}}</view>
-      <view class="explain">在 PD300 进入「设置 → 保护板 → 蓝牙连接」，点击「手机查看」并确认。共享有效期为 15 分钟。</view>
+      <view class="explain">在 PD300 进入「设置 → 高级」，开启「手机查看」。开启后持续可用，直到手动关闭。</view>
       <view wx:if="{{message}}" class="notice">{{message}}</view>
       <button wx:for="{{devices}}" wx:key="id" class="peer line" bindtap="connect" data-id="{{item.id}}">
         <text>{{item.name}}</text><text class="quiet">{{item.rssi?item.rssi+' dBm  ':''}} 连接  ›</text>

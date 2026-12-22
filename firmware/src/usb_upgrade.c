@@ -18,6 +18,9 @@ extern otg_core_type otg_core_struct;
 static upgrade_link_t link;
 static volatile bool attached;
 static volatile uint32_t sample_time;
+#ifdef SOLIS_DEV_SLOT
+static volatile uint32_t request_tick;
+#endif
 static volatile uint8_t awake_minutes;
 // Single-writer mailbox. A new command supersedes a pending one.
 static volatile uint32_t awake_command;
@@ -70,7 +73,7 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
                 rx_query(dev);return USB_OK;
             }
             if(q->bmRequestType==0x40 && q->bRequest==0x59 && rx_box==RX_FREE &&
-               rx_allow && !link.requested && rx_fresh && rx_state!=1){
+               rx_allow && !link.requested && rx_fresh){
                 rx_box=RX_FILL;
                 usbd_ctrl_recv(dev,rx_input.b,48);return USB_OK;
             }
@@ -123,6 +126,9 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
         if(q->bmRequestType==0x40 && q->bRequest==0x52 && q->wValue==0x4950 &&
 #endif
            !q->wLength && upgrade_accept(&link,q->wIndex,sample_time)){
+#ifdef SOLIS_DEV_SLOT
+            request_tick=sample_time;
+#endif
             usbd_ctrl_send_status(dev);
             return USB_OK;
         }
@@ -155,17 +161,24 @@ void solis_usb_init(void){
     usb_disconnect(otg_core_struct.usb_reg);
 }
 
+#ifndef SOLIS_DEV_SLOT
 static lv_obj_t *notice;
 static uint32_t started;
 static bool cancelled;
 static void stop_countdown(lv_event_t *e){(void)e;cancelled=true;}
 
-// Called every 50 ms with fresh port state. Only USB3 input or idle is allowed.
+#endif
+// Called by the GUI task every 50 ms, including while the display is off.
 void solis_usb_poll(bool can_attach,bool idle){
     // USB leases, request expiry and the cancel window are in real milliseconds.
     _Static_assert(configTICK_RATE_HZ == 1000, "USB timing requires millisecond ticks");
     sample_time=xTaskGetTickCount();
-    bool enabled=usb_upgrade_enabled(g_sys_config.reserved_bri[0]) && can_attach;
+    bool enabled=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
+#ifndef SOLIS_DEV_SLOT
+    enabled=enabled && can_attach;
+#else
+    (void)can_attach;
+#endif
     if(enabled!=attached){
 #ifdef SOLIS_SERVICES
         rx_abort(RX_USB);
@@ -188,17 +201,24 @@ void solis_usb_poll(bool can_attach,bool idle){
         sleep_ctrl_on_activity();
         last_activity=sample_time;
     }
-    bool ready=attached && idle && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE;
 #ifdef SOLIS_DEV_SLOT
-    ready=ready && solis_dev_ready;
-#endif
-#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+    // Only ownership of the journal/USB transaction can exclude a second writer.
+    bool ready=attached && solis_dev_ready;
+#ifdef SOLIS_SERVICES
     if(rx_gui(ready))ready=false;
-    // Observe the actual conditions, without creating or accepting a USB request.
     startup_restart_status(solis_restart_state, (!idle?1u:0u) |
         (sleep_ctrl_get_state()!=SLEEP_STATE_AWAKE?2u:0u) | (!solis_dev_ready?4u:0u) |
-        (!attached?8u:0u) | (link.requested?16u:0u) | (cancelled?32u:0u));
+        (!attached?8u:0u) | (link.requested?16u:0u));
+#else
+    (void)idle;
 #endif
+    link.ready=ready && !link.requested;
+    if(!ready){upgrade_clear(&link);return;}
+    if(!link.requested)return;
+    // Let EP0 complete its status stage before disconnecting.
+    if(sample_time-request_tick<60)return;
+#else
+    bool ready=attached && idle && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE;
     if(!ready || cancelled || !link.requested){
         if(notice){
             lv_obj_del(notice);
@@ -226,22 +246,17 @@ void solis_usb_poll(bool can_attach,bool idle){
     }
     uint32_t ms=sample_time-started;
     if(ms<3000){
-#ifdef SOLIS_DEV_SLOT
-        lv_label_set_text_fmt(lv_obj_get_child(notice,0),"Next BL   %d s    /    Tap to cancel",3-(int)(ms/1000));
-#else
         lv_label_set_text_fmt(lv_obj_get_child(notice,0),"USB IAP   %d s    /    Tap to cancel",3-(int)(ms/1000));
-#endif
         return;
     }
+#endif
     attached=false;
     usb_disconnect(otg_core_struct.usb_reg);
     sys_config_flush_now();
     firmware_upgrade_trigger();
 #ifdef SOLIS_DEV_SLOT
-    // Only reached on failure. Leave no pending request or countdown.
+    // Only reached if the journal request failed.
     upgrade_clear(&link);
-    lv_obj_del(notice);
-    notice=NULL;
 #endif
 }
 #endif

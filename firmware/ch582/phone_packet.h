@@ -1,14 +1,17 @@
 #pragma once
 #include "lian.h"
 namespace phone {
-inline bool valid(const uint8_t *p){
-    return p[0]=='S' && p[1]=='P' && p[2]==1 && la::be(p+38)==la::crc(p,38);
+inline bool valid(const uint8_t *p,unsigned len=40){
+    if((len!=40 && len!=76) || p[36]!=(len==76))return false;
+    return p[0]=='S' && p[1]=='P' && p[2]==1 && la::be(p+len-2)==la::crc(p,len-2);
 }
 // No MAC addresses or raw control traffic are exported. Five MTU-23 notifications.
 inline void compose(uint8_t *out,const uint8_t *pd,const uint8_t *bms,uint32_t version){
     memcpy(out,pd,38);
     memset(out+38,0,36);
-    if(bms[3]==3){
+    if(pd[36]==1){
+        memcpy(out+38,pd+38,36);
+    }else if(bms[3]==3){
         out[38]=bms[4];
         memcpy(out+39,bms+11,3);
         memcpy(out+42,bms+15,32);

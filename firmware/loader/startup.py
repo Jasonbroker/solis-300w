@@ -129,7 +129,7 @@ def bus_report(dev, hz, pages):
               f'超过 500 ms / 3000 ms 各 {gui[8]} / {gui[13]} 次，'
               f'读取失败 {gui[9]}，超范围 {gui[10]}，显示沿用 {gui[11]}，显示过期 {gui[12]}')
     if gui[14]>>24 == 0x66:
-        print('USB 升级条件（上次 GUI 检查）', restart_status(gui[14]))
+        print('USB 状态（+76 起页面、负载和息屏仅供诊断）', restart_status(gui[14]))
     if pages >= STAMP_PAGES+6:
         for port in (1, 2):
             p = page(3+port)

@@ -18,23 +18,8 @@ static void mode_cb(lv_event_t *e){
     ui.refresh_menu=true;
     connecting=bt_saved();searching=ble && !connecting.brand;
 }
-static bool showing_share;
-static void share_start(void){
-    if(bt_mode()){bt_share(true);ui.refresh_menu=true;}
-}
-static void share_cb(lv_event_t *e){
-    (void)e;
-    if(bt_sharing()){bt_share(false);ui.refresh_menu=true;return;}
-    solis_confirm(TR("开启手机查看","開啟手機查看","Share readings"),
-                  TR("附近手机可查看数据 15 分钟","附近手機可查看資料 15 分鐘",
-                     "Nearby phones can view data for 15 min"),share_start);
-}
 static void mode_bar(lv_obj_t *p){
-    int step=bt_mode()?108:170;
-    showing_share=bt_sharing();
-    if(bt_mode())key(p,216,0,118,39,showing_share?TR("停止共享","停止共享","Stop sharing"):
-          TR("手机查看","手機查看","Phone"),16,showing_share?ACTION:SOFT,
-          showing_share?WHITE:ACCENT,share_cb,0);
+    int step=170;
     const char *m[]={TR("有线连接","有線連接","Wired"),TR("蓝牙连接","藍牙連接","Bluetooth")};
     for(int i=0;i<2;i++){
         bool active=i==bt_mode();

@@ -90,7 +90,7 @@ class Bridge:
 
     def update(self,image,target,version,action):
         old=self.initial()
-        pd.require(not old.flags&(WAIT|ARMED|LOCKED) and not old.session,'Busy, not on Home or not idle')
+        pd.require(not old.flags&(WAIT|ARMED|LOCKED) and not old.session,'Receiver busy or USB session unavailable')
         pd.require((old.mode==m.APP and old.flags&1 and old.running==old.version)
                    or old.mode==m.LOADER,'Receiver not ready')
         pd.require(target==old.target and version>old.version,'Wrong destination or non-increasing version')
@@ -101,7 +101,7 @@ class Bridge:
             return
         sid=secrets.randbelow(0xffffffff)+1
         self.write(m.frame(ARM,sid,version,self.uid))
-        print('Confirm receiver UID, slot and version on PD300',flush=True)
+        print('Starting receiver update. Confirm on screen if requested by older PD300 firmware.',flush=True)
         def accepted(s):
             pd.require(s.flags&(ARMED|WAIT) and not s.flags&LOCKED,'Authorization declined')
             return s.flags&ARMED

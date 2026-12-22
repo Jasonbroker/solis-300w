@@ -2,7 +2,7 @@
 #include "bms_link.h"
 #include "i2c.h"
 enum { RX_FREE, RX_FILL, RX_QUEUED, RX_WRITING };
-enum { RX_WAIT=16, RX_ARMED=32, RX_LOCKED=64 };
+enum { RX_ARMED=32, RX_LOCKED=64 };
 typedef struct { uint8_t b[48]; } rx_frame;
 static rx_frame rx_input __attribute__((aligned(4))),rx_status __attribute__((aligned(4)));
 static volatile unsigned rx_box,rx_state,rx_generation;
@@ -45,7 +45,7 @@ static void rx_query(usbd_core_type *dev){
     else{
         if(rx_box!=RX_FREE)reply.b[6]|=2;
         if(!rx_allow || link.requested)reply.b[6]|=RX_LOCKED;
-        if(rx_state)reply.b[6]|=rx_state==1?RX_WAIT:RX_ARMED;
+        if(rx_state)reply.b[6]|=RX_ARMED;
         uint32_t result=rx_result;
         memcpy(reply.b+40,&result,4);
         uint32_t crc=rx_crc(reply.b);memcpy(reply.b+44,&crc,4);
@@ -65,11 +65,11 @@ static usb_sts_type rx_received(void *ctx){
     }else if(p[3]==8 && !rx_state && !memcmp(s+20,p+12,8) &&
              ((s[3]==0 && (s[6]&1)) || (s[3]==1 && !rx_word(s+8))) &&
              index>rx_word(s+16)){
-        // Local authorization only. Never forward ARM to the receiver.
+        // USB debug authorizes the validated session. Never forward ARM to the receiver.
         rx_result=0;rx_session=sid;rx_version=index;rx_target=s[5];rx_size=0;
         memcpy(rx_uid,s+20,8);
         rx_begin=rx_activity=sample_time;
-        link.ready=false;link.token=0;rx_box=RX_FREE;rx_state=1;
+        link.ready=false;link.token=0;rx_box=RX_FREE;rx_state=2;
     }else if(rx_state==2 && sid==rx_session && p[3]>=1 && p[3]<=7){
         rx_box=RX_QUEUED;
     }else rx_box=RX_FREE;
@@ -109,7 +109,7 @@ void receiver_service(void){
     static uint32_t due,seen;
     static rx_frame transfer __attribute__((aligned(4)));
     uint32_t gen=rx_generation,now=xTaskGetTickCount();
-    if(!bt_mode() || !attached)return;
+    if(!attached)return;
     if(seen!=gen){due=now;seen=gen;}
     if(rx_state==2 && rx_box==RX_QUEUED){
         rx_box=RX_WRITING;
@@ -157,10 +157,9 @@ void receiver_service(void){
 static bool rx_gui(bool ready){
     static unsigned shown_gen;
     uint32_t now=sample_time;
-    bool allow=ready && bt_mode() && !link.requested && !boot_storage_busy();
+    bool allow=ready && !link.requested && !boot_storage_busy();
     if(rx_state && !allow)rx_abort(RX_IDLE|((unsigned)solis_restart_state<<8));
-    if(rx_state && (now-rx_begin>300000 || (rx_state==1?now-rx_begin>60000:
-          (int32_t)(now-rx_activity)>10000)))rx_abort(RX_EXPIRED);
+    if(rx_state && (now-rx_begin>300000 || (int32_t)(now-rx_activity)>10000))rx_abort(RX_EXPIRED);
     rx_allow=allow;
     if(shown_gen!=rx_generation){
         receiver_dialog(0,0,0,0,0);shown_gen=rx_generation;
@@ -170,7 +169,7 @@ static bool rx_gui(bool ready){
     uint32_t mask=__get_PRIMASK();__disable_irq();
     rx_frame snapshot=rx_status;
     bool fresh=rx_fresh;
-    unsigned state=rx_state,gen=rx_generation;
+    unsigned state=rx_state;
     __set_PRIMASK(mask);
     uint8_t *s=snapshot.b;
     unsigned progress=0;
@@ -180,10 +179,5 @@ static bool rx_gui(bool ready){
     int answer=receiver_dialog(state,rx_uid[6]*256+rx_uid[7],rx_version,rx_target,progress);
     if(answer<0 || finished || (fresh && (s[6]&8)))
         rx_abort(finished?RX_DONE:answer<0?RX_CANCEL:RX_PEER);
-    else if(state==1 && answer>0){
-        mask=__get_PRIMASK();__disable_irq();
-        if(gen==rx_generation && rx_state==1){rx_activity=now;rx_state=2;}
-        __set_PRIMASK(mask);
-    }
     return true;
 }
