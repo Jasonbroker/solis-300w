@@ -45,15 +45,15 @@ static void apple_port_cards(lv_event_t *e){
 }
 
 static const home_page apple_home={
-    .battery={8,6,194,201,20}, .power={208,6,264,139,20},
-    .heat={208,151,208,56,17}, .gear={422,151,50,56,20},
-    .gauge={8,14,99,70}, .percent={8,25,92}, .capacity={8,54,92},
-    .watts={106,9,84}, .voltage={106,43,84}, .current={106,68,84},
+    .battery={8,6,194,213,20}, .power={208,6,264,144,20},
+    .heat={208,156,208,63,17}, .gear={422,156,50,63,20},
+    .gauge={8,16,99,70}, .percent={8,27,92}, .capacity={8,56,92},
+    .watts={106,10,84}, .voltage={106,45,84}, .current={106,71,84},
     .draw_charge=apple_battery,
-    .total={{46,7,102},{46,59,102}}, .total_font=&lv_font_OPPO_30,
-    .tag={{7,17},{7,69}}, .tag_radius=9,
-    .trace={{153,12},{153,64}}, .trace_height=25,
-    .divider={14,52,236,1}, .record={128,100},
+    .total={{46,8,102},{46,62,102}}, .total_font=&lv_font_OPPO_30,
+    .tag={{7,18},{7,72}}, .tag_radius=9,
+    .trace={{153,13},{153,67}}, .trace_height=25,
+    .divider={14,54,236,1}, .record={128,104},
     .port_background=apple_port_cards, .port_radius=16,
-    .port={.direction={5,75,41},.protocol={46,75,66},.power_y=11,.electrical_y=49},
+    .port={.direction={5,65,41},.protocol={46,65,66},.power_y=8,.electrical_y=42},
 };

@@ -350,10 +350,10 @@ static void home_battery(bool online,int valid,int min,int max,int wireless){
             visibility(id_label[i],i<n);visibility(cell_value[i],i<n);
             if(n<=3){
                 int w=174/n,x=w*i;
-                lv_obj_set_pos(id_label[i],x,9);lv_obj_set_width(id_label[i],w);
-                lv_obj_set_pos(cell_value[i],x,33);lv_obj_set_width(cell_value[i],w);
+                lv_obj_set_pos(id_label[i],x,11);lv_obj_set_width(id_label[i],w);
+                lv_obj_set_pos(cell_value[i],x,37);lv_obj_set_width(cell_value[i],w);
             }else{
-                int x=5+87*(i%2),y=1+(i/2)*20;
+                int x=5+87*(i%2),y=2+(i/2)*22;
                 lv_obj_set_pos(id_label[i],x,y);lv_obj_set_width(id_label[i],20);
                 lv_obj_set_pos(cell_value[i],x+21,y);lv_obj_set_width(cell_value[i],56);
             }
@@ -469,7 +469,7 @@ void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status)
 
 static void cell_grid(lv_obj_t *battery)
 {
-    lv_obj_t *inset=box(battery,8,98,178,95,10,INSET);
+    lv_obj_t *inset=box(battery,8,102,178,103,10,INSET);
 #if BQ_DETAILS
     direction_badge=box(inset,8,9,11,11,2,SUB);
     flow_text=txt(inset,24,6,31,12,INK,"",0);
@@ -478,12 +478,12 @@ static void cell_grid(lv_obj_t *battery)
     box(inset,130,8,1,13,0,LINE);
     bq_status=txt(inset,131,6,46,12,INK,"--",1);
     box(inset,8,28,162,1,0,LINE);
-    cell_strip=box(inset,2,30,174,64,0,INSET);
-    fallback=box(inset,2,30,174,64,0,INSET);
+    cell_strip=box(inset,2,31,174,70,0,INSET);
+    fallback=box(inset,2,31,174,70,0,INSET);
     txt(fallback,9,8,80,12,SUB,"Cell avg",0);
     estimated=txt(fallback,85,6,80,16,INK,"--",2);
-    txt(fallback,9,36,80,12,SUB,"Cycles",0);
-    cycles=txt(fallback,90,34,75,16,INK,"--",2);
+    txt(fallback,9,40,80,12,SUB,"Cycles",0);
+    cycles=txt(fallback,90,38,75,16,INK,"--",2);
     for(int i=0;i<6;i++){
         char id[5];snprintf(id,sizeof id,"C%d",i+1);
         id_label[i]=txt(cell_strip,0,0,20,12,SUB,id,1);
@@ -494,8 +494,8 @@ static void cell_grid(lv_obj_t *battery)
     lv_obj_add_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
     bq_status=txt(inset,0,5,178,12,INK,"BQ --",1);
     box(inset,10,25,158,1,0,LINE);
-    cell_strip=box(inset,2,28,174,63,0,INSET);
-    fallback=box(inset,2,28,174,63,0,INSET);
+    cell_strip=box(inset,2,30,174,70,0,INSET);
+    fallback=box(inset,2,30,174,70,0,INSET);
     txt(fallback,9,8,80,12,SUB,"Cycles",0);
     cycles=txt(fallback,90,8,75,12,INK,"--",2);
     txt(fallback,9,35,80,12,SUB,"EST",0);
@@ -503,7 +503,7 @@ static void cell_grid(lv_obj_t *battery)
     for(int i=0;i<6;i++){
         char id[5];
         snprintf(id,sizeof(id),"C%d",i+1);
-        int x=6+i%2*87, y=3+i/2*21;
+        int x=6+i%2*87, y=3+i/2*22;
         txt(cell_strip,x,y,20,12,SUB,id,0);
         cell_value[i]=txt(cell_strip,x+20,y,55,12,SUB,"--",2);
     }
@@ -549,7 +549,7 @@ void tap_cell_strip(void){
 }
 #endif
 
-enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5, PORT_WIDTH=116 };
+enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5, PORT_WIDTH=116, PORT_HEIGHT=89, PORT_Y=314-PORT_HEIGHT };
 typedef struct {int x,y,w,h,radius;} panel_bounds;
 typedef struct {int x,y,w;} label_bounds;
 typedef struct {
@@ -782,7 +782,7 @@ static void paint_port(int i){
  // Keep the actual direction/status text available to the detail page.
  if(connected[i])lv_obj_add_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
  else lv_obj_clear_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
- position_label(dir,connected[i]?layout->port.direction:(label_bounds){0,61,PORT_WIDTH});
+ position_label(dir,connected[i]?layout->port.direction:(label_bounds){0,55,PORT_WIDTH});
  lv_obj_t *data[]={g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
  for(int j=0;j<4;j++){
   if(connected[i])lv_obj_clear_flag(data[j],LV_OBJ_FLAG_HIDDEN);
@@ -1148,8 +1148,8 @@ void screen_C_ui_build(lv_ui*ui){
  home_current=txt(b,96,41,90,16,INK,"--",1);
  lv_obj_set_style_text_font(home_current,&home_montserrat_16,0);
 #else
- glyph(b,111,69,&heart_icon,GREEN);
- health_label=txt(b,133,68,52,16,INK,"--",0);
+ glyph(b,111,72,&heart_icon,GREEN);
+ health_label=txt(b,133,71,52,16,INK,"--",0);
 #endif
  g_scui.cap_val[1]=txt(b,0,0,90,12,INK,"--",1);
  battery_watts=txt(b,0,0,90,16,ACCENT,"--",1);
@@ -1177,30 +1177,30 @@ void screen_C_ui_build(lv_ui*ui){
  }
  rec_dot=box(power,128,87,9,9,5,RED);
  solis_recording(false);
- box(power,14,104,236,1,0,LINE);
- net_source=txt(power,10,114,42,12,INK,"",1);
+ box(power,14,108,236,1,0,LINE);
+ net_source=txt(power,10,119,42,12,INK,"",1);
  lv_obj_set_style_text_font(net_source,&home_montserrat_12,0);
- net_dir=txt(power,60,114,39,12,SUB,"",0);
+ net_dir=txt(power,60,119,39,12,SUB,"",0);
 
- eta_clock=glyph(power,157,113,&clock_icon,SUB);
+ eta_clock=glyph(power,157,118,&clock_icon,SUB);
  lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
- g_scui.cap_val[4]=txt(power,149,114,101,12,SUB,"--",2);
+ g_scui.cap_val[4]=txt(power,149,119,101,12,SUB,"--",2);
  lv_obj_t *heat=thermal=home_panel(root,layout->heat,PANEL);
  lv_obj_add_flag(heat,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(heat,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)3);
- text_leaf(heat,2,2,36,&home_montserrat_12,SUB,"°C",1,true);
- txt(heat,2,19,36,12,SUB,"MOS",1);
- txt(heat,2,36,36,12,SUB,"IC",1);
+ text_leaf(heat,2,4,36,&home_montserrat_12,SUB,"°C",1,true);
+ txt(heat,2,22,36,12,SUB,"MOS",1);
+ txt(heat,2,41,36,12,SUB,"IC",1);
  const char *names[]={"Q1","Q2","Q3"};
  for(int i=0;i<3;i++){
   int x=38+i*44;
-  txt(heat,x,2,44,12,SUB,names[i],1);
-  mos_temp[i]=text_leaf(heat,x,17,44,&home_montserrat_14,INK,"--",1,true);
-  ic_temp[i]=text_leaf(heat,x,34,44,&home_montserrat_14,INK,"--",1,true);
+  txt(heat,x,4,44,12,SUB,names[i],1);
+  mos_temp[i]=text_leaf(heat,x,20,44,&home_montserrat_14,INK,"--",1,true);
+  ic_temp[i]=text_leaf(heat,x,39,44,&home_montserrat_14,INK,"--",1,true);
  }
- box(heat,171,8,1,40,0,LINE);
- fan_mark=glyph(heat,180,9,&fan_icon,SUB);
- fan_label=txt(heat,172,32,36,12,SUB,"--",1);
+ box(heat,171,8,1,47,0,LINE);
+ fan_mark=glyph(heat,180,12,&fan_icon,SUB);
+ fan_label=txt(heat,172,36,36,12,SUB,"--",1);
  lv_obj_t *gear=gear_button=home_panel(root,layout->gear,SOFT);
  lv_obj_add_flag(gear,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(gear,settings_btn_cb,LV_EVENT_CLICKED,NULL);
@@ -1208,19 +1208,19 @@ void screen_C_ui_build(lv_ui*ui){
  lv_label_set_text(icon,LV_SYMBOL_SETTINGS);
  lv_obj_set_style_text_font(icon,&lv_font_montserrat_16,0);
  lv_obj_add_style(icon,&fg[ACCENT],0);lv_obj_center(icon);
- lv_obj_t*r=ports=box(root,8,213,464,101,12,PANEL);
+ lv_obj_t*r=ports=box(root,8,PORT_Y,4*PORT_WIDTH,PORT_HEIGHT,12,PANEL);
  lv_obj_add_event_cb(r,draw_port_background,LV_EVENT_DRAW_MAIN,NULL);
  const char *port_names[]={"USB1","USB2","USB3","XT30"};
  for(int i=0;i<4;i++){
   int w=PORT_WIDTH;
-  lv_obj_t *row=box(r,i*w,0,w,101,0,SOFT);
+  lv_obj_t *row=box(r,i*w,0,w,PORT_HEIGHT,0,SOFT);
   lv_obj_set_style_bg_opa(row,0,0);
   lv_obj_set_style_bg_opa(row,160,LV_STATE_PRESSED);
   lv_obj_add_flag(row,LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(row,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)i);
   direction[i]=2;connected[i]=0;
-  if(i)port_divider[i]=box(row,0,9,1,83,0,LINE);
-  idle_name[i]=text_leaf(row,0,23,w,&home_montserrat_24,SUB,port_names[i],1,true);
+  if(i)port_divider[i]=box(row,0,9,1,PORT_HEIGHT-18,0,LINE);
+  idle_name[i]=text_leaf(row,0,17,w,&home_montserrat_24,SUB,port_names[i],1,true);
   g_scui.ch_dir[i]=txt(row,0,0,w,12,SUB,"IDLE",1);
   g_scui.ch_pill[i]=txt(row,0,0,w,12,SUB,"",1);
   g_scui.ch_p[i]=text_leaf(row,0,0,w,&home_montserrat_24,INK,"--.-W",1,true);
@@ -1298,6 +1298,9 @@ void verify_pack_power(void){
 }
 void verify_ports(unsigned mask){
  lv_obj_update_layout(home);
+ assert(lv_indev_search_obj(home,&(lv_point_t){105,214})==metrics);
+ assert(lv_indev_search_obj(home,&(lv_point_t){330,214})==thermal);
+ assert(lv_indev_search_obj(home,&(lv_point_t){447,214})==gear_button);
  assert(lv_indev_search_obj(home,&(lv_point_t){379,188})==thermal);
  assert(lv_indev_search_obj(home,&(lv_point_t){448,181})==gear_button);
  assert(lv_indev_search_obj(home,&(lv_point_t){310,80})==lv_obj_get_parent(totals[0]));
@@ -1332,12 +1335,15 @@ void verify_ports(unsigned mask){
    assert(power.y2<voltage.y1 && dir.x2<protocol.x1);
    assert(dir.y2<power.y1 || dir.y1>voltage.y2);
    assert(protocol.y1==dir.y1 && protocol.y2==dir.y2);
+   assert(LV_MIN(dir.y1,power.y1)>=PORT_Y+4 && LV_MAX(dir.y2,voltage.y2)<PORT_Y+PORT_HEIGHT-4);
   }
   // Check both sides of every physical port boundary in both styles.
   int x=8+i*116;
   lv_area_t r;
   lv_obj_get_coords(tile,&r);
-  assert(r.x1==x && r.x2==x+115 && r.y1==213 && r.y2==313);
+  assert(r.x1==x && r.x2==x+115 && r.y1==225 && r.y2==313);
+  assert(lv_indev_search_obj(home,&(lv_point_t){x+58,r.y1})==tile);
+  assert(lv_indev_search_obj(home,&(lv_point_t){x+58,r.y2})==tile);
   assert(lv_indev_search_obj(home,&(lv_point_t){x,256})==tile);
   assert(lv_indev_search_obj(home,&(lv_point_t){x+115,256})==tile);
   assert(lv_indev_search_obj(home,&(lv_point_t){x+58,298})==tile);

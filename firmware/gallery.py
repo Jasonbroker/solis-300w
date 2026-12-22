@@ -135,9 +135,9 @@ function show(id,m=mode){
  $('#loads').style.display=dashboard&&!apple?'flex':'none';
  $('.links button[data-id="home"]').style.display=dashboard?'none':'block';
  if(dashboard){
- hit(8,6,194,201,'battery');hit(208,6,264,139,'chart');hit(208,151,208,56,'temperature');hit(422,151,50,56,apple?applePages[0]:'settings');
+ hit(8,6,194,213,'battery');hit(208,6,264,144,'chart');hit(208,156,208,63,'temperature');hit(422,156,50,63,apple?applePages[0]:'settings');
  const edges=[8,124,240,356,472];
- ['port1','port2','dc','temperature'].forEach((key,i)=>hit(edges[i],213,edges[i+1]-edges[i],101,key));return;
+ ['port1','port2','dc','temperature'].forEach((key,i)=>hit(edges[i],225,edges[i+1]-edges[i],89,key));return;
  }
  const sections=['settings','themes','classic-styles','power','bq','advanced','language','developer-off'];
  if(apple || [...sections,'light','voltage','usb','internal','bq-more','themes-more','developer-more','settings-scrolled'].includes(id)){

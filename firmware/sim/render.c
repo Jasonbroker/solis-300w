@@ -235,7 +235,7 @@ static void port_sample(unsigned mask){
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
   {104,94,80,9,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
-  {20,219,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
+  {20,229,92,12,PANEL}, {97,148,25,34,INSET}, {432,164,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
  for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){
