@@ -59,7 +59,13 @@ static bool init(){
     uint8_t off=FALSE,ad[21]={2,1,6,17,7};
     memcpy(ad+5,svc,16);
     uint8_t name[]={11,9,'S','o','l','i','s','-','0','0','0','0'};
-    for(int i=0;i<4;i++)name[8+i]="0123456789ABCDEF"[(update::app.uid[6+i/2]>>(i%2?0:4))&15];
+#ifdef SOLIS_RX_APP
+    const uint8_t *uid=update::app.uid;
+#else
+    alignas(4) uint8_t uid[8]={};
+    if(GET_UNIQUE_ID(uid)!=0)return false;
+#endif
+    for(int i=0;i<4;i++)name[8+i]="0123456789ABCDEF"[(uid[6+i/2]>>(i%2?0:4))&15];
     if(GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED,1,&off)!=SUCCESS ||
        GAPRole_SetParameter(GAPROLE_ADVERT_DATA,sizeof ad,ad)!=SUCCESS ||
        GAPRole_SetParameter(GAPROLE_SCAN_RSP_DATA,sizeof name,name)!=SUCCESS)return false;
@@ -96,7 +102,11 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
     if(!sharing){GAPRole_TerminateLink(link);return;}
     if(!(GATTServApp_ReadCharCfg(link,ccc)&GATT_CLIENT_CFG_NOTIFY))return;
     if(part==5 && dirty){
+#ifdef SOLIS_RX_APP
         compose(body,pd,frame,update::app.running);
+#else
+        compose(body,pd,frame,5); // Standalone USB receiver v5, no IAP handoff.
+#endif
         part=0;dirty=false;
     }
     if(part==5)return;

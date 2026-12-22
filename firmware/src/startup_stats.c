@@ -1,4 +1,4 @@
-#if defined(SOLIS_DEV_SLOT) && !defined(SOLIS_SIM)
+#if (defined(SOLIS_DEV_SLOT) || defined(SOLIS_SERVICES)) && !defined(SOLIS_SIM)
 #include "startup_stats.h"
 #include "at32f435_437_board.h"
 #include "i2c_application.h"
@@ -264,6 +264,7 @@ void startup_begin(void)
     startup_mark(START_SCHED);
 }
 
+#ifdef SOLIS_DEV_SLOT
 // USB IRQ. Only fixed-size, aligned snapshots. No RTOS or bus calls here.
 uint8_t *startup_page(unsigned page)
 {
@@ -307,4 +308,5 @@ uint8_t *startup_page(unsigned page)
     }
     return (uint8_t *)reply;
 }
+#endif
 #endif

@@ -24,7 +24,40 @@ def symbols(path):
                 if s.name and (s.name != 'start' or s['st_info']['type'] == 'STT_FUNC')}
 
 
+def factory_trace():
+    """Boot the published V7 vector table, with HICK ready in simulated CRM."""
+    root = Path('build/beta-services-release')
+    data = (root/'publish/APP.BIN').read_bytes()
+    assert data == (root/'app.bin').read_bytes()
+    app = symbols(root/'app.elf')
+    base = 0x08020000
+    sp, reset = struct.unpack_from('<II',data)
+    assert app['g_pfnVectors']==base and sp==app['_estack'] and reset==app['Reset_Handler']|1
+    with (root/'app.elf').open('rb') as stream:
+        table = ELFFile(stream).get_section_by_name('.symtab')
+        # The slot test reads page 18 via startup_page. Factory has no
+        # diagnostic USB endpoint, so read the same four rows of counters in RAM.
+        stats, = [s['st_value'] for s in table.iter_symbols() if s.name=='stats' and s['st_size']==256]
+        app['port_stats']=stats
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
+    for addr,size in [(0x08000000,0x400000),(0x20000000,0x60000),(0xe000e000,0x2000),(0x40023000,0x2000)]:
+        cpu.mem_map(addr,size)
+    cpu.mem_write(base,data)
+    cpu.mem_write(0x40023800,struct.pack('<I',3))
+    cpu.reg_write(UC_ARM_REG_SP,sp)
+    end=app['wk_system_clock_config']&~1
+    cpu.emu_start(reset,end,count=1000000)
+    assert cpu.reg_read(UC_ARM_REG_PC)==end
+    assert struct.unpack('<I',cpu.mem_read(0xe000ed08,4))[0]==base
+    size=app['_edata']-app['_sdata']
+    assert size>0 and cpu.mem_read(app['_sdata'],size)==cpu.mem_read(app['_sidata'],size)
+    return cpu,app
+
+
 def trace(slot,loader=out,before_jump=None):
+    if slot is None:
+        return factory_trace()
     boot = symbols(loader/'boot.elf')
     app = symbols(out/'AB'[slot]/'app.elf')
     base = (0x08040000, 0x08200000)[slot]

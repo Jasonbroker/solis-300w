@@ -82,7 +82,7 @@ def check(slot, report=REPORT):
     call('set_mode', 1)
     call('poll')
     assert requested[-1] == ID and len(requested) == count+1
-    print('AB'[slot], 'scan, CRC, selection, 49-byte telemetry, stale expiry, wired stop and resume OK')
+    print('factory' if slot is None else 'AB'[slot], 'scan, CRC, selection, 49-byte telemetry, stale expiry, wired stop and resume OK')
 
 
 if __name__ == '__main__':

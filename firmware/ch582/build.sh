@@ -28,10 +28,16 @@ for f in "$src"/Startup/startup_CH583.S "$src"/RVMSIS/*.c "$src"/StdPeriphDriver
     "${prefix}gcc" "${flags[@]}" -c "$f" -o "$obj"
     objs+=("$obj")
 done
-roles=(battery receiver host)
+roles=(battery receiver host host-phone)
 for role in "${roles[@]}"; do
     out=build/$role
-    "${prefix}g++" "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -Wextra -Werror -c "$role.cpp" -o "$out.o"
+    source=$role.cpp
+    cppflags=("${flags[@]}")
+    if [[ $role == host-phone ]]; then
+        source=host.cpp
+        cppflags+=(-DSOLIS_RX_PHONE=1)
+    fi
+    "${prefix}g++" "${cppflags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -Wextra -Werror -c "$source" -o "$out.o"
     "${prefix}gcc" "${flags[@]}" -nostartfiles -T"$src/Ld/Link.ld" -Wl,--gc-sections,-Map="$out.map" \
         "${objs[@]}" "$out.o" -Wl,--start-group "$ble/LIB/LIBCH58xBLE.a" "$src/StdPeriphDriver/libISP583.a" -lc -lgcc -Wl,--end-group -o "$out.elf"
     "${prefix}size" "$out.elf"

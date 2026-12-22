@@ -18,8 +18,8 @@ from test_boot import prepare, symbols, out, run, ram, stop
 import model as m
 
 
-def board():
-    cpu, sym = trace(1)
+def board(slot=1):
+    cpu, sym = trace(slot)
     cpu.reg_write(UC_ARM_REG_SP, 0x2005e000)
     put(cpu, sym['uxCriticalNesting'], 0)
     packets = []
@@ -113,20 +113,33 @@ def board():
 
 
 def receiver(slot, packets):
-    name='host-'+'AB'[slot]
-    sym=symbols(name)
+    if slot is None:
+        from test_arm_start import symbols as elf_symbols
+        name='host-phone'
+        sym=elf_symbols(ROOT/'ch582/build/host-phone.elf')
+        assert '_ZN6updateL3appE' not in sym
+    else:
+        name='host-'+'AB'[slot]
+        sym=symbols(name)
     u=Uc(UC_ARCH_RISCV,UC_MODE_RISCV32)
     u.mem_map(0,0x80000)
     u.mem_map(ram,32768)
     u.mem_map(0x40004000,4096)
     u.mem_map(0xe0000000,0x10000)
-    u.mem_write(m.BASE[slot],(out/(name+'.raw')).read_bytes())
+    if slot is None:
+        image=(ROOT/'ch582/build/host-phone.bin').read_bytes()
+        assert sym['_start']==0 and len(image)<=448*1024
+        assert image[0x14:0x18]==bytes.fromhex('a9bdf9f5')
+        u.mem_write(0,image)
+    else:
+        u.mem_write(m.BASE[slot],(out/(name+'.raw')).read_bytes())
     prepare(u,sym)
     u.mem_write(sym['_data_vma'],bytes(u.mem_read(sym['_data_lma'],sym['_edata']-sym['_data_vma'])))
     def field(n):
         return sym['_ZN5phoneL'+str(len(n))+n+'E']
     u.mem_write(field('started'),b'\1')
-    u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',5))
+    if slot is not None:
+        u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',5))
     frame=sym['_ZN12_GLOBAL__N_15frameE']
     u.mem_write(frame,REPORT)
     adv,notices,closed=[],[],[]
@@ -201,10 +214,7 @@ def receiver(slot, packets):
     return b''.join(notices)
 
 
-if __name__=='__main__':
-    packets=board()
-    a=receiver(0,packets)
-    assert a==receiver(1,packets)
+def decode(a):
     subprocess.run(['node','-e',"""
       const assert = require('node:assert/strict')
       const read = require('./protocol').assembler()
@@ -233,3 +243,10 @@ if __name__=='__main__':
       }
       console.log('ARM and RV32 telemetry decoded by WeChat JS',packet.fw,packet.rx)
     """,a.hex()],cwd=ROOT.parent/'wechat/miniprogram',check=True)
+
+
+if __name__=='__main__':
+    packets=board()
+    a=receiver(0,packets)
+    assert a==receiver(1,packets)
+    decode(a)

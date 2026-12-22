@@ -168,6 +168,10 @@ static void developer_page(void){
 #else
     restart_row(86,RESTART_APP,solis_tr("普通重启","一般重新啟動","Restart"),LV_SYMBOL_REFRESH);
 #endif
+#if defined(SOLIS_SERVICES) && !defined(SOLIS_DEV_SLOT)
+    restart_row(150,RESTART_FACTORY,solis_tr("重启进入原厂 BL","重新啟動進入原廠 BL","Restart into factory BL"),LV_SYMBOL_DRIVE);
+    lv_obj_t *about=key(pane,0,230,334,54,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
+#else
     restart_row(150,RESTART_NEXT,solis_tr("重启进入 Next BL","重新啟動進入 Next BL","Restart into Next BL"),LV_SYMBOL_USB);
     restart_row(230,RESTART_FACTORY,solis_tr("重启进入原厂 BL","重新啟動進入原廠 BL","Restart into factory BL"),LV_SYMBOL_DRIVE);
 #ifdef SOLIS_DEV_SLOT
@@ -175,6 +179,7 @@ static void developer_page(void){
     lv_obj_t *about=key(pane,122,310,212,54,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
 #else
     lv_obj_t *about=key(pane,0,310,334,54,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
+#endif
 #endif
     lv_obj_align(lv_obj_get_child(about,0),LV_ALIGN_LEFT_MID,16,0);
 #ifdef SOLIS_DEV_SLOT

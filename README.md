@@ -2,15 +2,15 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**v0.3.0-beta.2 蓝牙测试版**　V7 Next BL 服务版 +78 使用独立编译的 Solis Power Core，支持 CH582F 蓝牙小板和两套界面样式。+78 已完成离线回放，实机待测。硬件保护、满载和异常工况仍需验证。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+**[v0.3.0-beta.3+78 · 原厂 V7 蓝牙预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3)**　主板从原厂升级盘安装 `APP.BIN`，无需 Next BL。可选的 CH582F Super Mini 用自身 USB 刷 `CH582F-PD300-v5.bin`。已装 Next BL 的设备请勿用这两个文件覆盖原有引导。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
 
-**[蓝牙版介绍与安装教程](https://jasonbroker.github.io/solis-300w/bluetooth.html)**　[四线接法](https://jasonbroker.github.io/solis-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md)
+**[功能介绍与安装教程](https://jasonbroker.github.io/solis-300w/bluetooth.html)**　[四线接法](https://jasonbroker.github.io/solis-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md)
 
-**[微信小程序](wechat/README.md)**　服务版 +76 和分区接收端 v5 在「设置 → 高级 → 手机查看」独立开启持续只读监测，支持端口、DC / MPPT 状态及电池、电芯数据。支持模拟读数。已在锂安连接期间用电脑实测订阅及重连，手机微信端待测。
+PD300 能按编号记住锂安 LABMS，点电量查看电芯。手机查看在「设置 → 高级」独立开启，也支持有线 BQ40Z80 和无保护板场景。锂安、手机均只读。新版区分电池和端口功率，提供经典与苹果两套布局、分栏滚动设置和 USB1 功率限额回读。
 
-**蓝牙保护板（Next BL 服务版 +74）**　[CH582F 固件与接线说明](firmware/ch582/README.md)已纳入本分支。分区接收端支持[通过 PD300 调试 USB 更新小板应用](docs/ch582-iap.md)，传统整片接收端使用 `host.bin`，可以搜索并记住锂安 LABMS，在首页和电池详情查看读数。蓝牙参数设置暂不支持。
+这两份公开固件已完成原厂布局检查及 ARM、RV32、微信数据回放，尚未联合实机验收。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
 
-普通 Beta +37 针对亮屏静置时误进电池详情的问题，连续两次读到位置相近的有效触点才确认按下。触摸读取失败时不会用旧坐标发起点击。快速轻点可能需要多停留一个采样周期（约 20 ms）。保留 +36 的分区刷新超时修复，沿用 +35 的底层库。模拟回归已通过，实机效果待验证。
+### 已知限制与历史模拟风险
 
 - 原厂库版和 Beta 在模拟中均按上轮状态判断共享端口是否占用。状态读取失败时，可能推迟或遗漏关断请求，端子状态待台架核实。
 - 模拟任务切换时，原厂库版和 Beta 都出现过 DC 输出关闭请求被覆盖的情况。DC IN 和 MPPT 也可能在取消后仍发出使能命令。端子状态待台架核实。
@@ -71,12 +71,15 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
+| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 原厂 V7 蓝牙 Beta 3 +78 |
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
-默认编译 v0.2.2 原厂库版。本分支编译普通 v0.3.0-beta.2+38 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
+默认编译 v0.2.2 原厂库版。公开蓝牙版使用 `python3 build.py --power beta --services`。仅加 `--power beta` 仍为旧版 +44。两者均使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
-**公开发布只提供适配原厂 V7 引导程序的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+**公开主板固件是适配原厂 V7 引导的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+
+在 `firmware` 下执行 `bash ch582/build.sh` 生成 `ch582/build/host-phone.bin`，发布时命名为 `CH582F-PD300-v5.bin`。两端都构建后，安装 Unicorn、pyelftools、cryptography 和 Node.js，执行 `python3 loader/test_factory.py` 做离线联调。见[小板构建说明](firmware/ch582/README.md)。
 
 ## 文档与许可
 

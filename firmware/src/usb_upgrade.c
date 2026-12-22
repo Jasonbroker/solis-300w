@@ -43,12 +43,12 @@ static usbd_desc_t *cfg_desc(void){static usbd_desc_t d={18,config};return &d;}
 static usbd_desc_t *name_desc(void){static usbd_desc_t d={24,product};return &d;}
 static usbd_desc_t *none(void){return NULL;}
 
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
 #include "receiver_relay.inc"
 #endif
 static usb_sts_type usb_clear(void *ctx){
     (void)ctx;
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
     rx_stop(RX_USB);
 #endif
     upgrade_clear(&link);
@@ -63,11 +63,11 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
     usbd_core_type *dev=ctx;
     static uint8_t reply[12] __attribute__((aligned(4)))={'S','O','L','I','S','3',1,0};
     static uint32_t zero;
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
     if(rx_box==RX_FILL)rx_box=RX_FREE;
 #endif
     if(dev->conn_state==USB_CONN_STATE_CONFIGURED && attached){
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
         if(q->wValue==0x4253 && !q->wIndex && q->wLength==48){
             if(q->bmRequestType==0xc0 && q->bRequest==0x58){
                 rx_query(dev);return USB_OK;
@@ -119,7 +119,7 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
             return USB_OK;
         }
         if(q->bmRequestType==0x40 && q->bRequest==0x54 && q->wValue==0x3244 &&
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
            !rx_state &&
 #endif
 #else
@@ -137,7 +137,7 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
     return USB_FAIL;
 }
 static usbd_class_handler control={
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
     .ept0_rx_handler=rx_received,
 #endif
     .init_handler=usb_clear,.clear_handler=usb_clear,.setup_handler=usb_setup,.event_handler=usb_event
@@ -180,7 +180,7 @@ void solis_usb_poll(bool can_attach,bool idle){
     (void)can_attach;
 #endif
     if(enabled!=attached){
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
         rx_abort(RX_USB);
 #endif
         attached=enabled;
@@ -204,7 +204,7 @@ void solis_usb_poll(bool can_attach,bool idle){
 #ifdef SOLIS_DEV_SLOT
     // Only ownership of the journal/USB transaction can exclude a second writer.
     bool ready=attached && solis_dev_ready;
-#ifdef SOLIS_SERVICES
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
     if(rx_gui(ready))ready=false;
     startup_restart_status(solis_restart_state, (!idle?1u:0u) |
         (sleep_ctrl_get_state()!=SLEEP_STATE_AWAKE?2u:0u) | (!solis_dev_ready?4u:0u) |

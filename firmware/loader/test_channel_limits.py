@@ -85,8 +85,10 @@ def check(slot):
         call('limits_request',i,a,b)
         call('limits_poll',i)
         return call('limits_state',i)
+    def counters():
+        return s['port_stats']+3*64 if slot is None else call('startup_page',18)
     def limit_report():
-        return word(u,call('startup_page',18)+15*4)
+        return word(u,counters()+15*4)
     call('sw1_bind_limit_reads')
     call('limits_load')
     usb1=bytes([45,100,0,0,90,90])
@@ -105,7 +107,7 @@ def check(slot):
     partial.extend([0x48,0x48])
     assert save(0,other)==4 and not partial
     assert limit_report()==0x78481013
-    assert word(u,call('startup_page',18)+4*4)==0  # not counted as a bad ADC
+    assert word(u,counters()+4*4)==0  # not counted as a bad ADC
     call('limits_store')
     assert u.mem_read(FLASH+4,6)==usb1
     assert save(0,usb1)==2
@@ -155,7 +157,7 @@ def check(slot):
     assert bus[2][0x43]==60 and bus[2][0x40]==0xe5
     dc(24000)
     assert bus[2][0x43]==54
-    print('AB'[slot],'limits: USB1 45 W, split RX, partial DMA, mismatch, diagnostics, three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
+    print('factory' if slot is None else 'AB'[slot],'limits: USB1 45 W, split RX, partial DMA, mismatch, diagnostics, three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
 
 if __name__=='__main__':
     for slot in range(2):check(slot)

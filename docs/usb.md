@@ -12,7 +12,7 @@ clang -Wall -O2 firmware/usb_iap.c -I/opt/homebrew/include/libusb-1.0 -L/opt/hom
 build/usb_iap --status
 ```
 
-核对输出的 12 位序列号和 Ready 状态，将下文 SERIAL 替换为该板序列号。执行 `build/usb_iap --enter SERIAL` 后有 3 秒可在屏上点按取消。若返回 Busy，检查亮屏、首页和各端口状态。USB 复位、挂起或不再满足进入条件会取消请求。要用原厂升级盘，点「设置 → 开发者选项 → 重启进入原厂 BL」并确认，也可用硬件 RESET。普通版点「重启进入 Next BL」会重启回到首页。
+核对输出的 12 位序列号和 Ready 状态，将下文 SERIAL 替换为该板序列号。执行 `build/usb_iap --enter SERIAL` 后有 3 秒可在屏上点按取消。若返回 Busy，检查亮屏、首页和各端口状态。USB 复位、挂起或不再满足进入条件会取消请求。要用原厂升级盘，点「设置 → 开发者选项 → 重启进入原厂 BL」并确认，也可用硬件 RESET。原厂 V7 蓝牙 Beta 3 隐藏「重启进入 Next BL」，旧普通版点击此项会重启回到首页。
 
 普通版的 USB IAP 命令会触发原厂升级。收到传输确认后要等同一台设备切为 2E3C:5720、卷标 LBDZ 300W，核对分区与 Ready.TXT，再按本机刷机记录使用 [PD300 原生工具](../tools/pd300/README.md) 传输。区分电脑写入完成、板端接收和启动。切勿将程序盘当成普通文件盘反复写入。
 

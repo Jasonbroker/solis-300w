@@ -87,4 +87,8 @@ bool boot_storage_busy(void);
 bool receiver_active(void);
 void receiver_service(void);
 #endif
+#elif defined(SOLIS_SERVICES)
+// Factory USB IAP has no signed receiver relay. Keep the I2C owner polling.
+static inline bool receiver_active(void){return false;}
+static inline void receiver_service(void){}
 #endif

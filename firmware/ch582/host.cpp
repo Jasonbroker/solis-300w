@@ -3,12 +3,15 @@
 #include "bridge.h"
 #ifdef SOLIS_RX_APP
 #include "iap/app.h"
+#define SOLIS_RX_PHONE
+#endif
+#ifdef SOLIS_RX_PHONE
 #include "phone.h"
 #endif
 #include "host_usb.h"
 
 namespace {
-#ifdef SOLIS_RX_APP
+#ifdef SOLIS_RX_PHONE
 uint8_t target[10],pending[12],control[76],frame[la::report],tx[la::list],reg;
 #else
 uint8_t target[10],pending[12],control[12],frame[la::report],tx[la::list],reg;
@@ -56,8 +59,10 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
     if(f&RB_I2C_STOPF) {
         R16_I2C_CTRL1|=RB_I2C_PE;
         sending=false;
-#ifdef SOLIS_RX_APP
+#ifdef SOLIS_RX_PHONE
         if(reg==0xa6 && (rx==41 || rx==77)) phone::receive(control,rx-1);
+#endif
+#ifdef SOLIS_RX_APP
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
         if(reg==0xa3 && rx==13) {
@@ -348,7 +353,7 @@ uint16_t events(uint8_t id,uint16_t ev) {
         update::service(phase!=Boot && phone::started,millisNow());
 #endif
         tick();snapshot();
-#ifdef SOLIS_RX_APP
+#ifdef SOLIS_RX_PHONE
         phone::tick(millisNow(),frame);
 #endif
         tmos_start_task(id,TICK,MS1_TO_SYSTEM_TIME(30));
@@ -363,11 +368,11 @@ int main() {
     constructors();
     SetSysClock(CLK_SOURCE_PLL_60MHz);
     CH58X_BLEInit(); HAL_Init();
-#ifdef SOLIS_RX_APP
+#ifdef SOLIS_RX_PHONE
     GAPRole_PeripheralInit();
 #endif
     GAPRole_CentralInit();
-#ifdef SOLIS_RX_APP
+#ifdef SOLIS_RX_PHONE
     phone::init();
 #endif
     GATT_InitClient();

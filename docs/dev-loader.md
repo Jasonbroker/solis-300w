@@ -11,7 +11,7 @@ Next BL 是 Solis 的第二级引导程序，原名 BL2。为兼容已安装的 
 | USB 调试 | 允许电脑从首页请求原厂 USB IAP | +76 起允许电脑从任意页面请求进入 Next BL |
 | A 稳定版 / B Beta | 无分区选择 | 勾选项为当前区，点另一区并确认后重启试运行 |
 | 普通重启 | 直接重启应用 | 重启当前分区应用 |
-| 重启进入 Next BL | 记录一次请求，重启后回首页 | 写入片外 Flash 请求，重启后等待传送固件，默认目标为另一区 |
+| 重启进入 Next BL | 原厂蓝牙 Beta 3 不显示此项，旧普通版重启后回首页 | 写入片外 Flash 请求，重启后等待传送固件，默认目标为另一区 |
 | 重启进入原厂 BL | 进入原厂 USB 升级盘 | 进入原厂 USB 升级盘。刷入普通 APP.BIN 会覆盖 Next BL |
 | 关于 | 查看 Solis 版本 | 另显示当前运行的 Next BL-A 或 Next BL-B |
 
@@ -76,7 +76,7 @@ P02 已在一块空载 V7 上完成修正版 +38 的 A → B → A 升级和按�
 
 普通模式保留原厂 BL、原有配置和升级工具。分区版的 USB 命令和「重启进入 Next BL」都调用 [firmware_upgrade_trigger](../firmware/src/bg_selector.c)。片外日志写入失败时继续运行应用，不回退到原厂标记。只有点「重启进入原厂 BL」再确认才会调用 factory_bl_restart，擦除并读回原厂标记。仅进入升级盘不会改写引导程序。日常分区升级请使用 Next BL。旧工具的 `--enter` 也会拒绝开发版。USB 临时亮屏和只读状态查询仍可使用。
 
-在 `firmware` 下运行 `python3 build.py --power beta` 得到普通 Beta 的 `SOLIS3-BETA.BIN`，对外发布时命名为 `APP.BIN`。它从 `0x08020000` 启动并自行配置时钟。开发版在该位置安装 BL2，应用另有 1 KiB 签名头，按 A、B 不同地址链接，并继承 BL2 时钟。原厂升级通道写入普通应用会覆盖该位置的 BL2。
+在 `firmware` 下运行 `python3 build.py --power beta --services` 得到原厂 V7 蓝牙 Beta 3 的 `build/beta-services-release/publish/APP.BIN`。仅指定 `--power beta` 仍构建旧普通版 +44。它从 `0x08020000` 启动并自行配置时钟。开发版在该位置安装 BL2，应用另有 1 KiB 签名头，按 A、B 不同地址链接，并继承 BL2 时钟。原厂升级通道写入普通应用会覆盖该位置的 BL2。
 
 ## 存储范围
 

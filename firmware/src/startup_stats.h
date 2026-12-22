@@ -1,8 +1,8 @@
 #pragma once
 
-// In-memory timing of the first acquisition on Next BL only. One writer per
-// event. Neither the regular firmware nor the bootloader exports this report.
-#ifdef SOLIS_DEV_SLOT
+// Both service targets use DWT timing and bounded DMA waits. Only Next BL
+// exposes the diagnostic pages over USB.
+#if defined(SOLIS_DEV_SLOT) || defined(SOLIS_SERVICES)
 #include <stdint.h>
 #include <stdbool.h>
 enum startup_event {
@@ -63,7 +63,7 @@ uint8_t *startup_page(unsigned page);
 #define startup_gui_end() ((void)0)
 #define startup_mark(event) ((void)0)
 #endif
-#if !defined(SOLIS_DEV_SLOT) || defined(SOLIS_SIM)
+#if (!defined(SOLIS_DEV_SLOT) && !defined(SOLIS_SERVICES)) || defined(SOLIS_SIM)
 #define startup_ina_sample(now,valid) ((void)0)
 #define startup_ina_error() ((void)0)
 #define startup_ina_display(held) ((void)0)

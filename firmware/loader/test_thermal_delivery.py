@@ -43,7 +43,7 @@ def check(slot):
     for ref in (gui, fan):
         call('thermal_dispatch', ref, (start+13000) & 0xffffffff)
         assert cpu.mem_read(ref+13, 1) == b'\0'
-    print('AB'[slot], '1000 ADC samples, 20 fan deliveries, 5 display deliveries, expiry OK')
+    print('factory' if slot is None else 'AB'[slot], '1000 ADC samples, 20 fan deliveries, 5 display deliveries, expiry OK')
 
 
 if __name__ == '__main__':

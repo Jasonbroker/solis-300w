@@ -25,7 +25,7 @@ parser.add_argument('--sw1-sample',action='store_true',help='Next BL only: compa
 parser.add_argument('--bus-profile',action='store_true',help='Next BL +51, profile scheduled USB and gauge reads')
 parser.add_argument('--sw1-guard',action='store_true',help='Next BL +52, defer task switches only during the SW1 register-to-read transition')
 parser.add_argument('--sw1-completion',action='store_true',help='Next BL +53, retain the USB1 read identity through an early STOP')
-parser.add_argument('--services',action='store_true',help='Next BL +67, event-driven BQ delivery and background trial confirmation')
+parser.add_argument('--services',action='store_true',help='Current Beta services for factory V7 or a Next BL slot')
 parser.add_argument('--bq-paced',action='store_true',help='Next BL +56, independent BQ field intervals')
 parser.add_argument('--bq-deadline',action='store_true',help='Next BL +55, time-limit BQ telemetry waits')
 parser.add_argument('--bq-profile',action='store_true',help='Next BL +54, profile individual SBS transfers')
@@ -56,8 +56,8 @@ if args.sw1_guard:
 if args.bus_profile:
     args.scheduled=True
 probes = sum((args.sw1_probe,args.sw1_trace,args.sw1_gap,args.sw1_sample))
-if args.scheduled and (not args.dev_slot or args.power!='beta' or probes or args.trace_boot):
-    parser.error('Scheduled sampling requires Next BL Beta without timing experiments')
+if args.scheduled and ((not args.dev_slot and not args.services) or args.power!='beta' or probes or args.trace_boot):
+    parser.error('Use --power beta and --services or --dev-slot without timing experiments')
 if probes and (not args.dev_slot or args.trace_boot or probes>1):
     parser.error('The SW1 probe requires a dedicated Next BL slot build')
 if args.trace_boot and (args.dev_slot!='B' or args.dev):
@@ -70,7 +70,7 @@ beta = args.power == 'beta'
 package = args.core_dist.resolve() if args.core_dist else None
 root = Path(__file__).resolve().parent
 os.chdir(root)
-out = Path('build') / (('beta-' if beta else '') + ('dev' if args.dev else 'release'))
+out = Path('build') / (('beta-services-' if args.services else 'beta-' if beta else '') + ('dev' if args.dev else 'release'))
 if args.dev_slot:
     out = Path('build/loader')/('trace-B' if args.trace_boot else args.dev_slot)
 out.mkdir(parents=True, exist_ok=True)
@@ -142,7 +142,9 @@ if args.dev_slot:
     else:
         sources.extend([Path('loader/inherit_clock.c'),Path('loader/panel_handoff.c')])
 else:
-    linker_script(template,out/'app.ld')
+    linker_script(template,out/'app.ld',fast_ui=args.services)
+    if args.services:
+        sources.append(Path('src/startup_stats.c'))
 if beta:
     sources.append(Path('src/bq_view.c'))
     from power_dependency import beta_library
@@ -263,17 +265,18 @@ with ThreadPoolExecutor(6) as pool:
     objects = list(pool.map(compile_source, sources))
 elf = out/'app.elf'
 slot_flags=[]
-if args.dev_slot:
-    # The diagnostic trace build reproduces the original startup. All other
-    # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
-    slot_flags=['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit',
-                '-Wl,--wrap=i2c_wait_end','-Wl,--wrap=i2c_err_irq_handler']
-    if args.sw1_probe:
-        slot_flags.append('-Wl,--wrap=gpio_bits_set')
+if args.dev_slot or args.services:
+    slot_flags=['-Wl,--wrap=i2c_wait_end','-Wl,--wrap=i2c_err_irq_handler']
     if args.bus_profile:
         slot_flags += ['-Wl,--wrap=i2c_data_send','-Wl,--wrap=i2c_transmit_set']
     if args.sw1_guard:
         slot_flags += ['-Wl,--wrap=i2c_memory_read_dma']
+if args.dev_slot:
+    # The diagnostic trace build reproduces the original startup. All other
+    # BL2 children reuse the verified P02 clock tree, like the PB2 probe.
+    slot_flags += ['-Wl,-z,max-page-size=1024','-Wl,--wrap=SystemInit']
+    if args.sw1_probe:
+        slot_flags.append('-Wl,--wrap=gpio_bits_set')
     if args.sw1_gap:
         slot_flags.append('-Wl,--wrap=i2c_transmit_set')
     if not args.trace_boot:
@@ -329,5 +332,13 @@ if args.dev_slot:
     print('Verified BL2 slot',args.dev_slot,hex(origin))
     sys.exit()
 dest = Path('SOLIS3' + ('-BETA' if beta else '') + ('-DEV' if args.dev else '') + '.BIN')
+if args.services:
+    names={line.split()[-1] for line in symbols.splitlines() if line.split()}
+    if not {'SystemInit','wk_system_clock_config','LCD_Init','bt_poll','phone_poll',
+            '__wrap_i2c_wait_end','__wrap_i2c_err_irq_handler'} <= names or names & {
+            'slot_panel_begin','__wrap_SystemInit','developer_request','receiver_service','startup_page'}:
+        raise RuntimeError('Wrong factory startup or missing Bluetooth services')
+    dest=out/'publish'/('DEV.BIN' if args.dev else 'APP.BIN')
+    dest.parent.mkdir(exist_ok=True)
 shutil.copyfile(out/'app.bin',dest)
 print('Verified',dest)
