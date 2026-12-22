@@ -1,5 +1,7 @@
 # Solis 蓝牙保护板 · CH582F
 
+[查看 Super Mini 实物图、选购与接线教程](../../docs/bluetooth.md)
+
 **多品牌接收端有整片版和分区版。** 这块 CH582F 是蓝牙主机，同时是 PD300 的 I²C 从机。锂安 LABMS 自带蓝牙，只需一块 CH582F。PD300 端使用 [Next BL 服务版](../../docs/dev-loader.md) +72 的[保护板菜单](../src/bms_menu.inc)和[数据接收代码](../src/bms_link.c)。两个芯片分别构建、分别更新。
 
 | 构建产物 | 用途 | 验证范围 |
