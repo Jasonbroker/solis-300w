@@ -436,7 +436,7 @@ static lv_obj_t *panel(lv_obj_t*p,int x,int y,int w,int h){
     lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(o,w,h);lv_obj_set_pos(o,x,y);
     lv_obj_set_style_bg_opa(o,255,0);
-    lv_obj_set_style_radius(o,13,0);
+    lv_obj_set_style_radius(o,solis_controls()->detail_radius,0);
     lv_obj_set_style_bg_color(o,sol(PANEL),0);return o;
 }
 static lv_obj_t *label(lv_obj_t*p,const char*s,int x,int y,int role){

@@ -83,7 +83,7 @@ static void check_flow(int cells){
         solis_soc(78);
     }
     solis_live(out?-21.3f:53.2f,true,true,out?251:68,96,
-        (int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+        (int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
     solis_home_cells(out?-1800:2250);
     advance();
     lv_obj_t *root=lv_scr_act();

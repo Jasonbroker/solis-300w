@@ -71,10 +71,12 @@ def board():
         call('sys_config_flush_now')
         cpu.mem_write(config,bytes(68))
         call('sys_config_load')
+        assert bytes(cpu.mem_read(config+10,2))==b'U\x01'
         call('bt_sharing')
         assert cpu.reg_read(UC_ARM_REG_R0)==enabled
     now=1000
     put(cpu,config,0xcafd0004)
+    cpu.mem_write(config+10,b'U\x01')  # UI style survives phone and BMS saves
     cpu.mem_write(config+13,bytes([255])*3)
     persist(False)
     call('bt_set_mode',1)
@@ -214,7 +216,7 @@ if __name__=='__main__':
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
       assert.equal(packet.rx,5)
-      assert.equal(packet.fw,77)
+      assert.equal(packet.fw,78)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)

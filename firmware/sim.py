@@ -41,6 +41,8 @@ for dev in ((0,) if slot else (0,1)):
  sp.run([*flags,f'-DSOLIS_DEV_MODE={dev}',*files,*objs,'-Wl,-dead_strip','-o',str(binary)],check=True)
  for stored,theme in [(0,0),(0xd2,0),(0xd3,4),(0xd4,5),(0xd5,4),(0xd6,1),(0xe0,1),(0xe2,1),(0xe3,1),(0xe4,0),(0xb1,1),(0xc5,1),(0xb6,0),(0xd7,2),(0xd8,3),(0xd9,6),(0xda,7),(0xdb,0),(255,0)]:
   sp.run([str(binary),hex(stored),str(theme)],cwd=work,check=True,timeout=5)
+ for tag in (0x5501,0x5502,0x5503,0x5504,0xffff,0x5500,0x0001):
+  sp.run([str(binary),'0xd3','4',hex(tag)],cwd=work,check=True,timeout=5)
  for code,blue,green in [(0x00,4,3),(0xff,4,3),(0x80,0,0),(0x95,2,5),(0xd5,2,5),(0xa3,4,3),(0xb6,6,6),(0xb7,4,3)]:
   sp.run([str(binary),'0xd6','1',hex(code),str(blue),str(green)],cwd=work,check=True,timeout=5)
  if slot:sp.run([str(binary),"--slices"],cwd=work,check=True,timeout=5)

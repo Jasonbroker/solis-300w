@@ -77,7 +77,18 @@ static lv_obj_t *sample_text(lv_obj_t *parent,const char *text,const lv_font_t *
 }
 
 
-typedef enum {GENERAL, THEMES, POWER, GAUGE, ADVANCED, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
+typedef enum {GENERAL, THEMES, STYLES, POWER, GAUGE, ADVANCED, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
+typedef struct {
+    ui_controls controls;
+    int card_radius,dropdown_radius;
+    bool pill_buttons,compact_title;
+    void (*navigation)(lv_obj_t *,page_t);
+    void (*slider)(lv_obj_t *);
+    void (*general_rows)(lv_obj_t **);
+    void (*colors)(void);
+    void (*miniature)(lv_draw_ctx_t *,int,int);
+} settings_page;
+static const settings_page *menu_layout(void);
 static page_t page=PAGE_COUNT;
 static lv_obj_t *rail,*pane,*actions,*save_key,*nav[PAGE_COUNT],*prompt;
 static lv_obj_t *fan_slider;
@@ -99,8 +110,8 @@ static lv_obj_t *caption(lv_obj_t *parent,const char *text,int x,int y,int role)
 }
 static lv_obj_t *key(lv_obj_t *p,int x,int y,int w,int h,const char *s,
                      int bg,int fg,lv_event_cb_t cb,int id){
-    lv_obj_t *btn=sample_box(p,x,y,w,h,9,sol(bg));
-    lv_obj_add_flag(btn,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *btn=sample_box(p,x,y,w,h,menu_layout()->pill_buttons?h/2:9,sol(bg));
+    lv_obj_add_flag(btn,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLL_CHAIN_VER);
     lv_obj_set_style_bg_color(btn,sol(LINE),LV_STATE_PRESSED);
     lv_obj_add_event_cb(btn,cb,LV_EVENT_CLICKED,(void*)(intptr_t)id);
     lv_obj_center(caption(btn,s,0,0,fg));
@@ -145,7 +156,7 @@ void solis_test_answer(bool accept){
 }
 #endif
 static lv_obj_t *sheet(int y,int h){
-    return sample_box(pane,0,y,334,h,11,sol(PANEL));
+    return sample_box(pane,0,y,334,h,menu_layout()->card_radius,sol(PANEL));
 }
 static lv_obj_t *scroll_area(lv_obj_t *p,int x,int y,int w,int h,int role){
     lv_obj_t *o=sample_box(p,x,y,w,h,0,sol(role));
@@ -153,8 +164,9 @@ static lv_obj_t *scroll_area(lv_obj_t *p,int x,int y,int w,int h,int role){
     lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC);
     lv_obj_set_scroll_dir(o,LV_DIR_VER);
     lv_obj_set_scrollbar_mode(o,LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_radius(o,2,LV_PART_SCROLLBAR);
     lv_obj_set_style_width(o,3,LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(o,LV_OPA_70,LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(o,LV_OPA_40,LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_color(o,sol(SUB),LV_PART_SCROLLBAR);
     return o;
 }
@@ -167,6 +179,7 @@ static lv_obj_t *slider(lv_obj_t *p,int x,int y,int w,int lo,int hi,int value,lv
     lv_obj_set_style_bg_color(s,sol(LINE),0);
     lv_obj_set_style_bg_color(s,sol(ACCENT),LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s,sol(ACCENT),LV_PART_KNOB);
+    if(menu_layout()->slider)menu_layout()->slider(s);
     lv_obj_add_event_cb(s,cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_add_event_cb(s,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     return s;
@@ -175,14 +188,14 @@ static void style_dd(lv_obj_t * dd, int x, int y, int w)
 {
     lv_obj_t * list;
     lv_obj_set_pos(dd, x, y);
-    lv_obj_set_size(dd, w, 38);
+    lv_obj_set_size(dd, w, 44);
     lv_obj_set_style_bg_color(dd, sol(SOFT), 0);
     lv_obj_set_style_bg_opa(dd, 255, 0);
     lv_obj_set_style_border_width(dd, 0, 0);
     lv_obj_set_style_border_color(dd, sol(LINE), 0);
-    lv_obj_set_style_radius(dd, 8, 0);
+    lv_obj_set_style_radius(dd, menu_layout()->dropdown_radius, 0);
     lv_obj_set_style_pad_left(dd, 10, 0);
-    lv_obj_set_style_pad_ver(dd, 7, 0);
+    lv_obj_set_style_pad_ver(dd, 10, 0);
     lv_obj_set_style_text_color(dd, sol(INK), 0);
     lv_obj_set_style_text_font(dd, solis_menu_font(), 0);
     lv_obj_set_style_bg_color(dd, sol(LINE), LV_STATE_DISABLED);
@@ -421,16 +434,16 @@ static void batt_type_dd_cb(lv_event_t * e)
 }
 
 
-static lv_obj_t *field(int y,const char *name,int split){
-    lv_obj_t *row=sheet(y,50);
-    caption(row,name,12,12,INK);
+static lv_obj_t *field(int y,int height,const char *name,int split){
+    lv_obj_t *row=sheet(y,height);
+    caption(row,name,14,(height-22)/2,INK);
     lv_obj_t *dd=lv_dropdown_create(row);
-    style_dd(dd,split,6,324-split);
+    style_dd(dd,split,(height-44)/2,322-split);
     return dd;
 }
 static void power_page(void){
     load_power_config();
-    power_type_dd=field(0,lang_power_mode(),125);
+    power_type_dd=field(0,78,lang_power_mode(),125);
     if(language_get() == LANG_ZH)
     {
         lv_dropdown_set_options(power_type_dd,
@@ -453,12 +466,12 @@ static void power_page(void){
     lv_dropdown_set_selected(power_type_dd, g_power_type_idx);
     lv_obj_add_event_cb(power_type_dd,power_type_dd_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_add_event_cb(power_type_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
-    batt_type_dd=field(56,lang_battery_type(),125);
+    batt_type_dd=field(88,78,lang_battery_type(),125);
     battery_choices();
     lv_dropdown_set_selected(batt_type_dd, g_batt_type_idx);
     lv_obj_add_event_cb(batt_type_dd,batt_type_dd_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_add_event_cb(batt_type_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
-    cell_count_dd=field(112,lang_battery_count(),150);
+    cell_count_dd=field(176,78,lang_battery_count(),150);
     lv_obj_add_event_cb(cell_count_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     update_cell_count_options();
     if(g_power_type_idx != 2)
@@ -491,19 +504,19 @@ static void power_page(void){
         lv_obj_add_state(cell_count_dd, LV_STATE_DISABLED);
     }
 
-    lv_obj_t *cap=sheet(168,85);
-    caption(cap,lang_battery_capacity(),12,7,INK);
+    lv_obj_t *cap=sheet(264,100);
+    caption(cap,lang_battery_capacity(),14,12,INK);
     batt_cap_value_lbl=caption(cap,"",0,0,ACCENT);
-    lv_obj_align(batt_cap_value_lbl,LV_ALIGN_TOP_RIGHT,-13,7);
-    batt_cap_slider=slider(cap,70,52,194,3,500,g_batt_cap_ah,batt_cap_slider_cb);
-    key(cap,10,37,42,39,"-",SOFT,INK,batt_cap_minus_cb,0);
-    key(cap,282,37,42,39,"+",SOFT,INK,batt_cap_plus_cb,0);
+    lv_obj_align(batt_cap_value_lbl,LV_ALIGN_TOP_RIGHT,-13,12);
+    batt_cap_slider=slider(cap,70,61,194,3,500,g_batt_cap_ah,batt_cap_slider_cb);
+    key(cap,10,43,46,46,"-",SOFT,INK,batt_cap_minus_cb,0);
+    key(cap,278,43,46,46,"+",SOFT,INK,batt_cap_plus_cb,0);
     batt_cap_update_label();
-    life_uv_dd=field(259,lang_life_under_voltage(),195);
+    life_uv_dd=field(374,67,lang_life_under_voltage(),195);
     lv_obj_add_event_cb(life_uv_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_dropdown_set_options(life_uv_dd, "2.75V\n1.9V\n2.0V\n2.1V\n2.2V\n2.3V\n2.4V\n2.5V\n2.6V\n2.7V\n2.8V\n2.9V\n3.0V");
     lv_dropdown_set_selected(life_uv_dd, g_life_under_vol_idx);
-    liion_uv_dd=field(315,lang_liion_under_voltage(),195);
+    liion_uv_dd=field(451,67,lang_liion_under_voltage(),195);
     lv_obj_add_event_cb(liion_uv_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_dropdown_set_options(liion_uv_dd, "3.0V\n2.6V\n2.7V\n2.8V\n2.9V\n3.1V\n3.2V\n3.3V");
     lv_dropdown_set_selected(liion_uv_dd, g_liion_under_vol_idx);
@@ -636,31 +649,34 @@ static void fan_slider_cb(lv_event_t *e){
 
 static void general_page(void){
     current_brightness=load_brightness();
-    lv_obj_t *light=sheet(0,46);
-    caption(light,lang_brightness(),12,11,INK);
+    lv_obj_t *rows[5];
+    menu_layout()->general_rows(rows);
+    lv_obj_t *light=rows[0];
+    caption(light,lang_brightness(),16,12,INK);
     bright_label=sample_text(light,"",&lv_font_montserrat_16,sol(ACCENT));
     lv_label_set_text_fmt(bright_label,"%d%%",current_brightness);
-    lv_obj_align(bright_label,LV_ALIGN_RIGHT_MID,-11,0);
-    lv_obj_set_ext_click_area(slider(light,116,18,143,10,100,current_brightness,brightness_slider_cb),12);
+    lv_obj_align(bright_label,LV_ALIGN_TOP_RIGHT,-16,13);
+    lv_obj_set_ext_click_area(slider(light,24,49,286,10,100,current_brightness,brightness_slider_cb),12);
 
     // A legacy value such as 43°C stays intact until the slider is touched.
     g_fan_on_temp=LV_CLAMP(35,g_sys_config.fan_on_temp,90);
-    lv_obj_t *fan=sheet(51,46);
-    caption(fan,solis_tr("风扇启动","風扇啟動","Fan start"),12,11,INK);
+    lv_obj_t *fan=rows[1];
+    caption(fan,solis_tr("风扇启动","風扇啟動","Fan start"),16,12,INK);
     fan_label=sample_text(fan,"",&lv_font_montserrat_16,sol(ACCENT));
     lv_label_set_text_fmt(fan_label,"%d°C",g_fan_on_temp);
-    lv_obj_align(fan_label,LV_ALIGN_RIGHT_MID,-11,0);
-    fan_slider=slider(fan,116,18,143,0,11,(g_fan_on_temp-35+2)/5,fan_slider_cb);
+    lv_obj_align(fan_label,LV_ALIGN_TOP_RIGHT,-16,13);
+    fan_slider=slider(fan,24,49,286,0,11,(g_fan_on_temp-35+2)/5,fan_slider_cb);
     lv_obj_set_ext_click_area(fan_slider,12);
     // Tapping the nearest detent also accepts it for a non-grid legacy value.
     lv_obj_add_event_cb(fan_slider,fan_slider_cb,LV_EVENT_CLICKED,NULL);
     lv_obj_add_event_cb(fan_slider,edit_cb,LV_EVENT_CLICKED,NULL);
-    for(int i=0;i<=11;i++)sample_box(fan,116+i*13,35,2,4,0,sol(LINE));
+    for(int i=0;i<=11;i++)sample_box(fan,24+i*26,66,2,4,0,sol(LINE));
 
-    lv_obj_t *led=sheet(102,46);
-    caption(led,lang_led_light(),12,11,INK);
+    lv_obj_t *led=rows[2];
+    int line=(lv_obj_get_style_height(led,0)-44)/2;
+    caption(led,lang_led_light(),16,line+11,INK);
     led_mode_dd=lv_dropdown_create(led);
-    style_dd(led_mode_dd,146,4,178);
+    style_dd(led_mode_dd,146,line,176);
     lv_obj_add_event_cb(led_mode_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     if(language_get() == LANG_ZH) {
         lv_dropdown_set_options(led_mode_dd,
@@ -676,12 +692,12 @@ static void general_page(void){
         lv_dropdown_set_options(led_mode_dd, "Heartbeat\nBreathing\nOff");
     }
     lv_dropdown_set_selected(led_mode_dd, (g_sys_config.led_mode <= 2) ? g_sys_config.led_mode : 0);
-    lv_obj_t *off=sheet(153,46), *sleep=sheet(204,46);
-    caption(off,lang_screen_timeout(),12,12,INK);
-    caption(sleep,lang_sleep_timeout(),12,12,INK);
-    time_screen_dd=time_make_dd(off,146,4,178,1);
+    lv_obj_t *off=rows[3], *sleep=rows[4];
+    caption(off,lang_screen_timeout(),16,line+11,INK);
+    caption(sleep,lang_sleep_timeout(),16,line+11,INK);
+    time_screen_dd=time_make_dd(off,146,line,176,1);
     lv_obj_add_event_cb(time_screen_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
-    time_sleep_dd=time_make_dd(sleep,146,4,178,2);
+    time_sleep_dd=time_make_dd(sleep,146,line,176,2);
     lv_obj_add_event_cb(time_sleep_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_dropdown_set_selected(time_screen_dd,sleep_ctrl_get_screen_timeout());
     lv_dropdown_set_selected(time_sleep_dd,sleep_ctrl_get_sleep_timeout());
@@ -964,40 +980,66 @@ static void tone_open(lv_event_t *e){
 
 #endif
 
-static void choose_theme(lv_event_t *e){
-    solis_theme_t next=(solis_theme_t)(intptr_t)lv_event_get_user_data(e);
-    if(next==solis_theme())return;
-    solis_set_theme(next);
-    rebuild(THEMES);
+// Draw both miniature dashboards directly into the current LVGL strip.
+static void mini_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,int r,int role){
+    lv_area_t a={x,y,x+w-1,y+h-1};
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius=r;d.bg_color=sol(role);
+    lv_draw_rect(ctx,&d,&a);
 }
+#include "ui/classic/settings.inc"
+#include "ui/apple/settings.inc"
+static const settings_page *const menus[UI_STYLE_COUNT]={
+    [UI_CLASSIC]=&classic_settings, [UI_APPLE]=&apple_settings
+};
+static const settings_page *menu_layout(void){return menus[solis_style()];}
+const ui_controls *solis_controls(void){return &menu_layout()->controls;}
 
-static void themes_page(void){
-    static const char *names[SOLIS_THEMES]={"月白","日光","杏粉","麦芽","深灰","深棕","炭橙","砂岩"};
-    static const char *en_names[SOLIS_THEMES]={"Day","Clay","Apricot","Wheat","Graphite","Walnut","Carbon","Dune"};
-    bool en=language_get()==LANG_EN,tw=language_get()==LANG_ZH_TW;
-    const lv_font_t *font=en?&lv_font_montserrat_16:&picker_font;
-    int top=0;
-#if SOLIS_DEV_MODE
-    tone_key(pane,0,0,164,40,en?"Chart":"色卡",font,photo_open,0);
-    tone_key(pane,170,0,164,40,en?"Balance":"校色",font,tone_open,0);
-    top=46;
-#endif
-    for(int i=0;i<SOLIS_THEMES;i++){
-        lv_obj_t *tile=sample_box(pane,i%2*170,top+i/2*77,164,71,10,solis_swatch(i,PANEL));
+static void style_preview(lv_event_t *e){
+    int id=(intptr_t)lv_event_get_user_data(e);
+    lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target(e),&a);
+    int x=a.x1+13,y=a.y1+13;
+    mini_rect(ctx,x,y,174,116,10,PAPER);
+    mini_rect(ctx,x+4,y+4,68,70,6,PANEL);
+    menus[id]->miniature(ctx,x,y);
+    for(int i=0;i<3;i++)mini_rect(ctx,x+43,y+11+i*9,23-i*3,4,2,i?SUB:INK);
+    mini_rect(ctx,x+8,y+40,60,30,4,INSET);
+    for(int i=0;i<6;i++)mini_rect(ctx,x+13+i%2*28,y+45+i/2*8,21,3,1,SUB);
+    mini_rect(ctx,x+75,y+55,74,19,5,PANEL);
+    mini_rect(ctx,x+152,y+55,18,19,4,SOFT);
+    for(int i=0;i<4;i++){
+        int left=x+4+42*i;
+        mini_rect(ctx,left+6,y+83,13,4,2,i==1?AMBER:GREEN);
+        mini_rect(ctx,left+6,y+92,28,6,2,INK);
+        mini_rect(ctx,left+6,y+103,24,3,1,LINE);
+    }
+}
+static void choose_style(lv_event_t *e){
+    ui_style_id id=(intptr_t)lv_event_get_user_data(e);
+    if(id==solis_style())return;
+    solis_set_style(id);
+    rebuild(STYLES);
+}
+static void styles_page(void){
+    for(int i=0;i<UI_STYLE_COUNT;i++){
+        bool on=solis_style()==i;
+        lv_obj_t *tile=sample_box(pane,0,2+152*i,334,142,18,sol(PANEL));
         lv_obj_add_flag(tile,LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_bg_color(tile,solis_swatch(i,SOFT),LV_STATE_PRESSED);
-        lv_obj_add_event_cb(tile,choose_theme,LV_EVENT_CLICKED,(void*)(intptr_t)i);
-        const char *caption=en?en_names[i]:(tw && i==SOLIS_WHEAT?"麥芽":names[i]);
-        lv_obj_t *name=sample_text(tile,caption,font,solis_swatch(i,INK));
-        lv_obj_set_pos(name,10,9);
-        if(i==solis_theme()){
-            lv_obj_t *check=sample_text(tile,LV_SYMBOL_OK,&lv_font_montserrat_16,solis_swatch(i,ACCENT));
-            lv_obj_align(check,LV_ALIGN_TOP_RIGHT,-8,10);
+        lv_obj_set_style_bg_color(tile,sol(SOFT),LV_STATE_PRESSED);
+        lv_obj_add_event_cb(tile,style_preview,LV_EVENT_DRAW_MAIN,(void*)(intptr_t)i);
+        lv_obj_add_event_cb(tile,choose_style,LV_EVENT_CLICKED,(void*)(intptr_t)i);
+        const char *label=i?solis_tr("苹果风格","蘋果風格","Apple"):solis_tr("经典","經典","Classic");
+        lv_obj_t *name=caption(tile,label,0,0,on?ACCENT:INK);
+        lv_obj_align(name,LV_ALIGN_CENTER,88,0);
+        if(on){
+            lv_obj_set_style_border_width(tile,2,0);
+            lv_obj_set_style_border_color(tile,sol(ACCENT),0);
+            lv_obj_t *check=sample_text(tile,LV_SYMBOL_OK,&lv_font_montserrat_16,sol(ACCENT));
+            lv_obj_align(check,LV_ALIGN_TOP_RIGHT,-12,12);
         }
-        lv_obj_t *power=sample_text(tile,"65.0W",&lv_font_montserrat_16,solis_input_color(i,solis_surface()));
-        lv_obj_set_pos(power,10,41);
-        const int chips[]={INSET,WATER,ACCENT};
-        for(int k=0;k<3;k++)sample_box(tile,89+k*22,42,20,16,4,solis_swatch(i,chips[k]));
     }
 }
 static void choose_language(lv_event_t *e){
@@ -1012,7 +1054,7 @@ static void language_page(void){
     const language_t ids[]={LANG_ZH,LANG_ZH_TW,LANG_EN};
     const char *names[]={"简体中文","繁體中文","English"};
     for(int i=0;i<3;i++){
-        lv_obj_t *row=key(pane,0,i*56,334,50,names[i],PANEL,INK,choose_language,ids[i]);
+        lv_obj_t *row=key(pane,0,i*70,334,60,names[i],PANEL,INK,choose_language,ids[i]);
         lv_obj_t *name=lv_obj_get_child(row,0);
         lv_obj_set_style_text_font(name,i==2?&lv_font_montserrat_16:&picker_font,0);
         lv_obj_align(name,LV_ALIGN_LEFT_MID,14,0);
@@ -1092,7 +1134,8 @@ static void show_page(page_t next){
     switch(page){
     case GENERAL:general_page();break;
     case POWER:power_page();break;
-    case THEMES:themes_page();break;
+    case THEMES:menu_layout()->colors();break;
+    case STYLES:styles_page();break;
     case GAUGE:solis_bq_mount(pane);break;
     case ADVANCED:advanced_page();break;
     case DEVELOPER:developer_page();break;
@@ -1130,10 +1173,11 @@ static void back_cb(lv_event_t *e){
     request_page(PAGE_COUNT);
 }
 static void open_settings(page_t first){
-    const char *items[]={solis_tr("通用","通用","General"),solis_tr("主题","主題","Theme"),
+    const char *items[]={solis_tr("通用","通用","General"),solis_tr("配色","配色","Colors"),
+        solis_tr("界面样式","介面樣式","Style"),
         solis_tr("电源","電源","Power"),solis_tr("保护板","保護板","BMS"),
         solis_tr("高级","進階","Advanced"),solis_tr("语言","語言","Language"),
-        solis_tr("开发者选项","開發者選項","Developer")};
+        menu_layout()->compact_title?solis_tr("开发者","開發者","Developer"):solis_tr("开发者选项","開發者選項","Developer")};
     _Static_assert(sizeof items/sizeof items[0]==PAGE_COUNT,"Missing settings entry");
     settings_scr=sample_box(NULL,0,0,480,320,0,sol(PAPER));
     lv_obj_t *side=sample_box(settings_scr,6,6,122,308,12,sol(PANEL));
@@ -1141,9 +1185,12 @@ static void open_settings(page_t first){
     lv_obj_align(caption(side,solis_tr("设置","設定","Settings"),0,0,INK),LV_ALIGN_TOP_MID,17,10);
     sample_box(side,10,46,102,1,0,sol(LINE));
     rail=scroll_area(side,5,51,115,252,PANEL);
-    const int row=252/PAGE_COUNT;
-    for(int i=0;i<PAGE_COUNT;i++)
-        nav[i]=key(rail,0,i*row,111,row-1,items[i],PANEL,INK,select_cb,i);
+    // A fixed touch pitch keeps the rail independent of the number of pages.
+    const int row=50;
+    for(int i=0;i<PAGE_COUNT;i++){
+        nav[i]=key(rail,0,i*row+2,110,row-4,items[i],PANEL,INK,select_cb,i);
+        if(menu_layout()->navigation)menu_layout()->navigation(nav[i],(page_t)i);
+    }
     pane=scroll_area(settings_scr,136,8,340,304,PAPER);
     actions=sample_box(settings_scr,136,268,334,44,0,sol(PAPER));
     lv_scr_load(settings_scr);
@@ -1178,6 +1225,7 @@ void solis_bq_page(void){
     else request_page(GAUGE);
 }
 #ifdef SOLIS_SIM
+#include <assert.h>
 static void tap_at(int x,int y){
     lv_obj_update_layout(lv_scr_act());
     lv_point_t point={x,y};
@@ -1186,8 +1234,16 @@ static void tap_at(int x,int y){
     lv_event_send(o,LV_EVENT_CLICKED,NULL);
 }
 static void nav_tap(page_t index){
-    tap_at(60,57+index*(252/PAGE_COUNT)+(252/PAGE_COUNT)/2);
+    lv_obj_scroll_to_view(nav[index],LV_ANIM_OFF);
+    lv_obj_update_layout(settings_scr);
+    lv_area_t r;
+    lv_obj_get_coords(nav[index],&r);
+    tap_at((r.x1+r.x2)/2,(r.y1+r.y2)/2);
     if(page!=index && !prompt)abort();
+}
+static void tap_developer(int x,int content_y){
+    lv_obj_scroll_to_y(pane,content_y>304?lv_obj_get_scroll_y(pane)+lv_obj_get_scroll_bottom(pane):0,LV_ANIM_OFF);
+    tap_at(x,8+content_y-lv_obj_get_scroll_y(pane));
 }
 static void check_developer(void){
     extern unsigned sim_resets,sim_requests,sim_factory_erases;
@@ -1204,6 +1260,9 @@ static void check_developer(void){
     if(sim_config_saves!=saves+1 || !usb_upgrade_enabled(g_sys_config.reserved_bri[0]))abort();
     nav_tap(ADVANCED);nav_tap(DEVELOPER);
     snap("developer");snap("usb");
+    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
+    snap("developer-more");
+    lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
     sw=lv_obj_get_child(lv_obj_get_child(pane,0),2);
     if(!lv_obj_has_state(sw,LV_STATE_CHECKED))abort();
     lv_obj_clear_state(sw,LV_STATE_CHECKED);
@@ -1211,7 +1270,7 @@ static void check_developer(void){
     solis_balance_t b=solis_get_balance();
     if(sim_config_saves!=saves+2 || g_sys_config.reserved_bri[0]!=display_slot(b.blue,b.green,false))abort();
 
-    tap_at(420,282);
+    tap_developer(420,337);
     if(!prompt || upgrade_status)abort();
     snap("about");
     tap_at(240,206);
@@ -1221,13 +1280,13 @@ static void check_developer(void){
     extern unsigned sim_switches;
     unsigned switches=sim_switches;
     solis_restart_state=REBOOT_IDLE;
-    tap_at(SOLIS_DEV_SLOT?390:215,105);
+    tap_developer(SOLIS_DEV_SLOT?390:215,113);
     if(prompt)abort();
-    tap_at(SOLIS_DEV_SLOT?215:390,105);
+    tap_developer(SOLIS_DEV_SLOT?215:390,113);
     if(!prompt)abort();
     snap("slot-switch");tap_at(140,202);
     if(prompt || sim_switches!=switches || sim_resets!=resets)abort();
-    tap_at(SOLIS_DEV_SLOT?215:390,105);
+    tap_developer(SOLIS_DEV_SLOT?215:390,113);
     solis_restart_state=REBOOT_PENDING;
     solis_dev_ready=false;
     sim_request_ok=false;tap_at(320,202);
@@ -1237,9 +1296,9 @@ static void check_developer(void){
        sim_requests!=requests || sim_factory_erases!=erases)abort();
     resets=sim_resets;
     dismiss();
-    const int restart_y=282;
+    const int restart_y=337;
 #else
-    const int restart_y=105;
+    const int restart_y=113;
     // A standalone build never owns the off-chip slot journal or another
     // firmware's backup word. Do not overwrite an unknown retention value.
     ertc_bpr_data_write(ERTC_DT20,1234);
@@ -1249,17 +1308,17 @@ static void check_developer(void){
     ertc_bpr_data_write(ERTC_DT20,0);
 #endif
     solis_restart_state=REBOOT_IDLE;
-    tap_at(195,restart_y);if(!prompt)abort();
+    tap_developer(195,restart_y);if(!prompt)abort();
     snap("restart");tap_at(140,202);
-    tap_at(420,164);if(!prompt)abort();
+    tap_developer(420,185);if(!prompt)abort();
     snap("upgrade");tap_at(140,202);
     if(prompt || sim_requests!=requests || sim_resets!=resets)abort();
     bool previous_internal=xt30_internal();
     xt30_set_internal(true);
-    tap_at(195,restart_y);solis_restart_state=REBOOT_XT30;tap_at(320,202);
+    tap_developer(195,restart_y);solis_restart_state=REBOOT_XT30;tap_at(320,202);
     if(sim_resets!=resets+1 || sim_requests!=requests)abort();
     dismiss();
-    tap_at(310,164);
+    tap_developer(310,185);
     solis_restart_state=REBOOT_XT30;
 #ifdef SOLIS_DEV_SLOT
     // Exercise the final reboot path independently of the USB readiness check.
@@ -1297,14 +1356,14 @@ static void check_developer(void){
     // Only an explicit, confirmed factory action may erase the IAP marker.
     extern bool sim_erase_ok;
     unsigned before_factory=sim_requests;
-    tap_at(300,230);if(!prompt)abort();
+    tap_developer(300,265);if(!prompt)abort();
     snap("factory");tap_at(140,202);
     if(prompt || sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    tap_at(420,230);solis_restart_state=REBOOT_MPPT;
+    tap_developer(420,265);solis_restart_state=REBOOT_MPPT;
     sim_erase_ok=false;tap_at(320,202);
     if(sim_factory_erases!=erases+1 || sim_resets!=resets+2)abort();
     tap_at(140,202);sim_erase_ok=true;
-    solis_restart_state=REBOOT_XT30;tap_at(300,230);tap_at(320,202);
+    solis_restart_state=REBOOT_XT30;tap_developer(300,265);tap_at(320,202);
     if(sim_factory_erases!=erases+2 || sim_resets!=resets+3 || sim_requests!=before_factory)abort();
 #ifndef SOLIS_DEV_SLOT
     if(ertc_bpr_data_read(ERTC_DT20))abort();
@@ -1319,6 +1378,87 @@ static void check_developer(void){
     xt30_set_internal(previous_internal);
     solis_restart_state=REBOOT_IDLE;
 }
+// Deliver pointer events through LVGL's real scroll arbitration. In particular
+// a vertical swipe starting on a menu button must not activate that page.
+static lv_indev_data_t swipe_point;
+static void swipe_read(lv_indev_drv_t *drv,lv_indev_data_t *data){
+    (void)drv;
+    *data=swipe_point;
+}
+static void swipe_up(int x,int y){
+    lv_indev_drv_t drv;
+    lv_indev_drv_init(&drv);
+    drv.type=LV_INDEV_TYPE_POINTER;
+    drv.read_cb=swipe_read;
+    lv_indev_t *input=lv_indev_drv_register(&drv);
+    for(int i=0;i<=20;i++){
+        swipe_point.point=(lv_point_t){x,y-12*LV_MIN(i,17)};
+        swipe_point.state=i<20?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+        lv_tick_inc(15);
+        lv_indev_read_timer_cb(drv.read_timer);
+    }
+    lv_indev_delete(input);
+}
+static void check_scrolling(const char *frame){
+    unsigned saves=sim_config_saves;
+    lv_obj_update_layout(settings_scr);
+    assert(lv_obj_get_scroll_bottom(rail)>100 && lv_obj_get_scroll_bottom(pane)>90);
+    swipe_up(58,233);
+    assert(page==GENERAL && lv_obj_get_scroll_y(rail)>90 && !lv_obj_get_scroll_y(pane));
+    int left=lv_obj_get_scroll_y(rail);
+    swipe_up(160,219);
+    assert(page==GENERAL && lv_obj_get_scroll_y(pane)>90 && lv_obj_get_scroll_y(rail)==left);
+    assert(!changed() && saves==sim_config_saves);
+    assert(lv_obj_get_scroll_bottom(pane)<=0 && lv_obj_get_scroll_bottom(rail)<=0);
+    lv_obj_update_layout(settings_scr);
+    assert(lv_indev_search_obj(settings_scr,&(lv_point_t){188,290})==lv_obj_get_child(actions,0));
+    snap(frame);
+    lv_obj_scroll_to_y(rail,0,LV_ANIM_OFF);
+    lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
+}
+void check_styles(void){
+    verify_pack_power();
+    unsigned saves=sim_config_saves;
+    uint8_t palette=g_sys_config.reserved_future[16];
+    bg_selector_open_menu();
+    nav_tap(STYLES);
+    snap("classic-styles");
+    tap_at(218,71);
+    assert(solis_style()==UI_CLASSIC && sim_config_saves==saves);
+    tap_at(218,220);
+    assert(page==STYLES && solis_style()==UI_APPLE && sim_config_saves==saves+1);
+    check_theme_config();
+    snap("styles");
+    nav_tap(GENERAL);snap("apple-settings");
+    check_scrolling("apple-scrolled");
+    nav_tap(THEMES);snap("apple-colors");
+    bg_selector_close_menu();
+    snap("apple-home");verify_pack_power();
+    bg_selector_open_menu();nav_tap(THEMES);
+    tap_at(285,217);
+    assert(solis_night() && sim_config_saves==saves+2);
+    snap("apple-night-colors");
+    nav_tap(GENERAL);snap("apple-night-settings");
+    check_scrolling("apple-night-scrolled");
+    nav_tap(STYLES);snap("apple-night-styles");
+    bg_selector_close_menu();snap("apple-night");
+    bg_selector_open_menu();nav_tap(STYLES);tap_at(218,71);
+    assert(solis_style()==UI_CLASSIC && g_sys_config.reserved_future[16]==palette);
+    tap_at(218,220);assert(solis_night());
+    nav_tap(THEMES);tap_at(285,217);
+    assert(sim_config_saves==saves+4);
+    tap_at(285,70);assert(!solis_night());
+    bg_selector_close_menu();
+    verify_ports(7);tap_cell_strip();
+    check_apple_ports();
+    bg_selector_open_menu();
+    nav_tap(STYLES);tap_at(380,71);
+    assert(solis_style()==UI_CLASSIC && sim_config_saves==saves+6);
+    assert(g_sys_config.reserved_future[16]==palette);
+    check_theme_config();
+    bg_selector_close_menu();
+    verify_ports(7);
+}
 void next_theme(void){
     unsigned saves=sim_config_saves;
     solis_theme_t before=solis_theme(),next=(before+1)%SOLIS_THEMES;
@@ -1327,7 +1467,7 @@ void next_theme(void){
     if(page!=THEMES)abort();
     snap("themes");
 #if SOLIS_DEV_MODE
-    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
+    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_y(pane)+lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
     snap("themes-more");
     lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
     tap_at(205,23);
@@ -1393,6 +1533,7 @@ void next_theme(void){
 void check_settings(void){
     bg_selector_open_menu();
     snap("settings");snap("light");
+    check_scrolling("settings-scrolled");
     unsigned saves=sim_config_saves;
     lv_obj_t *light=lv_obj_get_child(lv_obj_get_child(pane,0),2);
     lv_slider_set_value(light,34,LV_ANIM_OFF);
@@ -1405,7 +1546,8 @@ void check_settings(void){
     if(page!=POWER || lv_obj_get_scroll_bottom(pane)<=0)abort();
     snap("power");
     int cap=lv_slider_get_value(batt_cap_slider);
-    tap_at(438,234);
+    lv_obj_scroll_to_view(lv_obj_get_parent(batt_cap_slider),LV_ANIM_OFF);
+    tap_at(438,228);
     if(!changed() || lv_slider_get_value(batt_cap_slider)!=cap+1)abort();
     nav_tap(ADVANCED);
     if(!prompt)abort();
@@ -1416,24 +1558,28 @@ void check_settings(void){
     lv_dropdown_open(batt_type_dd);
     snap("chemistry");
     lv_dropdown_close(batt_type_dd);
-    tap_at(438,234);tap_at(350,290);
+    lv_obj_scroll_to_view(lv_obj_get_parent(batt_cap_slider),LV_ANIM_OFF);
+    tap_at(438,228);tap_at(350,290);
     saves++;
     if(changed() || g_sys_config.battery_capacity_ah!=cap+1 || sim_config_saves!=saves)abort();
-    tap_at(161,234);tap_at(350,290);
+    tap_at(161,228);tap_at(350,290);
     saves++;
     if(changed() || g_sys_config.battery_capacity_ah!=cap || sim_config_saves!=saves)abort();
-    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
+    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_y(pane)+lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
     snap("voltage");
     nav_tap(ADVANCED);
     if(page!=ADVANCED || lv_obj_get_scroll_y(pane))abort();
     snap("advanced");
 #if BMS_LINK
     if(bt_sharing())abort();
+    lv_obj_scroll_to_view(lv_obj_get_parent(share_button),LV_ANIM_OFF);
     tap_at(393,232);snap("phone-share");solis_test_answer(false);
     if(bt_sharing())abort();
+    lv_obj_scroll_to_view(lv_obj_get_parent(share_button),LV_ANIM_OFF);
     tap_at(393,232);solis_test_answer(true);snap("phone-active");
     if(!bt_sharing() || changed())abort();
     tap_at(393,232);
+    lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
     if(bt_sharing() || changed() || sim_config_saves!=saves+2)abort();
     saves+=2;
 #endif
@@ -1459,7 +1605,7 @@ void check_settings(void){
     if(!lv_obj_has_state(roles[1],LV_STATE_DISABLED))abort();
     g_vc_state.recording=false;
     nav_tap(GENERAL);
-    if(lv_obj_get_scroll_bottom(pane)>0)abort();
+    if(lv_obj_get_scroll_bottom(pane)<=0)abort();
     int temp=g_fan_on_temp;
     for(int i=0;i<=11;i++){
         lv_slider_set_value(fan_slider,i,LV_ANIM_OFF);
@@ -1488,23 +1634,23 @@ void check_settings(void){
     if(page!=LANGUAGE)abort();
     snap("language");
     if(solis_theme()==SOLIS_CLAY){
-        tap_at(200,140);
+        tap_at(200,174);
         if(language_get()!=LANG_EN)abort();
         nav_tap(GENERAL);snap("display-en");
         nav_tap(ADVANCED);tap_at(370,75);snap("internal-en");tap_at(196,290);
         nav_tap(POWER);snap("power-en");
         nav_tap(DEVELOPER);snap("developer-en");
-        tap_at(300,164);snap("upgrade-en");tap_at(140,202);
-        tap_at(300,230);snap("factory-en");tap_at(140,202);
-        tap_at(300,282);snap("about-en");tap_at(240,202);
-        nav_tap(LANGUAGE);tap_at(200,86);
+        tap_developer(300,185);snap("upgrade-en");tap_at(140,202);
+        tap_developer(300,265);snap("factory-en");tap_at(140,202);
+        tap_developer(300,337);snap("about-en");tap_at(240,202);
+        nav_tap(LANGUAGE);tap_at(200,108);
         if(language_get()!=LANG_ZH_TW)abort();
         nav_tap(GENERAL);snap("display-tw");
         nav_tap(ADVANCED);tap_at(370,75);snap("internal-tw");tap_at(196,290);
         nav_tap(DEVELOPER);snap("developer-tw");
-        tap_at(300,164);snap("upgrade-tw");tap_at(140,202);
-        tap_at(300,230);snap("factory-tw");tap_at(140,202);
-        tap_at(300,282);snap("about-tw");tap_at(240,202);
+        tap_developer(300,185);snap("upgrade-tw");tap_at(140,202);
+        tap_developer(300,265);snap("factory-tw");tap_at(140,202);
+        tap_developer(300,337);snap("about-tw");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,30);
         if(language_get()!=LANG_ZH)abort();
     }

@@ -58,7 +58,7 @@ static lv_obj_t *box(lv_obj_t *p,int x,int y,int w,int h,int radius,int color){
     lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(o,x,y);
     lv_obj_set_size(o,w,h);
-    lv_obj_set_style_radius(o,radius,0);
+    lv_obj_set_style_radius(o,radius>=8 && solis_controls()->chart_radius?solis_controls()->chart_radius:radius,0);
     lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
     lv_obj_set_style_bg_color(o,sol(color),0);
     return o;

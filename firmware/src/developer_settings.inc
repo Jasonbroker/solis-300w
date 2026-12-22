@@ -125,11 +125,11 @@ static void usb_debug_changed(lv_event_t *e){
 
 static void restart_row(int y,restart_target_t target,const char *title,const char *icon){
     bool app=target==RESTART_APP;
-    lv_obj_t *row=key(pane,0,y,334,app?46:60,title,PANEL,INK,restart_prompt,target);
-    lv_obj_align(lv_obj_get_child(row,0),app?LV_ALIGN_LEFT_MID:LV_ALIGN_TOP_LEFT,16,app?0:6);
+    lv_obj_t *row=key(pane,0,y,334,app?54:70,title,PANEL,INK,restart_prompt,target);
+    lv_obj_align(lv_obj_get_child(row,0),app?LV_ALIGN_LEFT_MID:LV_ALIGN_TOP_LEFT,16,app?0:11);
     lv_obj_align(sample_text(row,icon,&lv_font_montserrat_16,sol(ACCENT)),LV_ALIGN_RIGHT_MID,-21,0);
     if(app)return;
-    lv_obj_t *note=caption(row,"",16,33,SUB);
+    lv_obj_t *note=caption(row,"",16,39,SUB);
     if(target==RESTART_FACTORY){
         lv_label_set_text(note,solis_tr("升级盘  /  APP.BIN","升級碟  /  APP.BIN","USB drive  /  APP.BIN"));
         return;
@@ -142,13 +142,13 @@ static void restart_row(int y,restart_target_t target,const char *title,const ch
 }
 
 static void developer_page(void){
-    lv_obj_t *usb=sheet(0,68);
-    caption(usb,solis_tr("USB 调试","USB 偵錯","USB debugging"),16,9,INK);
+    lv_obj_t *usb=sheet(0,76);
+    caption(usb,solis_tr("USB 调试","USB 偵錯","USB debugging"),16,13,INK);
     bool on=usb_upgrade_enabled(g_sys_config.reserved_bri[0]);
-    lv_obj_t *note=caption(usb,usb_debug_hint(on),16,39,SUB);
+    lv_obj_t *note=caption(usb,usb_debug_hint(on),16,44,SUB);
     lv_obj_t *sw=solis_switch(usb);
     lv_obj_set_size(sw,58,32);
-    lv_obj_set_pos(sw,258,5);
+    lv_obj_set_pos(sw,258,9);
     lv_obj_set_ext_click_area(sw,8);
     if(on)lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw,usb_debug_changed,LV_EVENT_VALUE_CHANGED,note);
@@ -156,7 +156,7 @@ static void developer_page(void){
     for(int i=0;i<2;i++){
         const char *name=i?"B  /  Beta":solis_tr("A  /  稳定版","A  /  穩定版","A  /  Stable");
         bool active=i==SOLIS_DEV_SLOT;
-        lv_obj_t *button=key(pane,i*170,74,164,46,name,active?ACTION:PANEL,
+        lv_obj_t *button=key(pane,i*170,86,164,54,name,active?ACTION:PANEL,
                              active?WHITE:INK,restart_prompt,RESTART_SWITCH);
         if(active){
             lv_obj_clear_flag(button,LV_OBJ_FLAG_CLICKABLE);
@@ -166,15 +166,15 @@ static void developer_page(void){
         }
     }
 #else
-    restart_row(74,RESTART_APP,solis_tr("普通重启","一般重新啟動","Restart"),LV_SYMBOL_REFRESH);
+    restart_row(86,RESTART_APP,solis_tr("普通重启","一般重新啟動","Restart"),LV_SYMBOL_REFRESH);
 #endif
-    restart_row(126,RESTART_NEXT,solis_tr("重启进入 Next BL","重新啟動進入 Next BL","Restart into Next BL"),LV_SYMBOL_USB);
-    restart_row(192,RESTART_FACTORY,solis_tr("重启进入原厂 BL","重新啟動進入原廠 BL","Restart into factory BL"),LV_SYMBOL_DRIVE);
+    restart_row(150,RESTART_NEXT,solis_tr("重启进入 Next BL","重新啟動進入 Next BL","Restart into Next BL"),LV_SYMBOL_USB);
+    restart_row(230,RESTART_FACTORY,solis_tr("重启进入原厂 BL","重新啟動進入原廠 BL","Restart into factory BL"),LV_SYMBOL_DRIVE);
 #ifdef SOLIS_DEV_SLOT
-    key(pane,0,258,116,46,solis_tr("普通重启","一般重新啟動","Restart"),PANEL,INK,restart_prompt,RESTART_APP);
-    lv_obj_t *about=key(pane,122,258,212,46,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
+    key(pane,0,310,116,54,solis_tr("普通重启","一般重新啟動","Restart"),PANEL,INK,restart_prompt,RESTART_APP);
+    lv_obj_t *about=key(pane,122,310,212,54,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
 #else
-    lv_obj_t *about=key(pane,0,258,334,46,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
+    lv_obj_t *about=key(pane,0,310,334,54,solis_tr("关于","關於","About"),PANEL,INK,about_open,0);
 #endif
     lv_obj_align(lv_obj_get_child(about,0),LV_ALIGN_LEFT_MID,16,0);
 #ifdef SOLIS_DEV_SLOT

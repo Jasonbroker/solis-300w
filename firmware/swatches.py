@@ -83,7 +83,7 @@ p{font-size:12px;line-height:1.6;margin:0;opacity:.8}
 <img width="480" height="320" alt="Solis 3 首页模拟数据">
 <nav><button>无补偿</button><button>默认补偿</button><button>校色页</button><button>充电中</button><button hidden></button></nav>
 <p aria-live="polite"></p>
-<h2>日间<small>点击色卡切换主题</small></h2><div class="grid"></div>
+<h2>日间<small>点击色卡切换配色</small></h2><div class="grid"></div>
 <h2>夜间</h2><div class="grid"></div>
 </main>
 <script>
@@ -92,7 +92,7 @@ let current=1,mode=1;
 const hints=[
  '同一组空闲数据，减蓝和减绿均为 0。可切换到默认补偿对照。',
  '减蓝 4、减绿 3。这里显示发送给屏幕的像素，电脑上看会偏暖。',
- '校色页示意。实机上调节两行数值，观察灰阶和数字，点保存后应用到日光以外的七款主题。',
+ '校色页示意。实机上调节两行数值，观察灰阶和数字，点保存后应用到日光以外的七款配色。',
  '充电数据为模拟值。已开启默认补偿，实际颜色取决于屏幕和背光。'
 ];
 const tabs=[...document.querySelectorAll('nav button')];

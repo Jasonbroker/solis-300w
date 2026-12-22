@@ -19,20 +19,30 @@
 - 异常电流或电压可能被计入总数。存档中断时可能读到未写完整的记录，循环数等字段可能异常。
 - 启动与取消同轮到期时可能先发使能再关断，通信出错也可能继续下一阶段。屏幕开关只表示请求，不能确认端子状态。
 
-![日光柔白首页，LVGL 模拟数据](docs/home.png)
+### 界面样式与配色
 
-- 电量球、整包电压、健康度和充放电估计。BQ 在线时显示电芯电压与压差。
-- 三路 USB 和 XT30 依照面板位置排列。XT30 下方标注主控 MCU 温度。点击端口、功率或温度区域查看详情。
-- 设置采用左右分栏。左侧切换分类，右侧滚动配置，点「主题」更换配色。
-- 四套日间主题，四套夜间主题。日光的柔白预设经过实机调色。
+「设置 → 界面样式」选择经典或苹果风格。「设置 → 配色」只显示当前样式可用的颜色，切换样式时保留各自的选择。旧版配置默认进入经典。
+
+设置页左右两栏可分别上下滑动。左栏每屏五项，右栏编辑时「取消」「保存」固定在底部。[通用设置](docs/images/apple-settings.png) · [滑到下方](docs/images/apple-scrolled.png)
+
+| 经典 · 日光 | 苹果风格 · 浅色 | 苹果风格 · 深色 |
+| --- | --- | --- |
+| ![经典首页](docs/images/classic-home.png) | ![浅色首页](docs/images/apple-light.png) | ![深色首页](docs/images/apple-dark.png) |
+
+以上为 Next BL 服务版 +78 的 480 × 320 LVGL 仿真，同一组模拟数据，实机待测。[样式选择页](docs/images/ui-styles.png) · [页面布局与共用组件](firmware/src/ui/README.md)
+
+- 左上角的电量图形内显示百分比与剩余 mAh。旁边第一行用大字显示电池功率，下面依次是电压和电流（服务版）。电池功率取电池侧电压与电流的乘积，方向由 IN / OUT 标识。上图电池充电功率约 13.4 W，右上角的 100 W 和 83 W 分别为端口输入与输出合计。
+- 底部从左到右对应 USB1、USB2、USB3 和 XT30。工作时显示功率、电压、电流、方向和协议，空闲时显示 IDLE。点通道看详情。
+- 风扇区按 Q1、Q2、Q3 显示各路 MOS 较高温度和 IC 温度。点风扇区查看每路 MOS A、MOS B 和主控 MCU 的温度。
+- 经典提供四套日间配色、四套夜间配色。日光的柔白预设经过实机调色。苹果风格提供专属浅色和深色。
 - [v0.1.0](https://github.com/Jasonbroker/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。
 
 ## 充放电记录
 
 点首页右上角的功率卡，设置 1 至 10 分钟的采样间隔，点「开始」。返回首页后仍会记录。第一段间隔结束后出现第一个点，点「明细」可以滚动查看每次采样。下图为正式版 LVGL 模拟数据。
 
-![日光主题的单体均压曲线](docs/recording.png)
-![深灰主题的采样明细](docs/samples.png)
+![日光配色的单体均压曲线](docs/recording.png)
+![深灰配色的采样明细](docs/samples.png)
 
 每组最多 512 点，录满自动停止。运行期间可切换四组记录，重启后仅恢复最近一次已保存的那组。单体均压由整包电压和串数换算，查看各节实测值请点首页电池卡。
 
@@ -53,15 +63,15 @@ python3 gallery.py
 python3 swatches.py
 ```
 
-模拟器会测试两个模式。打开本地的 `preview.html` 和 `preview/swatches.html` 查看开发版交互示意与主题。正式版测试帧在 `build/host/release/preview/`。
+模拟器会测试两个模式。打开本地的 `preview.html` 和 `preview/swatches.html` 查看开发版交互示意与配色。正式版测试帧在 `build/host/release/preview/`。
 
 将 arm-none-eabi-gcc 所在目录加到 PATH。在 firmware 目录下按需执行以下命令。
 
-| 命令 | 宏 | 本地输出 | 主题页 |
+| 命令 | 宏 | 本地输出 | 配色页 |
 | --- | --- | --- | --- |
-| `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 八套主题 |
+| `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 八套主题 |
+| `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
 默认编译 v0.2.2 原厂库版。本分支编译普通 v0.3.0-beta.2+38 必须指定 `--power beta`，使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。

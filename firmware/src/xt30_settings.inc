@@ -50,16 +50,16 @@ static void share_cb(lv_event_t *e){
 #endif
 static void advanced_page(void){
     xt30_draft=xt30_internal();
-    lv_obj_t *group=sheet(0,103);
-    caption(group,solis_tr("XT30 用途","XT30 用途","XT30 role"),13,11,INK);
+    lv_obj_t *group=sheet(0,114);
+    caption(group,solis_tr("XT30 用途","XT30 用途","XT30 role"),15,14,INK);
     const char *titles[]={solis_tr("外部端口","外部連接埠","External port"),
                           solis_tr("内置电源","內置電源","Internal battery")};
     for(int i=0;i<2;i++){
-        roles[i]=key(group,10+i*160,45,154,48,titles[i],SOFT,INK,role_cb,i);
+        roles[i]=key(group,10+i*160,51,154,50,titles[i],SOFT,INK,role_cb,i);
         if(g_vc_state.recording)lv_obj_add_state(roles[i],LV_STATE_DISABLED);
     }
-    const int h=BMS_LINK?64:99;
-    lv_obj_t *info=sheet(109,h);
+    const int h=BMS_LINK?114:100;
+    lv_obj_t *info=sheet(124,h);
     caption(info,solis_tr("顶部功率","頂部功率","IN / OUT"),13,h/4-11,SUB);
     caption(info,solis_tr("电池电流","電池電流","Pack current"),13,3*h/4-11,SUB);
     sample_box(info,13,h/2,308,1,0,sol(LINE));
@@ -68,11 +68,11 @@ static void advanced_page(void){
     source=caption(info,"",0,0,INK);
     lv_obj_align(source,LV_ALIGN_RIGHT_MID,-13,h/4);
     role_hint=caption(pane,"",0,0,SUB);
-    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,BMS_LINK?177:219);
+    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,BMS_LINK?257:234);
 #if BMS_LINK
-    lv_obj_t *row=sheet(204,49);
-    caption(row,solis_tr("手机查看","手機查看","Phone access"),13,13,INK);
-    share_button=key(row,188,4,140,41,"",SOFT,ACCENT,share_cb,0);
+    lv_obj_t *row=sheet(302,76);
+    caption(row,solis_tr("手机查看","手機查看","Phone access"),15,27,INK);
+    share_button=key(row,180,14,142,48,"",SOFT,ACCENT,share_cb,0);
     share_update();
 #endif
     role_labels();

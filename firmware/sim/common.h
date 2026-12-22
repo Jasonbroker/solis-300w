@@ -2,6 +2,9 @@
 void snap(const char*);
 void run_pages(void);
 void check_settings(void);
+void check_styles(void);
+void verify_pack_power(void);
+void check_apple_ports(void);
 void check_bq(void);
 void check_chart(void);
 void check_ports(void);

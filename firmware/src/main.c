@@ -456,7 +456,7 @@ static void screen_c_battery_refresh(void)
         minutes=(snap.valid&bit) && xTaskGetTickCount()-snap.last_ms[__builtin_ctz(bit)]<=30000?
                 (ma>0?g->full_min:g->empty_min):0;
     }
-    int ntc[6],ic[3],core=display_temperature.core;
+    int ntc[6],ic[3];
     for(unsigned i=0;i<6;i++)ntc[i]=display_temperature.ntc[i];
     for(unsigned i=0;i<3;i++){
         acquisition_copy(i,&snap);
@@ -495,10 +495,9 @@ static void screen_c_battery_refresh(void)
                g_adc_sample_data.ntc5_temp,g_adc_sample_data.ntc6_temp};
     int ic[]={(int)SW6306_Dev1.data.adc_data[4],(int)SW6306_Dev2.data.adc_data[4],
               (int)SW6306_Dev3.data.adc_data[4]};
-    int core=g_adc_sample_data.core_temp;
 #endif
     solis_live(mv*(float)ma/1000000.0f,measured,valid,minutes,
-               soc_get_soh(),ntc,ic,core,fan_state);
+               soc_get_soh(),ntc,ic,fan_state);
     pack_voltage_text(cbuf,sizeof cbuf,mv);
     home_text(g_scui.cap_val[5], cbuf);
     solis_home_cells(ma);

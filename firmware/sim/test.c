@@ -75,7 +75,7 @@ static void sample(const char *name,int16_t mv[6],bool connected,bool balancing)
  online=connected;
  g_bq_cb_active=balancing;
  for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv[i];
- solis_live(13.4f,online,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+ solis_live(13.4f,online,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
  solis_home_cells(567);
  if(name)snap(name);
 }
@@ -188,7 +188,7 @@ void run_pages(void){
  }
 #endif
  verify_cells(2,8,"4mV");
- if(i<SOLIS_THEMES)check_water();
+ if(i<SOLIS_THEMES){check_styles();check_water();}
  tap_cell_strip();check_ports();check_chart();check_settings();
  if(i==SOLIS_CLAY){
   extern void check_battery_pages(void);check_battery_pages();
@@ -211,7 +211,7 @@ void run_pages(void){
       assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);
   }
   g_sys_config.power_type_idx=0;bt_boot_init();
-  solis_live(0,true,false,0,0,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+  solis_live(0,true,false,0,0,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
   solis_soc(101);home_text(g_scui.cap_val[1],"--");home_text(g_scui.cap_val[5],"--");
   xt30_publish(0,0);solis_home_cells(0);
   assert(lv_obj_get_child_cnt(guider_ui.screen_C)==count);

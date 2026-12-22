@@ -1,6 +1,6 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-#define SOLIS_BUILD_NUMBER 77
+#define SOLIS_BUILD_NUMBER 78
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
@@ -58,6 +58,7 @@ static inline void home_text(lv_obj_t *label,const char *text){
 #endif
 enum { PAPER, PANEL, INK, SUB, LINE, GREEN, AMBER, SOFT, ACTION, WARN, WHITE, DANGER, INSET, ACCENT, WATER, GOLD, RED, COUNT };
 lv_color_t sol(int role);
+#include "ui/style.h"
 void solis_soc(unsigned n);
 void solis_port(int i,int d,int plug);
 void solis_details(lv_event_t *e);
@@ -88,7 +89,7 @@ void solis_totals(float input,float output);
 void solis_back(lv_obj_t*,lv_event_cb_t,int,int,int,int);
 lv_obj_t *solis_switch(lv_obj_t *parent);
 
-void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan);
+void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],bool fan);
 
 void solis_home_cells(int32_t ma);
 void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status);

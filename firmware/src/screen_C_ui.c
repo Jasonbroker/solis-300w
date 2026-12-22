@@ -86,6 +86,19 @@ static const uint8_t theme_codes[SOLIS_THEMES]={
  [SOLIS_GRAPHITE]=0xd3, [SOLIS_WALNUT]=0xd4, [SOLIS_CARBON]=0xd9, [SOLIS_DUNE]=0xda
 };
 static solis_theme_t selected;
+#include "ui/apple/colors.inc"
+static ui_style_id style_id;
+static bool night;
+ui_style_id solis_style(void){return style_id;}
+bool solis_night(void){return night;}
+#ifndef SOLIS_NO_CONFIG
+// Use the two unused V7 alignment bytes. Keep the original palette code at
+// reserved_future[16] so going back to Classic also restores its calibration.
+static uint8_t style_code(void){
+ const uint8_t *tag=g_sys_config.reserved_sleep;
+ return tag[0]=='U' && tag[1]<=3 ? tag[1] : 0;
+}
+#endif
 solis_theme_t solis_theme(void){return selected;}
 // The host quantizes colors at build time. No framebuffer pass or LCD changes.
 #if LV_COLOR_DEPTH != 16 || LV_COLOR_16_SWAP
@@ -150,7 +163,7 @@ lv_color_t solis_swatch(solis_theme_t theme,int i){
  return (lv_color_t){.full=palette565[palette_row(theme,balance)][i]};
 }
 
-static bool is_dark(void){return selected>=SOLIS_GRAPHITE;}
+static bool is_dark(void){return style_id==UI_APPLE?night:selected>=SOLIS_GRAPHITE;}
 lv_color_t solis_input_color(solis_theme_t theme,unsigned variant){
  // Use the lighter orange only for the large wattage and its previews.
  if(theme==SOLIS_CLAY){
@@ -187,10 +200,10 @@ void solis_back(lv_obj_t *parent,lv_event_cb_t cb,int x,int y,int w,int h){
  lv_obj_set_style_bg_color(btn,sol(SOFT),0);
  lv_obj_set_style_bg_opa(btn,LV_OPA_COVER,LV_STATE_PRESSED);
  lv_obj_t *arrow=lv_line_create(btn);
- lv_line_set_points(arrow,path,5);
+ lv_line_set_points(arrow,path,solis_controls()->back_points);
  lv_obj_set_style_line_width(arrow,3,0);
  lv_obj_set_style_line_rounded(arrow,true,0);
- lv_obj_set_style_line_color(arrow,sol(INK),0);
+ lv_obj_set_style_line_color(arrow,sol(solis_controls()->back_role),0);
  lv_obj_clear_flag(arrow,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_center(arrow);
  lv_obj_add_event_cb(btn,cb,LV_EVENT_CLICKED,NULL);
@@ -211,6 +224,7 @@ lv_obj_t *solis_switch(lv_obj_t *parent){
 static bool initialized;
 static uint8_t direction[4],connected[4];
 lv_color_t sol(int i){
+ if(style_id==UI_APPLE)return solis_apple_color(night,i);
 #if SOLIS_DEV_MODE
  if(selected==SOLIS_CLAY)return daylight_preview[i];
 #endif
@@ -535,7 +549,25 @@ void tap_cell_strip(void){
 }
 #endif
 
-enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5 };
+enum { ORB_SIZE=82, WAVE_MS=60, WAVE_HEIGHT=5, PORT_WIDTH=116 };
+typedef struct {int x,y,w,h,radius;} panel_bounds;
+typedef struct {int x,y,w;} label_bounds;
+typedef struct {
+ label_bounds direction,protocol;
+ int power_y,electrical_y;
+} port_layout;
+typedef struct {
+ panel_bounds battery,power,heat,gear,gauge,divider;
+ label_bounds percent,capacity,voltage,current,watts,total[2];
+ lv_point_t tag[2],trace[2],record;
+ int trace_height,tag_radius,port_radius;
+ const lv_font_t *total_font;
+ lv_event_cb_t draw_charge,port_background;
+ bool wave;
+ port_layout port;
+} home_page;
+static const home_page *layout;
+
 
 static int phase;
 
@@ -556,6 +588,7 @@ static lv_color_t water_color(unsigned percent)
 // A wave tick changes geometry only. Recompute tint when SOC or theme changes.
 static lv_color_t water,air,crest,water_bottom;
 static void update_water_colors(void){
+    if(!layout->wave)return;
 #if !SOLIS_DEV_MODE
     unsigned index=charge>100?17:charge>=40?16:charge>30?charge-24:
                    charge>=26?6:charge>20?charge-20:0;
@@ -579,7 +612,7 @@ static int water_level(void){return charge>100?0:(ORB_SIZE*charge+50)/100;}
 
 static void wave_tick(lv_timer_t *timer)
 {
-    if(lv_scr_act()!=home || !charge || charge>=100) return;
+    if(!layout->wave || lv_scr_act()!=home || !charge || charge>=100) return;
     (void)timer;
     phase=(phase+6)%360;
     lv_area_t band;
@@ -717,6 +750,16 @@ static void water_draw(lv_event_t *event)
     }
 }
 
+#include "ui/classic/home.inc"
+#include "ui/apple/home.inc"
+static const home_page *const home_pages[UI_STYLE_COUNT]={
+ [UI_CLASSIC]=&classic_home, [UI_APPLE]=&apple_home
+};
+
+static void draw_charge(lv_event_t *e){layout->draw_charge(e);}
+static void draw_port_background(lv_event_t *e){
+ if(layout->port_background)layout->port_background(e);
+}
 void solis_soc(unsigned n)
 {
     n=LV_MIN(n,101u);
@@ -727,15 +770,22 @@ void solis_soc(unsigned n)
     else lv_label_set_text_fmt(g_scui.cap_val[0],"%u%%",charge);
     lv_obj_invalidate(orb);
 }
-enum { PORT_WIDTH=116 };
-static lv_obj_t *idle_name[4], *port_temp[4], *port_mos[3];
+static void position_label(lv_obj_t *o,label_bounds b){
+ lv_obj_set_pos(o,b.x,b.y);
+ lv_obj_set_width(o,b.w);
+}
+static lv_obj_t *mos_temp[3], *ic_temp[3];
+static lv_obj_t *port_divider[4], *power_tag[2], *power_axis, *gear_button, *thermal;
 static void paint_port(int i){
  int c=direction[i]==0?GREEN:direction[i]==1?AMBER:SUB;
  lv_obj_t *dir=g_scui.ch_dir[i];
- lv_obj_set_width(dir,connected[i]?44:PORT_WIDTH);
- lv_obj_set_y(dir,connected[i]?6:10);
- if(connected[i])lv_obj_add_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
- else lv_obj_clear_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
+ if(connected[i]){
+  position_label(dir,layout->port.direction);
+  lv_obj_set_style_text_font(dir,&home_OPPO_12,0);
+ }else{
+  position_label(dir,(label_bounds){0,(101-home_OPPO_16.line_height)/2,PORT_WIDTH});
+  lv_obj_set_style_text_font(dir,&home_OPPO_16,0);
+ }
  lv_obj_t *data[]={g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
  for(int j=0;j<4;j++){
   if(connected[i])lv_obj_clear_flag(data[j],LV_OBJ_FLAG_HIDDEN);
@@ -772,7 +822,7 @@ xt30_sample_t solis_xt30_card(void){
  return s;
 }
 static bool fan_running;
-static lv_obj_t *net,*net_dir,*net_source,*eta_clock,*q_temp[3][2],*fan_label,*fan_mark;
+static lv_obj_t *battery_watts,*net_dir,*net_source,*eta_clock,*fan_label,*fan_mark;
 static int net_role=SUB;
 
 static void paint_status(void){
@@ -782,14 +832,14 @@ static void paint_status(void){
  lv_obj_set_style_text_color(net_dir,sol(net_role),0);
 }
 
-static void sensor_text(lv_obj_t *label,const char *source,int degrees){
- char buf[20];
- if(degrees>0 && degrees<200)snprintf(buf,sizeof buf,"%s %d°",source,degrees);
- else snprintf(buf,sizeof buf,"%s NA",source);
- home_text(label,buf);
+// Match the port cards: tenths up to 99.9 W, then round to whole watts.
+static void format_pack_power(char *buf,size_t size,float watts,bool valid){
+ if(!valid){snprintf(buf,size,"--");return;}
+ unsigned tenths=(unsigned)((watts<0?-watts:watts)*10+0.5f);
+ if(tenths>=1000)snprintf(buf,size,"%uW",(tenths+5)/10);
+ else snprintf(buf,size,"%u.%uW",tenths/10,tenths%10);
 }
-
-void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],int core_tenths,bool fan){
+void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned health,const int ntc[6],const int ic[3],bool fan){
  char buf[40];
  bool active=valid && (watts>0.1f || watts< -0.1f);
  int old_role=net_role;
@@ -799,11 +849,14 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
 #else
  pack_missing=xt30_internal() && !measured && !valid;
 #endif
- home_text(net_source,measured?LV_SYMBOL_BATTERY_2:xt30_internal()?"XT30":"EST");
+ home_text(net_source,measured?"BAT":xt30_internal()?"XT30":"EST");
  home_text(net_dir,!active?"":watts>0?"IN":"OUT");
- if(!valid)strcpy(buf,"--");
- else snprintf(buf,sizeof(buf),"%.1fW",watts<0?-watts:watts);
- home_text(net,buf);
+ // Battery-side V * I only. Port sums have their own labels and histories.
+ format_pack_power(buf,sizeof buf,watts,valid);
+ const lv_font_t *power_font=strlen(buf)>5?&home_montserrat_16:&home_montserrat_24;
+ if(lv_obj_get_style_text_font(battery_watts,0)!=power_font)
+  lv_obj_set_style_text_font(battery_watts,power_font,0);
+ home_text(battery_watts,buf);
 #if BQ_DETAILS
  eta_minutes=minutes;
 #else
@@ -820,22 +873,19 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  }
  home_text(g_scui.cap_val[4],buf);
  if(timed)lv_obj_set_x(eta_clock,229-lv_txt_get_width(buf,strlen(buf),&home_OPPO_12,0,LV_TEXT_FLAG_NONE));
- // Same wiring as the sensor detail page: Q1A=NTC6 ... Q3B=NTC1.
+ // Q1A=NTC6 ... Q3B=NTC1. The detail page retains each reading.
  for(int i=0;i<3;i++){
-  int pair=0;
+  int peak=0;
   for(int k=0;k<2;k++){
    int t=ntc[5-2*i-k];
-   if(t>0 && t<2000){
-    if(t>pair)pair=t;
-    snprintf(buf,sizeof buf,"%d.%d",t/10,t%10);
-    home_text(q_temp[i][k],buf);
-   }else home_text(q_temp[i][k],"NA");
+   if(t>peak && t<2000)peak=t;
   }
-  sensor_text(port_temp[i],"IC",ic[i]);
-  sensor_text(port_mos[i],"MOS",pair/10);
+  if(peak)snprintf(buf,sizeof buf,"%d.%d",peak/10,peak%10);
+  home_text(mos_temp[i],peak?buf:"NA");
+  bool ok=ic[i]>0 && ic[i]<200;
+  if(ok)snprintf(buf,sizeof buf,"%d",ic[i]);
+  home_text(ic_temp[i],ok?buf:"NA");
  }
- // XT30 has no dedicated NTC. Identify this board reading explicitly.
- sensor_text(port_temp[3],"MCU",core_tenths/10);
  home_text(fan_label,fan?"ON":"OFF");
  bool changed=fan_running!=fan || old_role!=net_role;
  fan_running=fan;
@@ -850,6 +900,21 @@ void solis_recording(bool on){
 }
 static lv_point_t points[2][60];
 static unsigned history[2][60],filled;
+static void update_traces(bool growing){
+ unsigned peak=100;
+ for(int i=0;i<2;i++)for(int j=0;j<60;j++)if(history[i][j]>peak)peak=history[i][j];
+ for(int i=0;i<2;i++){
+  bool changed=growing;
+  for(unsigned j=60-filled;j<60;j++){
+   int height=layout->trace_height;
+   int y=height+1-history[i][j]*height/peak;
+   if(points[i][j].y!=y)changed=true;
+   points[i][j].x=j*103/59;
+   points[i][j].y=y;
+  }
+  if(changed && filled>1)lv_line_set_points(traces[i],points[i]+60-filled,filled);
+ }
+}
 void solis_totals(float input,float output){
  static uint32_t last;
  static bool previous_role;
@@ -874,18 +939,53 @@ void solis_totals(float input,float output){
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
   history[i][59]=v;
  }
- unsigned peak=100;
- for(int i=0;i<2;i++)for(int j=0;j<60;j++)if(history[i][j]>peak)peak=history[i][j];
+ update_traces(growing);
+}
+
+static lv_obj_t *home_panel(lv_obj_t *parent,panel_bounds b,int color){
+ return box(parent,b.x,b.y,b.w,b.h,b.radius,color);
+}
+static void position_panel(lv_obj_t *o,panel_bounds b){
+ lv_obj_set_pos(o,b.x,b.y);
+ lv_obj_set_size(o,b.w,b.h);
+ lv_obj_set_style_radius(o,b.radius,0);
+}
+// Reuse live LVGL objects and the same histories, subscriptions and callbacks.
+// No layout is allowed to move the four touch areas on the physical port strip.
+static void arrange_home(void){
+ layout=home_pages[style_id];
+ position_panel(metrics,layout->battery);
+ position_panel(orb,layout->gauge);
+ position_label(g_scui.cap_val[0],layout->percent);
+ position_label(g_scui.cap_val[1],layout->capacity);
+ position_label(g_scui.cap_val[5],layout->voltage);
+#if BQ_DETAILS
+ position_label(home_current,layout->current);
+#endif
+ position_label(battery_watts,layout->watts);
+ position_panel(lv_obj_get_parent(totals[0]),layout->power);
+ position_panel(thermal,layout->heat);
+ position_panel(gear_button,layout->gear);
+ position_panel(power_axis,layout->divider);
+ lv_obj_set_pos(rec_dot,layout->record.x,layout->record.y);
  for(int i=0;i<2;i++){
-  bool changed=growing;
-  for(unsigned j=60-filled;j<60;j++){
-   int y=42-history[i][j]*41/peak;
-   if(points[i][j].y!=y)changed=true;
-   points[i][j].x=j*103/59;
-   points[i][j].y=y;
-  }
-  if(changed && filled>1)lv_line_set_points(traces[i],points[i]+60-filled,filled);
+  position_label(totals[i],layout->total[i]);
+  lv_obj_set_style_text_font(totals[i],layout->total_font,0);
+  lv_obj_set_pos(traces[i],layout->trace[i].x,layout->trace[i].y);
+  lv_obj_set_pos(power_tag[i],layout->tag[i].x,layout->tag[i].y);
+  lv_obj_set_style_radius(power_tag[i],layout->tag_radius,0);
  }
+ const port_layout *p=&layout->port;
+ lv_obj_set_style_bg_opa(ports,layout->port_background?0:255,0);
+ for(int i=0;i<4;i++){
+  lv_obj_set_style_radius(lv_obj_get_parent(g_scui.ch_dir[i]),layout->port_radius,0);
+  if(i)lv_obj_set_style_bg_opa(port_divider[i],layout->port_background?0:255,0);
+  position_label(g_scui.ch_pill[i],p->protocol);
+  lv_obj_set_y(g_scui.ch_p[i],p->power_y);
+  lv_obj_set_y(g_scui.ch_v[i],p->electrical_y);
+  lv_obj_set_y(g_scui.ch_i[i],p->electrical_y);
+ }
+ update_traces(true);
 }
 static void apply(void){
  refresh_palette();
@@ -899,7 +999,7 @@ static void apply(void){
  paint_status();
  lv_obj_set_style_bg_color(home,sol(PAPER),0);
  for(int i=0;i<2;i++)lv_obj_set_style_line_color(traces[i],sol(i?GREEN:AMBER),0);
- lv_obj_set_style_text_color(totals[0],solis_input_color(selected,surface),0);
+ lv_obj_set_style_text_color(totals[0],style_id==UI_CLASSIC?solis_input_color(selected,surface):sol(INK),0);
  for(int i=0;i<4;i++)paint_port(i);
  show_cells(cell_value,bq_status,true);
  lv_obj_report_style_change(NULL);
@@ -918,6 +1018,27 @@ void solis_set_balance(solis_balance_t b){
 #endif
 }
 #endif
+static void save_style(void){
+#ifndef SOLIS_NO_CONFIG
+ uint8_t *tag=g_sys_config.reserved_sleep;
+ tag[0]='U';
+ tag[1]=style_id==UI_APPLE?(night?2:1):(night?3:0);
+ sys_config_save();
+#endif
+}
+void solis_set_style(ui_style_id id){
+ if((unsigned)id>=UI_STYLE_COUNT || id==style_id)return;
+ style_id=id;
+ arrange_home();
+ apply();
+ save_style();
+}
+void solis_set_night(bool dark){
+ if(style_id!=UI_APPLE || night==dark)return;
+ night=dark;
+ apply();
+ save_style();
+}
 static uint8_t theme_code(void){
 #if SOLIS_DEV_MODE
  if(selected==SOLIS_CLAY && solis_white_editable(surface) && white_index)
@@ -945,7 +1066,7 @@ void solis_set_surface(unsigned index){
 }
 #endif
 void solis_set_theme(solis_theme_t theme){
- if((unsigned)theme>=SOLIS_THEMES || theme==selected)return;
+ if(style_id!=UI_CLASSIC || (unsigned)theme>=SOLIS_THEMES || theme==selected)return;
  selected=theme;
  apply();
 #ifndef SOLIS_NO_CONFIG
@@ -973,13 +1094,15 @@ void check_theme_config(void){
 #if SOLIS_DEV_MODE
  assert(solis_gray(255,(solis_balance_t){0,0}).full==0xffff);
 #endif
- for(int i=0;i<COUNT;i++)assert(sol(i).full==solis_swatch(selected,i).full);
+ for(int i=0;i<COUNT;i++)assert(sol(i).full==(style_id==UI_APPLE?solis_apple_color(night,i):solis_swatch(selected,i)).full);
  assert(decode_theme(0)==SOLIS_DAY && decode_theme(255)==SOLIS_DAY);
  assert(decode_theme(0xd2)==SOLIS_DAY && decode_theme(0xd3)==SOLIS_GRAPHITE);
  assert(decode_theme(0xd4)==SOLIS_WALNUT && decode_theme(0xd5)==SOLIS_GRAPHITE);
  assert(decode_theme(0xd6)==SOLIS_CLAY);
  assert(decode_theme(g_sys_config.reserved_future[16])==selected);
- assert(is_dark()==(selected==SOLIS_GRAPHITE || selected==SOLIS_WALNUT || selected==SOLIS_CARBON || selected==SOLIS_DUNE));
+ assert((style_code()==1 || style_code()==2)==(style_id==UI_APPLE));
+ assert((style_code()>=2)==night);
+ assert(is_dark()==(style_id==UI_APPLE?night:selected>=SOLIS_GRAPHITE));
 }
 #endif
 void screen_C_ui_build(lv_ui*ui){
@@ -988,6 +1111,8 @@ void screen_C_ui_build(lv_ui*ui){
 #ifndef SOLIS_NO_CONFIG
  uint8_t code=g_sys_config.reserved_future[16];
  selected=decode_theme(code);
+ style_id=style_code()==1 || style_code()==2 ? UI_APPLE : UI_CLASSIC;
+ night=style_code()>=2;
 #if SOLIS_DEV_MODE
  white_index=custom_white(code)?code&15:0;
  if(custom_white(code))surface=(code>>4)-10;
@@ -998,13 +1123,14 @@ void screen_C_ui_build(lv_ui*ui){
 #else
  balance=solis_default_balance;
 #endif
+ layout=home_pages[style_id];
  refresh_palette();
  lv_obj_t*root=home=ui->screen_C;
  lv_obj_remove_style_all(root);
  lv_obj_set_size(root,480,320);
  lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);
  lv_obj_set_style_bg_opa(root,255,0);
- lv_obj_t*b=metrics=box(root,8,6,194,201,14,PANEL);
+ lv_obj_t*b=metrics=home_panel(root,layout->battery,PANEL);
  lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);
 #if BQ_DETAILS
  lv_obj_add_event_cb(b,open_bq,LV_EVENT_CLICKED,NULL);
@@ -1012,9 +1138,9 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_add_event_cb(b,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)4);
 #endif
  charge=101;
- orb=box(b,10,9,ORB_SIZE,ORB_SIZE,0,PANEL);
+ orb=home_panel(b,layout->gauge,PANEL);
  lv_obj_set_style_bg_opa(orb,LV_OPA_TRANSP,0);
- lv_obj_add_event_cb(orb,water_draw,LV_EVENT_DRAW_MAIN,NULL);
+ lv_obj_add_event_cb(orb,draw_charge,LV_EVENT_DRAW_MAIN,NULL);
  lv_timer_create(wave_tick,WAVE_MS,NULL);
 
  g_scui.cap_val[0]=txt(b,10,35,82,30,INK,"--%",1);
@@ -1024,21 +1150,22 @@ void screen_C_ui_build(lv_ui*ui){
 #if BQ_DETAILS
  home_current=txt(b,96,41,90,16,INK,"--",1);
  lv_obj_set_style_text_font(home_current,&home_montserrat_16,0);
- g_scui.cap_val[1]=txt(b,96,69,90,12,SUB,"--",1);
 #else
- g_scui.cap_val[1]=txt(b,96,41,90,12,INK,"--",1);
- glyph(b,111,65,&heart_icon,GREEN);
- health_label=txt(b,133,64,52,16,INK,"--",0);
+ glyph(b,111,69,&heart_icon,GREEN);
+ health_label=txt(b,133,68,52,16,INK,"--",0);
 #endif
+ g_scui.cap_val[1]=txt(b,0,0,90,12,INK,"--",1);
+ battery_watts=txt(b,0,0,90,16,ACCENT,"--",1);
+ lv_obj_set_style_text_font(battery_watts,&home_montserrat_24,0);
  for(int i=2;i<=3;i++){
   g_scui.cap_val[i]=txt(b,0,0,1,12,SUB,"--",0);
   lv_obj_add_flag(g_scui.cap_val[i],LV_OBJ_FLAG_HIDDEN);
  }
  cell_grid(b);
- lv_obj_t *power=box(root,208,6,264,139,14,PANEL);
+ lv_obj_t *power=home_panel(root,layout->power,PANEL);
  lv_obj_add_flag(power,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(power,solis_chart,LV_EVENT_CLICKED,NULL);
- box(power,132,12,1,82,0,LINE);
+ power_axis=home_panel(power,layout->divider,LINE);
  for(int i=0;i<2;i++){
   int x=14+i*132;
   totals[i]=txt(power,x-10,5,124,30,INK,"0W",1);
@@ -1048,39 +1175,36 @@ void screen_C_ui_build(lv_ui*ui){
   lv_obj_set_style_line_width(traces[i],2,0);
   // Older samples pass behind the opaque tag. The current end stays visible.
   int w=i?36:26;
-  lv_obj_t *tag=box(power,x-2,51,w,18,4,SOFT);
+  lv_obj_t *tag=power_tag[i]=box(power,x-2,51,w,18,4,SOFT);
   txt(tag,0,1,w,12,i?GREEN:AMBER,i?"OUT":"IN",1);
  }
  rec_dot=box(power,128,87,9,9,5,RED);
  solis_recording(false);
  box(power,14,104,236,1,0,LINE);
- net_source=txt(power,4,114,36,12,INK,"",1);
+ net_source=txt(power,10,114,42,12,INK,"",1);
  lv_obj_set_style_text_font(net_source,&home_montserrat_12,0);
- net_dir=txt(power,42,114,32,12,SUB,"",0);
- net=txt(power,71,111,78,16,INK,"--",0);
+ net_dir=txt(power,60,114,39,12,SUB,"",0);
+
  eta_clock=glyph(power,157,113,&clock_icon,SUB);
  lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
  g_scui.cap_val[4]=txt(power,149,114,101,12,SUB,"--",2);
- lv_obj_t *heat=box(root,208,151,208,56,12,PANEL);
+ lv_obj_t *heat=thermal=home_panel(root,layout->heat,PANEL);
  lv_obj_add_flag(heat,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(heat,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)3);
- lv_obj_t *unit=txt(heat,2,2,26,12,SUB,"°C",1);
- lv_obj_set_style_text_font(unit,&home_montserrat_12,0);
- txt(heat,3,19,24,12,SUB,"A",1);
- txt(heat,3,36,24,12,SUB,"B",1);
+ text_leaf(heat,2,2,36,&home_montserrat_12,SUB,"°C",1,true);
+ txt(heat,2,19,36,12,SUB,"MOS",1);
+ txt(heat,2,36,36,12,SUB,"IC",1);
  const char *names[]={"Q1","Q2","Q3"};
  for(int i=0;i<3;i++){
-  int x=25+i*48;
-  txt(heat,x,2,48,12,SUB,names[i],1);
-  for(int k=0;k<2;k++){
-   q_temp[i][k]=txt(heat,x,17+17*k,48,12,INK,"--",1);
-   lv_obj_set_style_text_font(q_temp[i][k],&home_montserrat_14,0);
-  }
+  int x=38+i*44;
+  txt(heat,x,2,44,12,SUB,names[i],1);
+  mos_temp[i]=text_leaf(heat,x,17,44,&home_montserrat_14,INK,"--",1,true);
+  ic_temp[i]=text_leaf(heat,x,34,44,&home_montserrat_14,INK,"--",1,true);
  }
  box(heat,171,8,1,40,0,LINE);
  fan_mark=glyph(heat,180,9,&fan_icon,SUB);
  fan_label=txt(heat,172,32,36,12,SUB,"--",1);
- lv_obj_t *gear=box(root,422,151,50,56,12,SOFT);
+ lv_obj_t *gear=gear_button=home_panel(root,layout->gear,SOFT);
  lv_obj_add_flag(gear,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(gear,settings_btn_cb,LV_EVENT_CLICKED,NULL);
  lv_obj_t *icon=lv_label_create(gear);
@@ -1088,7 +1212,7 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_set_style_text_font(icon,&lv_font_montserrat_16,0);
  lv_obj_add_style(icon,&fg[ACCENT],0);lv_obj_center(icon);
  lv_obj_t*r=ports=box(root,8,213,464,101,12,PANEL);
- const char *port_names[]={"USB1","USB2","USB3","XT30"};
+ lv_obj_add_event_cb(r,draw_port_background,LV_EVENT_DRAW_MAIN,NULL);
  for(int i=0;i<4;i++){
   int w=PORT_WIDTH;
   lv_obj_t *row=box(r,i*w,0,w,101,0,SOFT);
@@ -1097,25 +1221,14 @@ void screen_C_ui_build(lv_ui*ui){
   lv_obj_add_flag(row,LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(row,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)i);
   direction[i]=2;connected[i]=0;
-  if(i)box(row,0,9,1,83,0,LINE);
-  if(i<3){
-   port_temp[i]=txt(row,0,79,53,12,SUB,"IC NA",1);
-   port_mos[i]=txt(row,53,79,w-53,12,SUB,"MOS NA",1);
-   lv_obj_set_style_text_font(port_temp[i],&home_montserrat_12,0);
-   lv_obj_set_style_text_font(port_mos[i],&home_montserrat_12,0);
-  }else{
-   port_temp[i]=txt(row,0,79,w,12,SUB,"MCU NA",1);
-   lv_obj_set_style_text_font(port_temp[i],&home_montserrat_12,0);
-  }
-  idle_name[i]=txt(row,0,32,w,16,SUB,port_names[i],1);
-  lv_obj_set_style_text_font(idle_name[i],&home_montserrat_24,0);
-  g_scui.ch_dir[i]=txt(row,0,6,w,12,SUB,"IDLE",1);
-  g_scui.ch_pill[i]=txt(row,44,6,w-46,12,SUB,"",1);
-  g_scui.ch_p[i]=txt(row,0,24,w,16,INK,"--.-W",1);
-  lv_obj_set_style_text_font(g_scui.ch_p[i],&home_montserrat_24,0);
-  g_scui.ch_v[i]=txt(row,0,56,w/2,12,INK,"--.-V",1);
-  g_scui.ch_i[i]=txt(row,w/2,56,w/2,12,INK,"--.-A",1);
+  if(i)port_divider[i]=box(row,0,9,1,83,0,LINE);
+  g_scui.ch_dir[i]=txt(row,0,0,w,12,SUB,"IDLE",1);
+  g_scui.ch_pill[i]=txt(row,0,0,w,12,SUB,"",1);
+  g_scui.ch_p[i]=text_leaf(row,0,0,w,&lv_font_OPPO_30,INK,"--.-W",1,true);
+  g_scui.ch_v[i]=text_leaf(row,0,0,w/2,&home_montserrat_14,INK,"--.-V",1,true);
+  g_scui.ch_i[i]=text_leaf(row,w/2,0,w/2,&home_montserrat_14,INK,"--.-A",1,true);
  }
+ arrange_home();
  apply();
 #ifdef SOLIS_SIM
  lv_obj_update_layout(home);
@@ -1124,7 +1237,12 @@ void screen_C_ui_build(lv_ui*ui){
   if(v<1000)snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   else snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
   assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_OPPO_30,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH-8);
  }
+ assert(lv_txt_get_width("88.8V",5,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH/2-6);
+ assert(lv_txt_get_width("8.88A",5,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH/2-6);
+ assert(lv_txt_get_width("188.8",5,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=44);
+ assert(lv_txt_get_width("reserved",8,&home_OPPO_12,0,LV_TEXT_FLAG_NONE)<=layout->port.protocol.w);
  assert(lv_indev_search_obj(home,&(lv_point_t){231,65})==power);
  assert(lv_indev_search_obj(home,&(lv_point_t){370,65})==power);
  assert(lv_indev_search_obj(home,&(lv_point_t){263,74})==power);
@@ -1134,34 +1252,83 @@ void screen_C_ui_build(lv_ui*ui){
 }
 #ifdef SOLIS_SIM
 void check_missing_temp(void){
- solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},0,false);
- const char *sample[]={"48.2","51.0","NA","41.5","NA","NA"};
- for(int i=0;i<6;i++)assert(!strcmp(lv_label_get_text(q_temp[i/2][i%2]),sample[i]));
+ solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},false);
+ const char *mos[]={"51.0","41.5","NA"},*ic[]={"41","NA","NA"};
+ for(int i=0;i<3;i++){
+  assert(!strcmp(lv_label_get_text(mos_temp[i]),mos[i]));
+  assert(!strcmp(lv_label_get_text(ic_temp[i]),ic[i]));
+ }
  assert(!strcmp(lv_label_get_text(fan_label),"OFF"));
- assert(!strcmp(lv_label_get_text(port_temp[1]),"IC NA"));
- assert(!strcmp(lv_label_get_text(port_temp[2]),"IC NA"));
- assert(!strcmp(lv_label_get_text(port_mos[0]),"MOS 51°"));
- assert(!strcmp(lv_label_get_text(port_mos[1]),"MOS 41°"));
- assert(!strcmp(lv_label_get_text(port_mos[2]),"MOS NA"));
- assert(!strcmp(lv_label_get_text(port_temp[3]),"MCU NA"));
+}
+void verify_pack_power(void){
+ const int temperatures[6]={385,371,462,440,408,437},ic[3]={41,51,39};
+ assert(lv_obj_get_parent(battery_watts)==metrics);
+ lv_obj_update_layout(home);
+ lv_area_t watts,volts;
+ lv_obj_get_coords(battery_watts,&watts);
+ lv_obj_get_coords(g_scui.cap_val[5],&volts);
+ assert(watts.y2<volts.y1 && lv_obj_get_style_text_font(battery_watts,0)==&home_montserrat_24);
+#if BQ_DETAILS
+ lv_area_t amps;
+ lv_obj_get_coords(home_current,&amps);
+ assert(volts.y2<amps.y1);
+#endif
+ for(int v=0;v<=3000;v++){
+  char text[16];
+  format_pack_power(text,sizeof text,v*0.1f,true);
+  assert(lv_txt_get_width(text,strlen(text),&home_montserrat_24,0,LV_TEXT_FLAG_NONE)<=layout->watts.w);
+ }
+ solis_live(300,true,true,10,98,temperatures,ic,true);
+ assert(!strcmp(lv_label_get_text(battery_watts),"300W"));
+ solis_live(13.4f,true,true,68,98,temperatures,ic,true);
+ assert(lv_obj_get_parent(g_scui.cap_val[1])==metrics);
+ assert(!strcmp(lv_label_get_text(totals[0]),"100W"));
+ assert(!strcmp(lv_label_get_text(totals[1]),"83.0W"));
+ assert(!strcmp(lv_label_get_text(battery_watts),"13.4W"));
+ solis_live(-69.26f,true,true,30,98,temperatures,ic,true);
+ assert(!strcmp(lv_label_get_text(battery_watts),"69.3W"));
+ assert(!strcmp(lv_label_get_text(net_dir),"OUT"));
+ solis_live(0,true,false,0,98,temperatures,ic,true);
+ assert(!strcmp(lv_label_get_text(battery_watts),"--"));
+ assert(!strcmp(lv_label_get_text(totals[0]),"100W"));
+ solis_live(13.4f,true,true,68,98,temperatures,ic,true);
+ assert(!strcmp(lv_label_get_text(net_dir),"IN"));
 }
 void verify_ports(unsigned mask){
  lv_obj_update_layout(home);
+ assert(lv_indev_search_obj(home,&(lv_point_t){379,188})==thermal);
+ assert(lv_indev_search_obj(home,&(lv_point_t){448,181})==gear_button);
+ assert(lv_indev_search_obj(home,&(lv_point_t){310,80})==lv_obj_get_parent(totals[0]));
  for(int i=0;i<4;i++){
   bool active=(mask&(1u<<i))!=0;
-  lv_obj_t *tile=lv_obj_get_parent(idle_name[i]);
-  assert(lv_obj_has_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN)==active);
+  lv_obj_t *tile=lv_obj_get_parent(g_scui.ch_dir[i]);
+  assert(!lv_obj_has_flag(g_scui.ch_dir[i],LV_OBJ_FLAG_HIDDEN));
   lv_obj_t *data[]={g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
   for(int j=0;j<4;j++)assert(lv_obj_has_flag(data[j],LV_OBJ_FLAG_HIDDEN)!=active);
-  if(i==3)assert(!strcmp(lv_label_get_text(port_temp[i]),"MCU 42°"));
-  else {
-   const char *ics[]={"IC 41°","IC 51°","IC 39°"};
-   const char *mos[]={"MOS 43°","MOS 46°","MOS 38°"};
-   assert(!strcmp(lv_label_get_text(port_temp[i]),ics[i]));
-   assert(!strcmp(lv_label_get_text(port_mos[i]),mos[i]));
+  if(i<3){
+   const char *ics[]={"41","51","39"},*mos[]={"43.7","46.2","38.5"};
+   assert(lv_obj_get_parent(mos_temp[i])==thermal && lv_obj_get_parent(ic_temp[i])==thermal);
+   assert(!strcmp(lv_label_get_text(ic_temp[i]),ics[i]));
+   assert(!strcmp(lv_label_get_text(mos_temp[i]),mos[i]));
   }
-  assert(lv_indev_search_obj(home,&(lv_point_t){8+i*PORT_WIDTH+58,256})==tile);
-  assert(lv_indev_search_obj(home,&(lv_point_t){8+i*PORT_WIDTH+72,298})==tile);
+  if(active){
+   lv_area_t power,voltage,dir,protocol;
+   lv_obj_get_coords(data[0],&power);
+   lv_obj_get_coords(data[1],&protocol);
+   lv_obj_get_coords(data[2],&voltage);
+   lv_obj_get_coords(g_scui.ch_dir[i],&dir);
+   assert(power.y2<voltage.y1 && dir.x2<protocol.x1);
+   assert(dir.y2<power.y1 || dir.y1>voltage.y2);
+   assert(protocol.y1==dir.y1 && protocol.y2==dir.y2);
+  }
+  // Check both sides of every physical port boundary in both styles.
+  int x=8+i*116;
+  lv_area_t r;
+  lv_obj_get_coords(tile,&r);
+  assert(r.x1==x && r.x2==x+115 && r.y1==213 && r.y2==313);
+  assert(lv_indev_search_obj(home,&(lv_point_t){x,256})==tile);
+  assert(lv_indev_search_obj(home,&(lv_point_t){x+115,256})==tile);
+  assert(lv_indev_search_obj(home,&(lv_point_t){x+58,298})==tile);
  }
 }
 #endif

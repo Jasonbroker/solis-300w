@@ -115,7 +115,7 @@ static lv_obj_t *box(lv_obj_t *parent,int x,int y,int w,int h,int bg){
     lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_pos(o,x,y);
     lv_obj_set_size(o,w,h);
-    lv_obj_set_style_radius(o,h>16?10:0,0);
+    lv_obj_set_style_radius(o,h>16?solis_controls()->config_radius:0,0);
     lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
     lv_obj_set_style_bg_color(o,sol(bg),0);
     return o;

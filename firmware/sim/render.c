@@ -59,7 +59,7 @@ static void bench_home(void){
  for(unsigned scenario=0;scenario<3;scenario++){
   solis_soc(scenario?78:100);
   for(unsigned j=0;j<60;j++){lv_tick_inc(500);solis_totals(18,4);}
-  solis_live(14,true,true,68,98,ntc,ic,428,true);
+  solis_live(14,true,true,68,98,ntc,ic,true);
   solis_home_cells(592);
   lv_timer_handler();lv_refr_now(NULL);
   pixels_sent=flushes=0;
@@ -70,7 +70,7 @@ static void bench_home(void){
    int delta=scenario==2?(tick/400)%5:0;
    if(tick%400==0){
     g_bq_cell_mv[0]=3940+delta;
-    solis_live(14+delta*0.1f,true,true,68,98,ntc,ic,428,true);
+    solis_live(14+delta*0.1f,true,true,68,98,ntc,ic,true);
     solis_home_cells(592+delta*5);
    }
    if(tick%500==0)solis_totals(18+delta*0.1f,4);
@@ -84,6 +84,11 @@ static void bench_home(void){
 }
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
 int main(int argc,char **argv){
+ if(argc==4){
+  unsigned tag=strtoul(argv[3],NULL,0);
+  g_sys_config.reserved_sleep[0]=tag>>8;
+  g_sys_config.reserved_sleep[1]=tag;
+ }
  if(argc==6)g_sys_config.reserved_bri[0]=strtoul(argv[3],NULL,0);
  if(argc>=3)g_sys_config.reserved_future[16]=strtoul(argv[1],NULL,0);
  lv_init();lv_disp_draw_buf_t db;
@@ -98,6 +103,9 @@ int main(int argc,char **argv){
  if(argc==2 && !strcmp(argv[1],"--slices")){check_slices();return 0;}
 #endif
  if(argc>=3){
+  unsigned tag=argc==4?strtoul(argv[3],NULL,0):0;
+  if((solis_style()==UI_APPLE)!=(tag==0x5501 || tag==0x5502))abort();
+  if(solis_night()!=(tag==0x5502 || tag==0x5503))abort();
   solis_balance_t active=solis_get_balance();
   if(argc==6 && (active.blue!=atoi(argv[4]) || active.green!=atoi(argv[5])))abort();
   lv_refr_now(NULL);
@@ -110,7 +118,7 @@ int main(int argc,char **argv){
  }
  const char*bat[]={"78%","9360mAh","126","98%","1h08m","23.64V"};
  for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
- solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+ solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
  if(argc==2 && !strcmp(argv[1],"--home-bench")){bench_home();return 0;}
  run_pages();
 }
@@ -138,7 +146,7 @@ void snap(const char*name){
 #ifdef SOLIS_DEV_SLOT
  // Replay a complete sliced refresh at the same tick, with the actual
  // display buffer size. Compare against the unsliced LVGL reference.
- if(!strncmp(name,"battery",7)||!strcmp(name,"archive")||!strcmp(name,"fault")||!strncmp(name,"cells",5)){
+ if(!strcmp(name,"apple-home")||!strncmp(name,"battery",7)||!strcmp(name,"archive")||!strcmp(name,"fault")||!strncmp(name,"cells",5)){
   static lv_color_t expected[480*320];
   lv_disp_t *d=lv_disp_get_default();
   memcpy(expected,pix,sizeof pix);
@@ -199,7 +207,7 @@ void check_water(void){
   lv_label_set_text_fmt(g_scui.cap_val[1],"%umAh",n*120);
   lv_label_set_text_fmt(g_scui.cap_val[5],"%u.%02uV",mv*6/1000,mv*6/10%100);
   for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv+((int[]){0,2,1,-2,0,-1})[i];
-  solis_live(n==100?0:13.4f,true,true,(100-n)*68/22,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+  solis_live(n==100?0:13.4f,true,true,(100-n)*68/22,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
   solis_home_cells(567);
   snap(samples[j].name);
   if(n && n<100)capture_water(samples[j].name);
@@ -227,7 +235,7 @@ static void port_sample(unsigned mask){
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
   {104,94,80,9,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
-  {17,268,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
+  {17,281,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
  for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){
@@ -260,7 +268,7 @@ void color_reference(void){
  lv_label_set_text(g_scui.cap_val[1],"8100mAh");
  lv_label_set_text(g_scui.cap_val[2],"0");
  lv_label_set_text(g_scui.cap_val[5],"15.71V");
- solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},428,true);
+ solis_live(0,false,true,0,100,(int[]){390,370,354,330,326,342},(int[]){33,35,35},true);
  solis_home_cells(0);
  if(solis_theme()==SOLIS_CLAY){
 #if SOLIS_DEV_MODE
@@ -298,6 +306,20 @@ void color_reference(void){
  lv_label_set_text(g_scui.cap_val[5],"23.64V");
 }
 
+static void check_masks(void){
+ for(int mask=0;mask<16;mask++){
+  port_sample(mask);
+  verify_ports(mask);
+ }
+ port_sample(7);
+}
+void check_apple_ports(void){
+ check_masks();
+ lv_label_set_text(g_scui.cap_val[1],"12000mAh");solis_soc(100);snap("apple-full");
+ lv_label_set_text(g_scui.cap_val[1],"0mAh");solis_soc(0);snap("apple-empty");
+ lv_label_set_text(g_scui.cap_val[1],"--");solis_soc(101);snap("apple-unknown");
+ lv_label_set_text(g_scui.cap_val[1],"9360mAh");solis_soc(78);
+}
 void check_port_states(void){
  check_missing_temp();
  static const struct {int mask;const char *name;float in,out,bat;} scenarios[]={
@@ -310,11 +332,11 @@ void check_port_states(void){
    float load=j<18?0.45f:j<40?0.7f:1.0f;
    solis_totals(scenarios[i].in*load,scenarios[i].out*load);
   }
-  solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+  solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
   snap(scenarios[i].name);
   verify_ports(scenarios[i].mask);
  }
- port_sample(7);
+ check_masks();
  for(int i=0;i<60;i++){
   lv_tick_inc(500);
   solis_totals(i<15?25:i<29?62:100,i<20?18:i<36?45:83);
@@ -332,7 +354,7 @@ void check_internal_home(void){
  }
  xt30_publish(23640000,-2930000);
  solis_xt30_card();
- solis_live(-2.93f*23.64f,false,true,183,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},428,true);
+ solis_live(-2.93f*23.64f,false,true,183,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
  solis_home_cells(-2930);
  snap("internal-home");
  g_sys_config.bq_connected=1;
