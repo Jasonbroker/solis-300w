@@ -11,6 +11,7 @@ void check_ports(void);
 void verify_cells(unsigned,unsigned,const char*);
 void tap_cell_strip(void);
 void check_water(void);
+void water_bounds(lv_area_t *);
 void next_theme(void);
 void check_theme_config(void);
 extern unsigned sim_config_saves;

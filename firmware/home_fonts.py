@@ -7,7 +7,7 @@ SUBSETS = {
     "OPPO_12": "".join(map(chr, range(33, 123))),
     "OPPO_16": digits + ".%W-",
     "montserrat_12": digits + "-ACEMNIOSTU°",
-    "montserrat_14": digits + ".NAV-",
+    "montserrat_14": digits + ".NAVmh-",
     "montserrat_16": digits + ".VW-",
     "montserrat_24": digits + ".%WXTSUB-",
     "montserrat_36": digits + ".W-",

@@ -350,10 +350,10 @@ static void home_battery(bool online,int valid,int min,int max,int wireless){
             visibility(id_label[i],i<n);visibility(cell_value[i],i<n);
             if(n<=3){
                 int w=174/n,x=w*i;
-                lv_obj_set_pos(id_label[i],x,11);lv_obj_set_width(id_label[i],w);
-                lv_obj_set_pos(cell_value[i],x,37);lv_obj_set_width(cell_value[i],w);
+                lv_obj_set_pos(id_label[i],x,9);lv_obj_set_width(id_label[i],w);
+                lv_obj_set_pos(cell_value[i],x,33);lv_obj_set_width(cell_value[i],w);
             }else{
-                int x=5+87*(i%2),y=2+(i/2)*22;
+                int x=5+87*(i%2),y=1+(i/2)*20;
                 lv_obj_set_pos(id_label[i],x,y);lv_obj_set_width(id_label[i],20);
                 lv_obj_set_pos(cell_value[i],x+21,y);lv_obj_set_width(cell_value[i],56);
             }
@@ -469,7 +469,7 @@ void solis_detail_cells(lv_obj_t *const values[6],lv_obj_t *status)
 
 static void cell_grid(lv_obj_t *battery)
 {
-    lv_obj_t *inset=box(battery,8,102,178,103,10,INSET);
+    lv_obj_t *inset=box(battery,8,110,178,95,10,INSET);
 #if BQ_DETAILS
     direction_badge=box(inset,8,9,11,11,2,SUB);
     flow_text=txt(inset,24,6,31,12,INK,"",0);
@@ -478,12 +478,12 @@ static void cell_grid(lv_obj_t *battery)
     box(inset,130,8,1,13,0,LINE);
     bq_status=txt(inset,131,6,46,12,INK,"--",1);
     box(inset,8,28,162,1,0,LINE);
-    cell_strip=box(inset,2,31,174,70,0,INSET);
-    fallback=box(inset,2,31,174,70,0,INSET);
+    cell_strip=box(inset,2,30,174,64,0,INSET);
+    fallback=box(inset,2,30,174,64,0,INSET);
     txt(fallback,9,8,80,12,SUB,"Cell avg",0);
     estimated=txt(fallback,85,6,80,16,INK,"--",2);
-    txt(fallback,9,40,80,12,SUB,"Cycles",0);
-    cycles=txt(fallback,90,38,75,16,INK,"--",2);
+    txt(fallback,9,36,80,12,SUB,"Cycles",0);
+    cycles=txt(fallback,90,34,75,16,INK,"--",2);
     for(int i=0;i<6;i++){
         char id[5];snprintf(id,sizeof id,"C%d",i+1);
         id_label[i]=txt(cell_strip,0,0,20,12,SUB,id,1);
@@ -494,8 +494,8 @@ static void cell_grid(lv_obj_t *battery)
     lv_obj_add_flag(spread_mark,LV_OBJ_FLAG_HIDDEN);
     bq_status=txt(inset,0,5,178,12,INK,"BQ --",1);
     box(inset,10,25,158,1,0,LINE);
-    cell_strip=box(inset,2,30,174,70,0,INSET);
-    fallback=box(inset,2,30,174,70,0,INSET);
+    cell_strip=box(inset,2,28,174,63,0,INSET);
+    fallback=box(inset,2,28,174,63,0,INSET);
     txt(fallback,9,8,80,12,SUB,"Cycles",0);
     cycles=txt(fallback,90,8,75,12,INK,"--",2);
     txt(fallback,9,35,80,12,SUB,"EST",0);
@@ -503,7 +503,7 @@ static void cell_grid(lv_obj_t *battery)
     for(int i=0;i<6;i++){
         char id[5];
         snprintf(id,sizeof(id),"C%d",i+1);
-        int x=6+i%2*87, y=3+i/2*22;
+        int x=6+i%2*87, y=3+i/2*21;
         txt(cell_strip,x,y,20,12,SUB,id,0);
         cell_value[i]=txt(cell_strip,x+20,y,55,12,SUB,"--",2);
     }
@@ -627,7 +627,7 @@ static void wave_tick(lv_timer_t *timer)
 // pattern anchored to the orb across partial redraws and DMA strips.
 static void water_body(lv_draw_ctx_t *ctx,lv_area_t area,lv_color_t water){
     static const uint8_t rank[4][4]={{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
-    static lv_color_t row[ORB_SIZE]; // 164 bytes shared by synchronous LVGL software draws
+    static lv_color_t row[ORB_SIZE]; // Shared by synchronous LVGL software draws
     const lv_area_t *saved=ctx->clip_area;
     lv_area_t clip;
     if(!_lv_area_intersect(&clip,&area,saved))return;
@@ -676,7 +676,7 @@ static void water_draw(lv_event_t *event)
     int amp=LV_MIN(WAVE_HEIGHT,LV_MIN(level,ORB_SIZE-level));
     if(amp && ctx->clip_area->y2>=line-amp && ctx->clip_area->y1<line+amp){
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-        // Submit one mask per layer instead of up to 328 one-column rectangles.
+        // Submit one mask per layer instead of drawing each column separately.
         // The software renderer clips against the DMA strip and applies the
         // same circle mask and RGB565 blend as the rest of the battery.
         static lv_opa_t alpha[2*WAVE_HEIGHT*ORB_SIZE];
@@ -746,7 +746,7 @@ static void water_draw(lv_event_t *event)
         glint.width=3;
         glint.rounded=true;
         lv_point_t center={bounds.x1+ORB_SIZE/2,bounds.y1+ORB_SIZE/2};
-        lv_draw_arc(ctx,&glint,&center,36,218,245);
+        lv_draw_arc(ctx,&glint,&center,ORB_SIZE/2-5,218,245);
     }
 }
 
@@ -822,6 +822,14 @@ static bool fan_running;
 static lv_obj_t *battery_watts,*net_dir,*net_source,*eta_clock,*fan_label,*fan_mark;
 static int net_role=SUB;
 
+// Large digits and a smaller unit share one baseline and a single centered label.
+static lv_font_t pack_font;
+static bool pack_digit(const lv_font_t *font,lv_font_glyph_dsc_t *g,uint32_t cp,uint32_t next){
+ if(cp=='W' || !lv_font_OPPO_30.get_glyph_dsc(font,g,cp,next))return false;
+ if(next=='W')g->adv_w+=3;
+ return true;
+}
+
 static void paint_status(void){
  lv_color_t c=sol(fan_running?GREEN:SUB);
  lv_obj_set_style_img_recolor(fan_mark,c,0);
@@ -850,7 +858,7 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  home_text(net_dir,!active?"":watts>0?"IN":"OUT");
  // Battery-side V * I only. Port sums have their own labels and histories.
  format_pack_power(buf,sizeof buf,watts,valid);
- const lv_font_t *power_font=strlen(buf)>5?&home_montserrat_16:&home_montserrat_24;
+ const lv_font_t *power_font=strlen(buf)>5?&home_montserrat_16:&pack_font;
  if(lv_obj_get_style_text_font(battery_watts,0)!=power_font)
   lv_obj_set_style_text_font(battery_watts,power_font,0);
  home_text(battery_watts,buf);
@@ -1140,20 +1148,23 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_add_event_cb(orb,draw_charge,LV_EVENT_DRAW_MAIN,NULL);
  lv_timer_create(wave_tick,WAVE_MS,NULL);
 
- g_scui.cap_val[0]=txt(b,10,35,82,30,INK,"--%",1);
+ g_scui.cap_val[0]=txt(b,0,0,ORB_SIZE,16,INK,"--%",1);
  lv_obj_set_style_text_font(g_scui.cap_val[0],&home_montserrat_24,0);
+ box(b,94,90,1,14,0,LINE);
  g_scui.cap_val[5]=txt(b,96,15,90,16,INK,"--",1);
  lv_obj_set_style_text_font(g_scui.cap_val[5],&home_montserrat_16,0);
 #if BQ_DETAILS
  home_current=txt(b,96,41,90,16,INK,"--",1);
  lv_obj_set_style_text_font(home_current,&home_montserrat_16,0);
 #else
- glyph(b,111,72,&heart_icon,GREEN);
- health_label=txt(b,133,71,52,16,INK,"--",0);
+ glyph(b,115,88,&heart_icon,GREEN);
+ health_label=txt(b,137,87,52,16,INK,"--",0);
 #endif
- g_scui.cap_val[1]=txt(b,0,0,90,12,INK,"--",1);
- battery_watts=txt(b,0,0,90,16,ACCENT,"--",1);
- lv_obj_set_style_text_font(battery_watts,&home_montserrat_24,0);
+ g_scui.cap_val[1]=text_leaf(b,0,0,layout->capacity.w,&home_montserrat_14,SUB,"--",1,true);
+ pack_font=lv_font_OPPO_30;
+ pack_font.get_glyph_dsc=pack_digit;
+ pack_font.fallback=&home_montserrat_16;
+ battery_watts=text_leaf(b,0,0,layout->watts.w,&pack_font,ACCENT,"--",1,true);
  for(int i=2;i<=3;i++){
   g_scui.cap_val[i]=txt(b,0,0,1,12,SUB,"--",0);
   lv_obj_add_flag(g_scui.cap_val[i],LV_OBJ_FLAG_HIDDEN);
@@ -1253,6 +1264,11 @@ void screen_C_ui_build(lv_ui*ui){
 #endif
 }
 #ifdef SOLIS_SIM
+void water_bounds(lv_area_t *r){
+ assert(layout->wave);
+ lv_obj_get_coords(orb,r);
+ assert(lv_area_get_width(r)==ORB_SIZE && lv_area_get_height(r)==ORB_SIZE);
+}
 void check_missing_temp(void){
  solis_live(0,true,true,0,98,(int[]){-1,0,415,2500,510,482},(int[]){41,0,201},false);
  const char *mos[]={"51.0","41.5","NA"},*ic[]={"41","NA","NA"};
@@ -1266,22 +1282,32 @@ void verify_pack_power(void){
  const int temperatures[6]={385,371,462,440,408,437},ic[3]={41,51,39};
  assert(lv_obj_get_parent(battery_watts)==metrics);
  lv_obj_update_layout(home);
- lv_area_t watts,volts;
+ lv_area_t gauge,watts,volts,cells,capacity;
+ lv_obj_get_coords(g_scui.cap_val[1],&capacity);
+ lv_obj_get_coords(orb,&gauge);
+ lv_obj_get_coords(lv_obj_get_parent(cell_strip),&cells);
  lv_obj_get_coords(battery_watts,&watts);
  lv_obj_get_coords(g_scui.cap_val[5],&volts);
- assert(watts.y2<volts.y1 && lv_obj_get_style_text_font(battery_watts,0)==&home_montserrat_24);
+ assert(gauge.x2<watts.x1 && gauge.y2<cells.y1);
+ assert(lv_txt_get_width("100%",4,&home_montserrat_24,0,LV_TEXT_FLAG_NONE)<=layout->percent.w);
+ assert(lv_obj_get_style_text_font(battery_watts,0)==&pack_font);
+ assert(watts.y2<capacity.y1 && capacity.y2<volts.y1 && capacity.x1==watts.x1 && capacity.x2==watts.x2);
+ assert(lv_txt_get_width("88888mAh",8,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=layout->capacity.w);
 #if BQ_DETAILS
  lv_area_t amps;
  lv_obj_get_coords(home_current,&amps);
- assert(volts.y2<amps.y1);
+ assert(gauge.y2<volts.y1 && volts.y1==amps.y1 && volts.x2<amps.x1 && amps.y2<cells.y1);
 #endif
  for(int v=0;v<=3000;v++){
   char text[16];
   format_pack_power(text,sizeof text,v*0.1f,true);
-  assert(lv_txt_get_width(text,strlen(text),&home_montserrat_24,0,LV_TEXT_FLAG_NONE)<=layout->watts.w);
+  assert(lv_txt_get_width(text,strlen(text),&pack_font,0,LV_TEXT_FLAG_NONE)<=layout->watts.w);
  }
  solis_live(300,true,true,10,98,temperatures,ic,true);
  assert(!strcmp(lv_label_get_text(battery_watts),"300W"));
+ assert(lv_obj_get_style_text_font(battery_watts,0)==&pack_font);
+ solis_live(99.9f,true,true,10,98,temperatures,ic,true);
+ assert(!strcmp(lv_label_get_text(battery_watts),"99.9W"));
  solis_live(13.4f,true,true,68,98,temperatures,ic,true);
  assert(lv_obj_get_parent(g_scui.cap_val[1])==metrics);
  assert(!strcmp(lv_label_get_text(totals[0]),"100W"));

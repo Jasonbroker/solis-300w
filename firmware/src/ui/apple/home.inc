@@ -47,8 +47,8 @@ static void apple_port_cards(lv_event_t *e){
 static const home_page apple_home={
     .battery={8,6,194,213,20}, .power={208,6,264,144,20},
     .heat={208,156,208,63,17}, .gear={422,156,50,63,20},
-    .gauge={8,16,99,70}, .percent={8,27,92}, .capacity={8,56,92},
-    .watts={106,10,84}, .voltage={106,45,84}, .current={106,71,84},
+    .gauge={6,11,88,68}, .percent={6,30,81}, .capacity={95,55,96},
+    .watts={95,14,96}, .voltage={4,87,88}, .current={97,87,88},
     .draw_charge=apple_battery,
     .total={{46,8,102},{46,62,102}}, .total_font=&lv_font_OPPO_30,
     .tag={{7,18},{7,72}}, .tag_radius=9,

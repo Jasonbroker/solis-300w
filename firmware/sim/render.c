@@ -174,11 +174,14 @@ static void capture_water(const char *name){
  sprintf(path,"preview/%s-%s.rgb",modes[solis_theme()],name);
  FILE *f=fopen(path,"wb");
  if(!f)abort();
+ lv_area_t r;
+ water_bounds(&r);
+ fprintf(f,"%d %d %d %d\n",r.x1,r.y1,lv_area_get_width(&r),lv_area_get_height(&r));
  for(int frame=0;frame<60;frame++){
   lv_tick_inc(60);
   lv_timer_handler();
   lv_refr_now(NULL);
-  for(int y=15;y<97;y++)for(int x=18;x<100;x++){
+  for(int y=r.y1;y<=r.y2;y++)for(int x=r.x1;x<=r.x2;x++){
    unsigned v=lv_color_to32(pix[y*480+x]);
    fputc(v>>16,f);fputc(v>>8,f);fputc(v,f);
   }
@@ -234,8 +237,8 @@ static void port_sample(unsigned mask){
 // round edges, shadows, charts and the moving wave.
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
-  {104,94,80,9,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
-  {20,229,92,12,PANEL}, {97,148,25,34,INSET}, {432,164,30,8,SOFT}
+  {116,77,68,12,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
+  {20,229,92,12,PANEL}, {97,156,25,34,INSET}, {432,164,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
  for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){
