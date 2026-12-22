@@ -1,0 +1,51 @@
+.bar{grid-template-columns:1fr auto auto}
+.bar a:last-child{color:var(--rust)}
+.intro .wrap{padding:32px 0}
+.intro p,.visual p{color:#63584e;margin:0}
+.visual{display:grid;grid-template-columns:1.35fr 1fr;gap:5%;padding:36px 0;align-items:start}
+.visual h3{font-size:17px;margin:20px 0 5px}
+.visual p+p{margin-top:8px}
+.visual h3:first-of-type a{color:#006958}
+#photo,#pins{scroll-margin-top:84px}
+#views{display:flex;gap:6px;margin-bottom:12px}
+#views button,#clear,#query{background:white;border:1px solid #dcd3c8;border-radius:8px;padding:6px 10px;font-size:15px}
+#views button{flex:auto;white-space:nowrap}
+#views button[aria-pressed=true]{background:var(--rust);border-color:var(--rust);color:white;font-weight:650}
+#frame{position:relative;overflow:hidden;border-radius:12px;background:#f5f8fa}
+#frame img{max-width:none;width:100%}
+#frame.vertical{width:min(100%, max(320px, 42vh));margin:auto}
+#frame.cropped img{position:absolute}
+#locator{position:absolute;transform:translate(-50%,-50%);border:3px solid #ffce53;border-radius:50%;box-shadow:0 0 0 2px #362708, inset 0 0 0 1px #362708;aspect-ratio:1}
+#photo figcaption{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:nowrap;gap:12px;text-align:left;font-size:14px;color:var(--muted);margin-top:10px}
+#photo figcaption a{flex:none}
+.reference{border-top:1px solid var(--line);padding:28px 0 40px;max-width:840px}
+#filter{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0 10px}
+#query{min-width:0;flex:1;font:inherit}
+#count{font-size:14px;color:var(--muted)}
+#clear{color:var(--rust)}
+td:nth-child(-n+2){font:600 15px ui-monospace,monospace;white-space:nowrap}
+td a{display:inline-block;min-width:36px;line-height:30px}
+.candidate{background:#e5f7ef;color:#005745}
+.debug{background:#fff2d8}
+@media(max-width:850px){
+  .intro .wrap{padding:21px 0}
+  .intro h1{font-size:28px}
+  .intro p,.visual p{font-size:15px}
+  .visual{display:block;padding:20px 0 28px}
+  .visual section{margin-top:24px}
+  .visual,.reference{max-width:620px}
+  #photo,#pins{scroll-margin-top:68px}
+  #views{gap:4px}
+  #views button{padding:7px 2px;font-size:14px}
+  #filter label{width:100%}
+  #filter{gap:6px}
+  td:nth-child(-n+2){font-size:14px}
+}
+@media print{
+  #filter,#views,#locator{display:none}
+  .visual{display:block}
+  #frame{aspect-ratio:auto!important}
+  #frame.cropped img{position:static;width:100%!important}
+  table{break-inside:auto}
+  tr{break-inside:avoid}
+}
