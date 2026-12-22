@@ -53,7 +53,7 @@ python3 swatches.py
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 八套主题 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
-默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的 V7 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+默认关闭开发模式，开关定义见 [solis.h](firmware/src/solis.h)。仅支持验证过的原厂 BL 应用布局，起始地址 `0x08020000`。脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
 ### 在线演示的本地构建
 

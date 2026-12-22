@@ -1,6 +1,6 @@
 ---
 layout: bluetooth
-title: 蓝牙 Beta 3 · 原厂 V7 安装指南
+title: 蓝牙 Beta 3 · 原厂 BL 安装指南
 ---
 
 ## 功能介绍
@@ -20,9 +20,9 @@ title: 蓝牙 Beta 3 · 原厂 V7 安装指南
 - **两套布局，各自配色。** 「设置 → 界面样式」可选经典或苹果风格。底部四个通道按实物排列，空闲时显示接口名，工作时突出功率、方向和协议。MOS 和 IC 温度集中在风扇区。设置左右两栏能分别滑动。
 - **功率设置有回读。** 改进 USB1 输入限额保存时的校验，覆盖空载设为 45 W 的场景。没有蓝牙小板也能使用新界面和功率设置。
 
-> **适用范围**　v0.3.0-beta.3+78 仅供原厂引导的 PD300 V7 测试，无需 Next BL。已装 Next BL 的机器请勿刷本页 APP.BIN，会覆盖分区引导。其他版本主板请勿使用。
+> **适用范围**　v0.3.0-beta.3+78 要求 PD300 使用原厂 BL，应用起始地址为 `0x08020000`，无需安装 Next BL。已装 Next BL 的机器请勿刷本页 APP.BIN，会覆盖分区引导。其他版本主板请勿使用。
 >
-> 本次两份固件已完成离线回放，尚未在原厂 V7 与整片小板组合上实测。此前的开发版已实测锂安 4 串。微信小程序仅提供开发预览，手机端待验证。满载、温控保护、DC 和 MPPT 异常工况尚未验收，请勿用于无人值守充放电。日常使用可选 [V7 正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+> 本次两份固件已完成离线回放，主板与整片版小板尚未联合实测。此前的开发版已实测锂安 4 串。微信小程序仅提供开发预览，手机端待验证。满载、温控保护、DC 和 MPPT 异常工况尚未验收，请勿用于无人值守充放电。日常使用可选 [Solis 正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
 
 ## 安装教程
 
@@ -49,13 +49,13 @@ title: 蓝牙 Beta 3 · 原厂 V7 安装指南
 
 | 下载文件 | 写入位置 |
 | --- | --- |
-| [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/APP.BIN) | PD300 V7 原厂 USB 升级盘 |
+| [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/APP.BIN) | PD300 的原厂 BL 升级盘 |
 | [CH582F-PD300-v5.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/CH582F-PD300-v5.bin) | CH582F Super Mini 自己的 USB-C 口 |
 
 **先更新 PD300 主板**
 
-1. 确认是原厂 V7 引导，记录原设置。保持供电稳定，端口空载，关闭 DC 和 MPPT，用数据线把 **USB3** 接到电脑。
-2. 已有对应菜单的 Solis 用户，在「设置 → 开发者选项 → 重启进入原厂 BL」确认。使用原厂固件时按原厂 V7 升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
+1. 确认主板使用原厂 BL，记录原设置。保持供电稳定，端口空载，关闭 DC 和 MPPT，用数据线把 **USB3** 接到电脑。
+2. 已有对应菜单的 Solis 用户，在「设置 → 开发者选项 → 重启进入原厂 BL」确认。使用原厂固件时按原厂升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
 3. 在 Windows 上把 **APP.BIN** 单独复制到升级盘根目录一次，保留原文件名。macOS 请按 [PD300 原生工具说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.3/tools/pd300/README.md) 先预检，避免用 Finder 拖放。保持供电，等待设备完成接收并重启，核对「关于」显示 **v0.3.0-beta.3+78**。遇到 Failed.TXT、写入错误或超时，停止操作，保留屏幕提示。
 
 **再刷 CH582F 小板**
