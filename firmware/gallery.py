@@ -37,6 +37,7 @@ themes-more 配色·下滚
 classic-styles 界面样式·经典
 styles 界面样式·苹果风格
 apple-home 苹果风格·首页
+apple-idle 苹果风格·四路空闲
 apple-settings 苹果风格·设置
 apple-scrolled 苹果风格·下滚
 apple-colors 苹果风格·配色
@@ -130,7 +131,7 @@ function show(id,m=mode){
  if(apple)night=id.startsWith('apple-night');
  const applePages=night?['apple-night-settings','apple-night-colors','apple-night-styles','apple-night']:['apple-settings','apple-colors','styles','apple-home'];
  for(const b of document.querySelectorAll('nav button'))b.hidden=apple;
- const dashboard=['apple-night','apple-home','neutral','corrected','home','idle','mixed','active','internal-home','full','half','yellow','red','empty','offline','equal','partial','balance'].includes(id);
+ const dashboard=['apple-night','apple-home','apple-idle','neutral','corrected','home','idle','mixed','active','internal-home','full','half','yellow','red','empty','offline','equal','partial','balance'].includes(id);
  $('#loads').style.display=dashboard&&!apple?'flex':'none';
  $('.links button[data-id="home"]').style.display=dashboard?'none':'block';
  if(dashboard){

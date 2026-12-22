@@ -32,7 +32,7 @@
 以上为 Next BL 服务版 +78 的 480 × 320 LVGL 仿真，同一组模拟数据，实机待测。[样式选择页](docs/images/ui-styles.png) · [页面布局与共用组件](firmware/src/ui/README.md)
 
 - 左上角的电量图形内显示百分比与剩余 mAh。旁边第一行用大字显示电池功率，下面依次是电压和电流（服务版）。电池功率取电池侧电压与电流的乘积，方向由 IN / OUT 标识。上图电池充电功率约 13.4 W，右上角的 100 W 和 83 W 分别为端口输入与输出合计。
-- 底部从左到右对应 USB1、USB2、USB3 和 XT30。工作时显示功率、电压、电流、方向和协议，空闲时显示 IDLE。点通道看详情。
+- 底部从左到右对应 USB1、USB2、USB3 和 XT30。空闲时显示接口名和 IDLE。工作时以 24 号字显示通道功率，保留电压、电流、方向和协议。点通道看详情。[经典空闲画面](docs/images/classic-idle.png) · [苹果风格空闲画面](docs/images/apple-idle.png)
 - 风扇区按 Q1、Q2、Q3 显示各路 MOS 较高温度和 IC 温度。点风扇区查看每路 MOS A、MOS B 和主控 MCU 的温度。
 - 经典提供四套日间配色、四套夜间配色。日光的柔白预设经过实机调色。苹果风格提供专属浅色和深色。
 - [v0.1.0](https://github.com/Jasonbroker/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。

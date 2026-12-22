@@ -9,7 +9,7 @@ SUBSETS = {
     "montserrat_12": digits + "-ACEMNIOSTU°",
     "montserrat_14": digits + ".NAV-",
     "montserrat_16": digits + ".VW-",
-    "montserrat_24": digits + ".%W-",
+    "montserrat_24": digits + ".%WXTSUB-",
     "montserrat_36": digits + ".W-",
 }
 

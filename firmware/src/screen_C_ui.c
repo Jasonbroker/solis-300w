@@ -774,18 +774,15 @@ static void position_label(lv_obj_t *o,label_bounds b){
  lv_obj_set_pos(o,b.x,b.y);
  lv_obj_set_width(o,b.w);
 }
-static lv_obj_t *mos_temp[3], *ic_temp[3];
+static lv_obj_t *idle_name[4], *mos_temp[3], *ic_temp[3];
 static lv_obj_t *port_divider[4], *power_tag[2], *power_axis, *gear_button, *thermal;
 static void paint_port(int i){
  int c=direction[i]==0?GREEN:direction[i]==1?AMBER:SUB;
  lv_obj_t *dir=g_scui.ch_dir[i];
- if(connected[i]){
-  position_label(dir,layout->port.direction);
-  lv_obj_set_style_text_font(dir,&home_OPPO_12,0);
- }else{
-  position_label(dir,(label_bounds){0,(101-home_OPPO_16.line_height)/2,PORT_WIDTH});
-  lv_obj_set_style_text_font(dir,&home_OPPO_16,0);
- }
+ // Keep the actual direction/status text available to the detail page.
+ if(connected[i])lv_obj_add_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
+ else lv_obj_clear_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN);
+ position_label(dir,connected[i]?layout->port.direction:(label_bounds){0,61,PORT_WIDTH});
  lv_obj_t *data[]={g_scui.ch_p[i],g_scui.ch_pill[i],g_scui.ch_v[i],g_scui.ch_i[i]};
  for(int j=0;j<4;j++){
   if(connected[i])lv_obj_clear_flag(data[j],LV_OBJ_FLAG_HIDDEN);
@@ -933,7 +930,7 @@ void solis_totals(float input,float output){
   char buf[20];snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   if(v>=1000)snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
 #ifdef SOLIS_SIM
-  assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
+  assert(lv_txt_get_width(buf,strlen(buf),layout->total_font,0,LV_TEXT_FLAG_NONE)<=layout->total[i].w);
 #endif
   home_text(totals[i],buf);
   memmove(history[i],history[i]+1,59*sizeof(unsigned));
@@ -1213,6 +1210,7 @@ void screen_C_ui_build(lv_ui*ui){
  lv_obj_add_style(icon,&fg[ACCENT],0);lv_obj_center(icon);
  lv_obj_t*r=ports=box(root,8,213,464,101,12,PANEL);
  lv_obj_add_event_cb(r,draw_port_background,LV_EVENT_DRAW_MAIN,NULL);
+ const char *port_names[]={"USB1","USB2","USB3","XT30"};
  for(int i=0;i<4;i++){
   int w=PORT_WIDTH;
   lv_obj_t *row=box(r,i*w,0,w,101,0,SOFT);
@@ -1222,9 +1220,10 @@ void screen_C_ui_build(lv_ui*ui){
   lv_obj_add_event_cb(row,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)i);
   direction[i]=2;connected[i]=0;
   if(i)port_divider[i]=box(row,0,9,1,83,0,LINE);
+  idle_name[i]=text_leaf(row,0,23,w,&home_montserrat_24,SUB,port_names[i],1,true);
   g_scui.ch_dir[i]=txt(row,0,0,w,12,SUB,"IDLE",1);
   g_scui.ch_pill[i]=txt(row,0,0,w,12,SUB,"",1);
-  g_scui.ch_p[i]=text_leaf(row,0,0,w,&lv_font_OPPO_30,INK,"--.-W",1,true);
+  g_scui.ch_p[i]=text_leaf(row,0,0,w,&home_montserrat_24,INK,"--.-W",1,true);
   g_scui.ch_v[i]=text_leaf(row,0,0,w/2,&home_montserrat_14,INK,"--.-V",1,true);
   g_scui.ch_i[i]=text_leaf(row,w/2,0,w/2,&home_montserrat_14,INK,"--.-A",1,true);
  }
@@ -1236,8 +1235,11 @@ void screen_C_ui_build(lv_ui*ui){
   char buf[12];
   if(v<1000)snprintf(buf,sizeof(buf),"%u.%uW",v/10,v%10);
   else snprintf(buf,sizeof(buf),"%uW",(v+5)/10);
-  assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_36,0,LV_TEXT_FLAG_NONE)<=124);
-  assert(lv_txt_get_width(buf,strlen(buf),&lv_font_OPPO_30,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH-8);
+  for(int j=0;j<UI_STYLE_COUNT;j++){
+   const home_page *l=home_pages[j];
+   assert(lv_txt_get_width(buf,strlen(buf),l->total_font,0,LV_TEXT_FLAG_NONE)<=l->total[0].w);
+  }
+  assert(lv_txt_get_width(buf,strlen(buf),&home_montserrat_24,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH-8);
  }
  assert(lv_txt_get_width("88.8V",5,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH/2-6);
  assert(lv_txt_get_width("8.88A",5,&home_montserrat_14,0,LV_TEXT_FLAG_NONE)<=PORT_WIDTH/2-6);
@@ -1311,7 +1313,17 @@ void verify_ports(unsigned mask){
    assert(!strcmp(lv_label_get_text(ic_temp[i]),ics[i]));
    assert(!strcmp(lv_label_get_text(mos_temp[i]),mos[i]));
   }
-  if(active){
+  assert(lv_obj_has_flag(idle_name[i],LV_OBJ_FLAG_HIDDEN)==active);
+  if(!active){
+   const char *names[]={"USB1","USB2","USB3","XT30"};
+   assert(!strcmp(lv_label_get_text(idle_name[i]),names[i]));
+   assert(!strcmp(lv_label_get_text(g_scui.ch_dir[i]),"IDLE"));
+   lv_area_t name,status;
+   lv_obj_get_coords(idle_name[i],&name);
+   lv_obj_get_coords(g_scui.ch_dir[i],&status);
+   assert(name.y2<status.y1 && name.x1==status.x1 && name.x2==status.x2);
+  }else{
+   assert(lv_obj_get_style_text_font(data[0],0)->line_height<lv_obj_get_style_text_font(totals[0],0)->line_height);
    lv_area_t power,voltage,dir,protocol;
    lv_obj_get_coords(data[0],&power);
    lv_obj_get_coords(data[1],&protocol);

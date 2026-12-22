@@ -9,5 +9,5 @@ static const home_page classic_home={
     .tag={{12,51},{144,51}}, .tag_radius=4,
     .trace={{14,54},{146,54}}, .trace_height=41,
     .divider={132,12,1,82}, .record={128,87},
-    .port={.direction={5,9,41},.protocol={46,9,66},.power_y=29,.electrical_y=74},
+    .port={.direction={5,9,41},.protocol={46,9,66},.power_y=33,.electrical_y=74},
 };

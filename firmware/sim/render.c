@@ -235,7 +235,7 @@ static void port_sample(unsigned mask){
 static void check_opaque_surfaces(void){
  static const struct {int x,y,w,h,role;} samples[]={
   {104,94,80,9,PANEL}, {250,52,68,5,PANEL}, {386,52,65,5,PANEL},
-  {17,281,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
+  {20,219,92,17,PANEL}, {97,143,25,34,INSET}, {432,158,30,8,SOFT}
  };
  uint16_t grounds[]={0x0000,0xffff,0x07e0,0xf81f,sol(PAPER).full};
  for(unsigned pass=0;pass<sizeof grounds/sizeof *grounds;pass++){
@@ -311,10 +311,29 @@ static void check_masks(void){
   port_sample(mask);
   verify_ports(mask);
  }
+}
+static void idle_sample(const char *name){
+ port_sample(0);
+ for(int j=0;j<60;j++){lv_tick_inc(500);solis_totals(0,0);}
+ solis_live(0,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+ solis_home_cells(0);
+ snap(name);
+ verify_ports(0);
+}
+static void restore_load(void){
  port_sample(7);
+ for(int i=0;i<60;i++){
+  lv_tick_inc(500);
+  solis_totals(i<15?25:i<29?62:100,i<20?18:i<36?45:83);
+ }
+ solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+ solis_home_cells(567);
+ verify_ports(7);
 }
 void check_apple_ports(void){
  check_masks();
+ idle_sample("apple-idle");
+ restore_load();
  lv_label_set_text(g_scui.cap_val[1],"12000mAh");solis_soc(100);snap("apple-full");
  lv_label_set_text(g_scui.cap_val[1],"0mAh");solis_soc(0);snap("apple-empty");
  lv_label_set_text(g_scui.cap_val[1],"--");solis_soc(101);snap("apple-unknown");
@@ -322,10 +341,11 @@ void check_apple_ports(void){
 }
 void check_port_states(void){
  check_missing_temp();
+ idle_sample("idle");
  static const struct {int mask;const char *name;float in,out,bat;} scenarios[]={
-  {0,"idle",0,0,0},{15,"active",100,94.8f,1.8f},{10,"mixed",100,11.8f,80.0f}
+  {15,"active",100,94.8f,1.8f},{10,"mixed",100,11.8f,80.0f}
  };
- for(int i=0;i<3;i++){
+ for(unsigned i=0;i<sizeof scenarios/sizeof *scenarios;i++){
   port_sample(scenarios[i].mask);
   for(int j=0;j<60;j++){
    lv_tick_inc(500);
@@ -333,15 +353,12 @@ void check_port_states(void){
    solis_totals(scenarios[i].in*load,scenarios[i].out*load);
   }
   solis_live(scenarios[i].bat,true,true,0,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+  solis_home_cells((int)(scenarios[i].bat*1000/23.64f));
   snap(scenarios[i].name);
   verify_ports(scenarios[i].mask);
  }
  check_masks();
- for(int i=0;i<60;i++){
-  lv_tick_inc(500);
-  solis_totals(i<15?25:i<29?62:100,i<20?18:i<36?45:83);
- }
- verify_ports(7);
+ restore_load();
 }
 
 void check_internal_home(void){
