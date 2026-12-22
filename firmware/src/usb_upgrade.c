@@ -44,6 +44,7 @@ static usbd_desc_t *name_desc(void){static usbd_desc_t d={24,product};return &d;
 static usbd_desc_t *none(void){return NULL;}
 
 #if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
+#include "port_sample.h"
 #include "receiver_relay.inc"
 #endif
 static usb_sts_type usb_clear(void *ctx){
@@ -68,6 +69,10 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
 #endif
     if(dev->conn_state==USB_CONN_STATE_CONFIGURED && attached){
 #if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
+        if(q->bmRequestType==0xc0 && q->bRequest==0x5a && q->wValue==0x3244 &&
+           q->wIndex<LA_PAGES && q->wLength==36 && solis_dev_ready && !rx_state){
+            usbd_ctrl_send(dev,bt_la_debug(q->wIndex),36);return USB_OK;
+        }
         if(q->wValue==0x4253 && !q->wIndex && q->wLength==48){
             if(q->bmRequestType==0xc0 && q->bRequest==0x58){
                 rx_query(dev);return USB_OK;
@@ -112,6 +117,14 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
             usbd_ctrl_send(dev,startup_page(q->wIndex),STARTUP_BYTES);
             return USB_OK;
         }
+#ifdef SOLIS_SERVICES
+        // Read-only snapshots. Never access the I2C bus from EP0.
+        if(q->bmRequestType==0xc0 && q->bRequest==0x57 && q->wValue==0x3244 &&
+           q->wIndex<8 && q->wLength==64 && solis_dev_ready){
+            usbd_ctrl_send(dev,sw1_snapshot(q->wIndex),64);
+            return USB_OK;
+        }
+#endif
         // Read-only identifier of the signed image currently executing.
         if(q->bmRequestType==0xc0 && q->bRequest==0x55 && q->wValue==0x3244 &&
            !q->wIndex && q->wLength==32 && solis_dev_ready){

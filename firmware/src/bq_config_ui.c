@@ -50,7 +50,7 @@ static float cached(int p){
 }
 
 typedef enum { PACK, REQUEST, PROTECTION, BALANCE, CAL, MAINT, GROUPS } group_t;
-typedef enum { MENU, LIST, EDIT, REVIEW, WRITING, RESULT, PASSWORD, RESET_BQ } bq_ui_view_t;
+typedef enum { MENU, LIST, EDIT, REVIEW, WRITING, RESULT, PASSWORD, RESET_BQ, LIAN } bq_ui_view_t;
 typedef enum { VOLT, CURRENT, TEMP, SHORT_CIRCUIT } protection_t;
 typedef enum { NO_RESULT, VERIFIED, REJECTED, FAILED, MISMATCH, LOST, STALE, TIMEOUT } result_t;
 static struct {
@@ -577,6 +577,7 @@ static void back(lv_event_t *e){
 static void poll(lv_timer_t *t){
     (void)t;
 #if BMS_LINK
+    if(ui.view==LIAN){la_poll();return;}
     if(ui.view==MENU && bt_mode()){
         bt_remember();
         bms_info info;
@@ -671,6 +672,7 @@ void solis_bq_mount(lv_obj_t *pane){
 void solis_bq_leave(void){
     if(!ui.settings)return;
 #if BMS_LINK
+    bt_la_cancel();memset(&laui,0,sizeof laui);
     if(bt_mode())bt_leave();
 #endif
     if(!ui.resetting && g_sys_config.bq_connected)CONFIG_COMMAND(CLOSE,request_close);

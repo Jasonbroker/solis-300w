@@ -1218,7 +1218,11 @@ void task_i2c_hw2_func(void *pvParameters)
      * (设备2/3无此前置, 顺序对齐后三通道同时上线) */
     vTaskSuspendAll();
     startup_mark(SW1_BEGIN);
+#ifdef SOLIS_SERVICES
+    startup_sw1(SW1_INIT, sw1_start());
+#else
     startup_sw1(SW1_INIT, PORT_INIT(1));
+#endif
     startup_mark(SW1_END);
     xTaskResumeAll();
 

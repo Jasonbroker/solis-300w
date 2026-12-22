@@ -10,6 +10,11 @@ static bool sharing,advertising,dirty,started;
 static unsigned part=5;
 static uint16_t link=INVALID_CONNHANDLE;
 static gattCharCfg_t ccc[GATT_MAX_NUM_CONN];
+#ifdef SOLIS_RX_APP
+static volatile uint8_t advEvents;
+static uint8_t lastDisconnect;
+static void __HIGH_CODE onAdvertised(uint32_t){++advEvents;}
+#endif
 static const uint8_t svc[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x41,0x30,0x15,0x50};
 static const uint8_t stream[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x42,0x30,0x15,0x50};
 static gattAttrType_t type={16,svc};
@@ -40,6 +45,9 @@ static void state(gapRole_States_t s,gapRoleEvent_t *e){
         if(!sharing || link!=INVALID_CONNHANDLE){GAPRole_TerminateLink(h);return;}
         link=h;part=5;dirty=true;
     }else if(e->gap.opcode==GAP_LINK_TERMINATED_EVENT && e->linkTerminate.connectionHandle==link){
+#ifdef SOLIS_RX_APP
+        lastDisconnect=e->linkTerminate.reason;
+#endif
         GATTServApp_InitCharCfg(link,ccc);
         link=INVALID_CONNHANDLE;part=5;
     }
@@ -61,6 +69,9 @@ static bool init(){
     uint8_t name[]={11,9,'S','o','l','i','s','-','0','0','0','0'};
 #ifdef SOLIS_RX_APP
     const uint8_t *uid=update::app.uid;
+    LL_AdvertiseEventRegister(onAdvertised);
+    GAP_SetParamValue(TGAP_DISC_ADV_INT_MIN,80);
+    GAP_SetParamValue(TGAP_DISC_ADV_INT_MAX,112);
 #else
     alignas(4) uint8_t uid[8]={};
     if(GET_UNIQUE_ID(uid)!=0)return false;
@@ -105,7 +116,7 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
 #ifdef SOLIS_RX_APP
         compose(body,pd,frame,update::app.running);
 #else
-        compose(body,pd,frame,5); // Standalone USB receiver v5, no IAP handoff.
+        compose(body,pd,frame,8); // Standalone USB receiver v8, no IAP handoff.
 #endif
         part=0;dirty=false;
     }
@@ -118,4 +129,43 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
     if(GATT_Notification(link,&n,FALSE)==SUCCESS)++part;
     else GATT_bm_free((gattMsg_t*)&n,ATT_HANDLE_VALUE_NOTI);
 }
+#ifdef SOLIS_RX_APP
+// Only a confirmed, idle APP has an unused transfer index. Preserve the
+// actual handoff, all protocol fields used by the relay and trial status.
+static __attribute__((noinline)) void diagnose(uint32_t now,const uint8_t *frame){
+    static uint32_t checked;
+    static bool raised;
+    static uint8_t missed;
+    if(!started || update::app.mode!=update::App || update::app.flags!=1 ||
+       update::app.session || now-checked<300)return;
+    checked=now;
+    uint32_t raw=0;
+    if(GAPRole_GetParameter(GAPROLE_STATE,&raw)!=SUCCESS)return;
+    unsigned role=raw&GAPROLE_STATE_ADV_MASK;
+    if(raised!=sharing && LL_SetTxPowerLevel(sharing?LL_TX_POWEER_4_DBM:BLE_TX_POWER)==SUCCESS)
+        raised=sharing;
+    // A successful command is not confirmation that advertising restarted.
+    // Reconcile a missed disconnect only after the controller and link DB agree.
+    bool idle=role==GAPROLE_WAITING || role==GAPROLE_STARTED;
+    if(idle && (link==INVALID_CONNHANDLE || !linkDB_Up(link))){
+        if(++missed>=3){
+            missed=0;
+            if(link!=INVALID_CONNHANDLE){
+                GATTServApp_InitCharCfg(link,ccc);
+                link=INVALID_CONNHANDLE;part=5;lastDisconnect=0xfe;
+            }
+            advertising=false;
+        }
+    }else missed=0;
+    if(role==GAPROLE_ADVERTISING || role==GAPROLE_CONNECTED_ADV)advertising=true;
+    bool subscribed=link!=INVALID_CONNHANDLE &&
+        (GATTServApp_ReadCharCfg(link,ccc)&GATT_CLIENT_CFG_NOTIFY);
+    update::Status s=update::app;
+    s.flags|=0x8000 | (raised<<14) | ((role&7)<<11) | ((frame[3]==3)<<10) |
+             (subscribed<<9) | (sharing<<8);
+    s.next=pd[3] | (uint32_t(frame[14])<<8) | (uint32_t(advEvents)<<16) |
+           (uint32_t(lastDisconnect)<<24);
+    update::publishStatus(s);
+}
+#endif
 }

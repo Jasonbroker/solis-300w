@@ -10,7 +10,7 @@ REGS=(UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3)
 DATA=0x2005b000
 FLASH=0x0839c044
 
-def check(slot):
+def check(slot, startup=None):
     u,s=trace(slot)
     u.reg_write(UC_ARM_REG_SP,0x2005e000)
     u.mem_map(0xe0001000,4096)
@@ -32,11 +32,15 @@ def check(slot):
     u.mem_write(h,struct.pack('<8I',port,0,0,5,1,0,rx-20,rx))
     history,partial,corrupt=[],[],[]
     fail=[]
+    writes=[]
+    samples=[]
     bus=[bytearray(256) for _ in range(3)]
     def mock(cpu,pc,size,op):
         a,b,c,n=[cpu.reg_read(r) for r in REGS]
         ret=0
-        if op=='flash_word_program':
+        if op=='solis_sw6306_sample':
+            samples.append(b)
+        elif op=='flash_word_program':
             assert FLASH<=a<FLASH+24
             put(cpu,a,b)
         elif isinstance(op,tuple):
@@ -47,7 +51,7 @@ def check(slot):
                 cpu.mem_write(c,bytes(reg[b:b+n]))
                 if i==0:
                     history.append((b,n,word(cpu,port+16)))
-                    if n>8 or history[-1][2]!=slow:
+                    if n>8 or history[-1][2]!=slow or (startup=='timeout' and b==8):
                         ret=18
                     else:
                         if n==8 and corrupt and corrupt[0]==b:
@@ -67,7 +71,9 @@ def check(slot):
                 fail.pop(0)
                 ret=1
             else:
-                reg[b:b+n]=cpu.mem_read(c,n)
+                writes.append(b)
+                if not (startup in ('ignored','delayed') and b==8):
+                    reg[b:b+n]=cpu.mem_read(c,n)
         cpu.reg_write(UC_ARM_REG_R0,ret)
         cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
     def hook(pc,op):
@@ -91,6 +97,81 @@ def check(slot):
         return word(u,counters()+15*4)
     call('sw1_bind_limit_reads')
     call('limits_load')
+    if startup:
+        # Empty simulated MCU system memory. Run the actual linked converter.
+        for base in (0x1ffff000,0xe0042000,0x40002000,0x40007000):
+            u.mem_map(base,4096)
+        u.mem_write(s['g_sys_config']+4,bytes([0,0,4]))
+        if startup=='retained':bus[0][8]=0x8c
+        if startup=='partial':partial.append(8)
+        if startup=='nack':fail.append(8)
+        callbacks=bytes(u.mem_read(devices[0]+4,8))
+        rc=call('sw1_start')
+        assert history[0]==(8,1,slow) and word(u,port+16)==stock
+        assert bytes(u.mem_read(devices[0]+4,8))==callbacks
+        expected={'cold':0,'retained':0,'ignored':0,'delayed':0,'nack':1,'partial':19,'timeout':18}[startup]
+        assert rc==expected,(startup,rc)
+        assert (call('limits_state',0)==4)==bool(expected)
+        if expected:
+            assert writes[-1]==0xff and 0x40 not in writes and 0x28 not in writes
+        else:
+            assert 0x40 in writes and bus[0][0x45]==100
+        changed=startup in ('cold','ignored','delayed')
+        assert writes.count(8)==int(changed)
+        assert sum(reg==8 for reg,_,_ in history)==1
+        startup_reads=len(history)
+        if changed:
+            hook(s['solis_sw6306_sample'],'solis_sw6306_sample')
+            hook(s['sleep_ctrl_get_state'],'sleep_ctrl_get_state')
+            u.ctl_flush_tb()
+            call('acquisition_init',0)
+            clk=0x2005b200
+            u.mem_write(clk,bytes(80))
+            def poll(ms,state):
+                put(u,clk,ms)
+                put(u,s['xTickCount'],ms)
+                bus[0][0x18]=state
+                bus[0][0x1d]=0x42 if state else 0
+                call('port_sample',clk,0,0)
+            poll(450,0)
+            poll(500,0x28)  # busy, do not switch banks
+            assert sum(reg==8 for reg,_,_ in history)==1
+            if startup=='delayed':
+                assert bus[0][8]==0
+                bus[0][8]=0x8c  # model the latch after the startup window
+            poll(550,0)
+            poll(600,0)
+            assert sum(reg==8 for reg,_,_ in history)==2
+            assert writes.count(8)==1
+        if slot is not None:
+            report=struct.unpack('<16I',u.mem_read(call('sw1_snapshot',0),64))
+            assert report[0]==0x32385753 and report[15]==(256 if startup=="ignored" else expected)
+            assert report[1]==report[5]==startup_reads
+            if changed:
+                assert (report[6]>>10)&511==0x18c
+                assert (report[6]>>20)&511==(0x100 if startup=='ignored' else 0x18c)
+            if startup in ('partial','timeout','nack'):
+                assert report[3]==((2 if startup=='nack' else 1)<<24 | 0x080100 | expected)
+        if slot is not None and startup=='delayed':
+            def page(n):
+                return struct.unpack('<16I',u.mem_read(call('sw1_snapshot',n),64))
+            bus[0][0x2a:0x2d]=bytes([0,4,8])
+            history.clear()
+            poll(650,0x28)
+            assert page(5)[0]==0
+            poll(700,0x88)
+            assert samples[-1]==7
+            assert page(5)[:5]==(0x38305753,700,1,0x80400,0x420088)
+            assert page(6)[:3]==(700,700,700) and page(6)[9:11]==(28,0)
+            poll(750,0x88)
+            poll(800,0)
+            assert page(5)[2]==1
+            assert [r for r,_,_ in history if r in (42,64,72)]==[42,64,72]
+            partial.append(42)
+            poll(850,0x88)
+            assert page(5)[2]==2 and page(5)[3]>>24 and page(6)[15]==2
+        print(slot, 'SW1 start', startup, 'OK')
+        return
     usb1=bytes([45,100,0,0,90,90])
     state=save(0,usb1)
     assert state==2,(state,history)

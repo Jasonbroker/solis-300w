@@ -35,7 +35,16 @@ class Status:
     def reason(self):
         code=self.relay&255
         cause=STOPS[code] if code<len(STOPS) else 'unknown'
-        return f'{cause} ({self.relay>>8}), next={self.next}'
+        return f'{cause} ({self.relay>>8})' + ('' if self.radio() else f', next={self.next}')
+
+    def radio(self):
+        if self.mode!=m.APP or self.session or not self.flags&0x8000:
+            return None
+        return dict(heartbeat=self.next&255, bms_seq=self.next>>8&255,
+                    bms_live=bool(self.flags&1024), sharing=bool(self.flags&256),
+                    role=(self.flags>>11)&7, adv_events=self.next>>16&255,
+                    notify=bool(self.flags&512), tx4=bool(self.flags&16384),
+                    last_disconnect=self.next>>24)
 
     @staticmethod
     def parse(raw):
@@ -88,6 +97,14 @@ class Bridge:
         time.sleep(.16)
         return self.wait(lambda s:True)
 
+    def arm(self,sid,version):
+        self.write(m.frame(ARM,sid,version,self.uid))
+        print('Starting receiver update. Confirm on screen if requested by older PD300 firmware.',flush=True)
+        def accepted(s):
+            pd.require(s.flags&(ARMED|WAIT) and not s.flags&LOCKED,'Authorization declined')
+            return s.flags&ARMED
+        self.wait(accepted,60,delay=.1)
+
     def update(self,image,target,version,action):
         old=self.initial()
         pd.require(not old.flags&(WAIT|ARMED|LOCKED) and not old.session,'Receiver busy or USB session unavailable')
@@ -100,12 +117,7 @@ class Bridge:
         if action=='check':
             return
         sid=secrets.randbelow(0xffffffff)+1
-        self.write(m.frame(ARM,sid,version,self.uid))
-        print('Starting receiver update. Confirm on screen if requested by older PD300 firmware.',flush=True)
-        def accepted(s):
-            pd.require(s.flags&(ARMED|WAIT) and not s.flags&LOCKED,'Authorization declined')
-            return s.flags&ARMED
-        self.wait(accepted,60,delay=.1)
+        self.arm(sid,version)
         if old.mode==m.APP:
             self.write(m.frame(m.ENTER,sid,payload=self.uid))
             self.wait(lambda s:s.mode==m.LOADER and not s.session,9,True,.04)
@@ -121,7 +133,7 @@ class Bridge:
             self.write(frame)
             try:
                 self.wait(lambda s:s.session==sid and s.mode==phase and s.next==expected,
-                          8 if final_header else 3,True)
+                          8 if final_header else 3,True,delay=.0015)
             except TimeoutError as exc:
                 name='HEADER' if op==m.HEADER else 'DATA'
                 raise TimeoutError(f'Stopped after {name} {i}, no retry. {exc}') from None
@@ -172,6 +184,8 @@ def main():
     if args.action=='status':
         status=bridge.initial()
         print(status)
+        if status.radio():
+            print('Receiver BLE:', status.radio())
         if status.relay:
             print('Last relay stop:',status.reason())
     else:

@@ -41,11 +41,11 @@ def check(name, base):
             irq(64,byte)
         irq(16)
 
-    def read(reg):
+    def read(reg, size=49):
         irq(2)
         irq(64,reg)
         irq(2,reading=True)
-        reply=bytes(irq(128,reading=True) for _ in range(49))
+        reply=bytes(irq(128,reading=True) for _ in range(size))
         irq(1024)
         return reply
 
@@ -62,6 +62,23 @@ def check(name, base):
     cpu.mem_write(sym['_ZN6updateL6outputE'],fixture)
     assert read(0xa5)==fixture+b'\xff'
     assert read(0xfe)==b'\xff'*49
+    if name!='boot':
+        def address(key):
+            return sym['_ZN12_GLOBAL__N_1'+str(len(key))+key+'E']
+        cmd=bytes(range(30))
+        write(0xa7,cmd)
+        assert not cpu.mem_read(address('configPending'),1)[0]
+        cpu.mem_write(address('status'),b'\x03')
+        for truncated in (cmd[:-1],cmd+b'!'):
+            write(0xa7,truncated)
+            assert not cpu.mem_read(address('configPending'),1)[0]
+        write(0xa7,cmd)
+        write(0xa7,bytes(30))
+        assert cpu.mem_read(address('configPending'),1)[0]
+        assert cpu.mem_read(address('configCommand'),30)==cmd
+        assert cpu.mem_read(address('control'),30)==bytes(30)
+        cpu.mem_write(address('configResult'),bytes(range(50)))
+        assert read(0xa8,51)==bytes(range(50))+b'\xff'
     print(name, 'RV32 I2C write/stop, mailbox, length, repeated start and read OK')
 
 

@@ -1,5 +1,5 @@
 #include "platform.h"
-#include "lian.h"
+#include "lian_settings.h"
 #include "bridge.h"
 #ifdef SOLIS_RX_APP
 #include "iap/app.h"
@@ -14,10 +14,20 @@ namespace {
 #ifdef SOLIS_RX_PHONE
 uint8_t target[10],pending[12],control[76],frame[la::report],tx[la::list],reg;
 #else
-uint8_t target[10],pending[12],control[12],frame[la::report],tx[la::list],reg;
+uint8_t target[10],pending[12],control[LA_CMD],frame[la::report],tx[la::list],reg;
 #endif
 uint8_t scan[la::list],results[la::list];
-volatile bool requested;
+volatile bool requested,configPending;
+uint8_t configCommand[LA_CMD],configResult[LA_REPLY];
+la::Settings config;
+void configPublish(){
+    PFIC_DisableIRQ(I2C_IRQn);
+    asm volatile("" ::: "memory");
+    memcpy(configResult,config.reply,LA_REPLY);
+    asm volatile("" ::: "memory");
+    PFIC_EnableIRQ(I2C_IRQn);
+}
+
 volatile uint16_t controls,reads;
 uint16_t rounds,reports,extended,responses,names,nations,matches,leases,notifies,links;
 uint8_t lastError,lastPhase,nameType,nameLen;
@@ -36,7 +46,7 @@ void publish(uint8_t state,const uint8_t *sample=nullptr) {
     PFIC_EnableIRQ(I2C_IRQn);
     status=state;
 }
-void slaveInit() {
+[[maybe_unused]] void slaveInit() {
     GPIOB_ModeCfg(GPIO_Pin_12|GPIO_Pin_13,GPIO_ModeIN_Floating);
     I2C_Init(I2C_Mode_I2C,100000,I2C_DutyCycle_2,I2C_Ack_Enable,I2C_AckAddr_7bit,la::address<<1);
     publish(1);
@@ -65,6 +75,12 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
 #ifdef SOLIS_RX_APP
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
+        if(reg==0xa7 && rx==1+LA_CMD && !configPending && status==3){
+            memcpy(configCommand,control,LA_CMD);
+            asm volatile("" ::: "memory");
+            configPending=true;
+        }
+        if(reg==0xa7)memset(control,0,LA_CMD);
         if(reg==0xa3 && rx==13) {
             ++controls;
             memcpy(pending,control,12);
@@ -81,6 +97,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
 #ifdef SOLIS_RX_APP
             if(reg==0xa5 && rx==1) memcpy(tx,&update::output,sizeof update::output);
 #endif
+            if(reg==0xa8 && rx==1)memcpy(tx,configResult,LA_REPLY);
             if(reg==la::command && rx==1) memcpy(tx,frame,sizeof frame);
             if(reg==0xa2 && rx==1) memcpy(tx,results,sizeof results);
         }
@@ -91,7 +108,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
 
 namespace {
 // Discover the actual service, characteristic declarations and CCCD.
-// No LABMS operation other than register read 03 is generated.
+// Parameter writes are restricted to an authenticated local transaction.
 uint8_t service[]={1,0x10,0x2e,0xc7,0x8a,0x0e,0x73,0x90,0xe1,0x11,0xc2,8,0x60,0x27,0,0};
 enum Phase { Boot,Idle,Scan,Link,Exchange,BqRead,Service,Chars,Desc,Subscribe,Send,Await,Closing };
 Phase phase=Boot;
@@ -106,7 +123,10 @@ void enter(Phase next,unsigned wait=0) {
 void reset() {
     conn=INVALID_CONNHANDLE;
     first=last=writeId=notifyId=cccd=0;
-    pair={};captured=0;publish(1);enter(Idle,300);
+    if(config.active){config.finish(LA_FAILED);configPublish();}
+    publish(1);
+    memset(configCommand,0,LA_CMD);configPending=false;
+    pair={};captured=0;enter(Idle,300);
 }
 void drop() {
     lastPhase=phase;
@@ -117,6 +137,9 @@ void drop() {
     }
     reset();
 }
+#ifdef SOLIS_RX_DUAL_BENCH
+#include "dual_bench.h"
+#endif
 template<class Report> void advert(const Report &d) {
     if(phase!=Scan || !d.pEvtData || !d.dataLen)return;
     ++reports;
@@ -135,6 +158,10 @@ template<class Report> void advert(const Report &d) {
     if(bridge::matches(d.pEvtData,d.dataLen)) {
         id[0]=1;memcpy(id+1,d.addr,6);la::put(id+8,d.addr[0]+256*d.addr[1]);
     } else if(!la::identify(d.pEvtData,d.dataLen,d.addr,id)) return;
+#ifdef SOLIS_RX_DUAL_BENCH
+    if(!enabled || id[0]!=3 || !bench::matches(d.pEvtData,d.dataLen))return;
+    memcpy(target,id,10);
+#endif
     ++matches;
     if(!memcmp(id,target,10)) {
         kind=d.addrType;memcpy(peer,d.addr,6);found=true;
@@ -179,10 +206,11 @@ gapCentralRoleCB_t role={nullptr,gap,nullptr};
 bool write(bool subscribe) {
     attWriteReq_t r{};
     r.handle=subscribe?cccd:writeId;
-    r.cmd=!subscribe;r.len=subscribe?2:8;
+    r.cmd=!subscribe;r.len=subscribe?2:config.active?config.length():8;
     r.pValue=(uint8_t*)GATT_bm_alloc(conn,ATT_WRITE_REQ,r.len,nullptr,0);
     if(!r.pValue) return false;
     if(subscribe) { r.pValue[0]=1;r.pValue[1]=0; }
+    else if(config.active)config.request(r.pValue);
     else la::query(r.pValue,pair.cells);
     auto result=subscribe?GATT_WriteCharDesc(conn,&r,taskId):GATT_WriteNoRsp(conn,&r);
     if(result==SUCCESS) return true;
@@ -243,6 +271,14 @@ void message(gattMsgEvent_t *m) {
         auto &r=m->msg.handleValueNoti;
         if(r.handle!=notifyId) return;
         ++notifies;
+        if(config.active){
+            bool good=config.append(r.pValue,r.len);
+            if(!config.active){
+                configPublish();
+                if(good)enter(Send,100);else drop();
+            }else if(!config.used)enter(Send,55);
+            return;
+        }
         switch(pair.append(r.pValue,r.len)) {
         case la::Pair::Error:drop();break;
         case la::Pair::More:break;
@@ -281,6 +317,21 @@ void tick() {
     }
     if(status==3 && now-captured>1800) publish(2);
     if(phase!=Idle && int32_t(now-deadline)>=0) { drop();return; }
+    if(configPending && status!=3){memset(configCommand,0,LA_CMD);configPending=false;}
+    if(configPending && phase==Send && !pair.cells && !config.active && status==3 && enabled){
+        asm volatile("" ::: "memory");
+        bool idle=la::wide(pair.data+14)==0 && now-captured<=1200;
+        // Only reconcile a stale series setting with a validated live cell block.
+        if(configCommand[14]==LA_SYSTEM && configCommand[15]==0)
+            idle=idle && la::wide(configCommand+20)==pair.data[10];
+        bool accepted=config.begin(configCommand,target,now,idle);
+        memset(configCommand,0,LA_CMD);
+        configPending=false;
+        if(accepted){
+            if(config.active)due=now+60;
+            else configPublish();
+        }
+    }
     if(issued || int32_t(now-due)<0) return;
     switch(phase) {
     case Idle:
@@ -309,7 +360,13 @@ void tick() {
     case Chars:issued=GATT_DiscAllChars(conn,first,last,taskId)==SUCCESS;break;
     case Desc:issued=GATT_DiscAllCharDescs(conn,notifyId+1,notifyId+1,taskId)==SUCCESS;break;
     case Subscribe:issued=write(true);break;
-    case Send:if(write(false)) { enter(Await);deadline=now+1200; }break;
+    case Send:
+        if(config.active && config.writing() && (now-captured>1450 || !enabled || now-lease>1800)){
+            config.finish(LA_FAILED);configPublish();drop();break;
+        }
+        if(write(false)){enter(Await);deadline=now+1200;}
+        else if(config.active && config.writing()){config.finish(LA_FAILED);configPublish();drop();}
+        break;
     default:break;
     }
 }
@@ -330,6 +387,9 @@ void snapshot(){
     // Mask BLE addresses in the USB report. I2C retains the exact identity.
     auto &r=monitor::pages[next][1];
     memcpy(r,frame,sizeof frame);memset(r+5,0,6);la::put(r+47,la::crc(r,47));
+#ifdef SOLIS_RX_DUAL_BENCH
+    bench::snapshot(r);
+#endif
     asm volatile("" ::: "memory");
     monitor::active=next;
 }
@@ -352,9 +412,15 @@ uint16_t events(uint8_t id,uint16_t ev) {
 #ifdef SOLIS_RX_APP
         update::service(phase!=Boot && phone::started,millisNow());
 #endif
+#ifdef SOLIS_RX_DUAL_BENCH
+        bench::drive(millisNow());
+#endif
         tick();snapshot();
 #ifdef SOLIS_RX_PHONE
         phone::tick(millisNow(),frame);
+#endif
+#ifdef SOLIS_RX_APP
+        phone::diagnose(millisNow(),frame);
 #endif
         tmos_start_task(id,TICK,MS1_TO_SYSTEM_TIME(30));
     }
@@ -373,13 +439,22 @@ int main() {
 #endif
     GAPRole_CentralInit();
 #ifdef SOLIS_RX_PHONE
+#ifdef SOLIS_RX_DUAL_BENCH
+    if(!phone::init() || !bench::rename())return 1;
+#else
     phone::init();
+#endif
 #endif
     GATT_InitClient();
     GAP_SetParamValue(TGAP_FILTER_ADV_REPORTS,FALSE);
     GAP_SetParamValue(TGAP_DISC_SCAN,MS1_TO_SYSTEM_TIME(1800));
     GAP_SetParamValue(TGAP_CONN_EST_INT_MIN,24);
     GAP_SetParamValue(TGAP_CONN_EST_INT_MAX,40);
-    slaveInit();snapshot();monitor::init();
+#ifdef SOLIS_RX_DUAL_BENCH
+    publish(1);
+#else
+    slaveInit();
+#endif
+    snapshot();monitor::init();
     run(events);
 }

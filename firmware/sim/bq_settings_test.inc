@@ -210,6 +210,37 @@ void check_bq(void){
     assert(bt_saved().brand==3 && !available() && displayed.cells==4 && displayed.mv==15814 &&
            displayed.cell[2]==3966 && displayed.aux[0]==3040 && displayed.aux[1]==3037);
     snap("bms-lian-settings");
+    tap(253,190);assert(ui.view==LIAN && laui.group==-1);
+    snap("lian-menu");
+    const uint16_t model[]={0,0,0,0,0,0,0x4c41,0x2d31,0x3033,0,0x4231,0x3033,0x2d33,0x3041};
+    uint16_t limits[]={4250,4100,1000,0,4100,40,1000,2800,3000,1000,40,10000,100,400,100,512};
+    tap(85,93);assert(laui.group==L_QUICK);
+    uint16_t sys[16]={4,1},pack[8]={0,1,0,10000,0,10000};
+    assert(bt_la_mock(LA_SYSTEM,sys,LA_OK));poll(NULL);
+    assert(bt_la_mock(LA_ID,model,LA_OK));poll(NULL);
+    assert(bt_la_mock(LA_PACK,pack,LA_OK));poll(NULL);
+    snap("lian-quick");tap(300,70);assert(laui.view==LA_EDIT);
+    snap("lian-chem");tap(25,22);tap(25,22);assert(laui.group==-1);
+    tap(233,93);assert(laui.group==L_VOLT);
+    assert(bt_la_mock(LA_LIMIT,limits,LA_OK));poll(NULL);
+    assert(bt_la_mock(LA_ID,model,LA_OK));poll(NULL);
+    snap("lian-voltage");
+    tap(300,70);assert(laui.view==LA_EDIT);
+    tap(252,148);tap(344,78);tap(252,148);tap(344,268);
+    assert(laui.draft==4240);snap("lian-edit");
+    tap(113,280);assert(laui.view==LA_REVIEW);
+    for(int j=0;j<4;j++)tap(252,76);
+    snap("lian-confirm");
+    tap(111,279);assert(laui.view==LA_SEND);
+    limits[0]=4240;
+    assert(bt_la_mock(LA_LIMIT,limits,LA_OK));poll(NULL);assert(laui.view==LA_DONE);
+    snap("lian-saved");tap(25,22);assert(laui.group==-1);
+    tap(226,260);assert(laui.group==L_HISTORY);
+    uint16_t dates[16]={0x1323,0x7579},types[16]={0,3},blank[16]={0};
+    for(int j=0;j<6;j++){
+        assert(bt_la_mock(LA_TIME+j,j==0?dates:j==3?types:blank,LA_OK));poll(NULL);
+    }
+    snap("lian-history");tap(25,22);tap(25,22);assert(ui.view==MENU);
     bt_share(true);
     tap(413,76);poll(NULL);assert(searching);
     bt_fake(&list);poll(NULL);snap("bms-remember");

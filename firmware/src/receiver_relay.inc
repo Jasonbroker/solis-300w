@@ -159,7 +159,7 @@ static bool rx_gui(bool ready){
     uint32_t now=sample_time;
     bool allow=ready && !link.requested && !boot_storage_busy();
     if(rx_state && !allow)rx_abort(RX_IDLE|((unsigned)solis_restart_state<<8));
-    if(rx_state && (now-rx_begin>300000 || (int32_t)(now-rx_activity)>10000))rx_abort(RX_EXPIRED);
+    if(rx_state && (now-rx_begin>600000 || (int32_t)(now-rx_activity)>10000))rx_abort(RX_EXPIRED);
     rx_allow=allow;
     if(shown_gen!=rx_generation){
         receiver_dialog(0,0,0,0,0);shown_gen=rx_generation;

@@ -1,6 +1,10 @@
 #pragma once
 // Bench-only USB1 (PB10/11). EP0 only, with the WCH vendor example VID/PID.
-// The PC can inspect two fixed snapshots. No command or bus-write path.
+// Normal releases provide snapshots only. Signed USB-IAP builds also
+// accept one exact update packet. There is no I2C or BLE pass-through.
+#if defined(SOLIS_USB_IAP) && !defined(SOLIS_RX_APP) && !defined(SOLIS_RX_BOOT)
+#error USB IAP requires a signed slot or loader
+#endif
 namespace monitor {
 #ifdef SOLIS_RX_BOOT
 constexpr uint8_t device[]={18,1,0,2,0,0,0,64,0x48,0x43,0x37,0x55,2,2,0,1,0,1};
@@ -15,8 +19,17 @@ static uint8_t address,configured;
 static uint8_t pages[2][2][64];
 static volatile unsigned active;
 static volatile bool observed;
+#ifdef SOLIS_RX_DUAL_BENCH
+static volatile uint8_t benchRequest;
+#endif
 
+#ifdef SOLIS_USB_IAP
+static uint8_t stage,packet[48];
+#endif
 static void setup(){
+#ifdef SOLIS_USB_IAP
+    stage=0;
+#endif
     uint8_t type=buf[0],cmd=buf[1];
     unsigned val=buf[2]+256u*buf[3],idx=buf[4]+256u*buf[5],len=buf[6]+256u*buf[7];
     address=0;
@@ -38,7 +51,15 @@ static void setup(){
         // The only interface has no alternate settings.
     }else if(type>=0x80 && type<=0x82 && !cmd){
         buf[0]=buf[1]=0;n=2;
+#ifdef SOLIS_RX_DUAL_BENCH
+    }else if(type==0xc0 && cmd==0x56 && val==0x4c53 && (idx==3 || idx==4) && len==64 && configured){
+        memcpy(buf,pages[active][1],64);n=64;benchRequest=idx;
+#endif
 #if defined(SOLIS_RX_APP) || defined(SOLIS_RX_BOOT)
+#ifdef SOLIS_USB_IAP
+    }else if(type==0x40 && cmd==0x57 && val==0x4c53 && idx==2 && len==48 && configured && !update::pendingPacket){
+        stage=1;
+#endif
     }else if(type==0xc0 && cmd==0x56 && val==0x4c53 && idx==2 && len==48 && configured){
         memcpy(buf,&update::output,48);n=48;
 #endif
@@ -69,6 +90,9 @@ extern "C" __INTERRUPT __HIGH_CODE void USB_IRQHandler(){
     using namespace monitor;
     uint8_t f=R8_USB_INT_FG;
     if(f&RB_UIF_BUS_RST){
+#ifdef SOLIS_USB_IAP
+        stage=0;
+#endif
         configured=address=0;R8_USB_DEV_AD=0;
         R8_UEP0_CTRL=UEP_R_RES_ACK|UEP_T_RES_NAK;
         R8_USB_INT_FG=f;
@@ -76,6 +100,20 @@ extern "C" __INTERRUPT __HIGH_CODE void USB_IRQHandler(){
         uint8_t st=R8_USB_INT_ST;
         if(st&RB_UIS_SETUP_ACT)setup();
         else {
+#ifdef SOLIS_USB_IAP
+            if(stage==1 && (st&MASK_UIS_TOKEN)==UIS_TOKEN_OUT){
+                if(R8_USB_RX_LEN!=48 || !(st&RB_UIS_TOG_OK)){
+                    stage=0;R8_UEP0_CTRL=UEP_R_RES_STALL|UEP_T_RES_STALL;
+                    R8_USB_INT_FG=RB_UIF_TRANSFER;return;
+                }
+                memcpy(packet,buf,48);stage=2;
+                R8_UEP0_T_LEN=0;R8_UEP0_CTRL=RB_UEP_T_TOG|UEP_R_RES_NAK|UEP_T_RES_ACK;
+                R8_USB_INT_FG=RB_UIF_TRANSFER;return;
+            }
+            if(stage==2 && (st&MASK_UIS_TOKEN)==UIS_TOKEN_IN){
+                stage=0;update::receive(packet);
+            }
+#endif
             if((st&MASK_UIS_TOKEN)==UIS_TOKEN_IN && address){
                 R8_USB_DEV_AD=address&127;address=0;
             }

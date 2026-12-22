@@ -46,6 +46,10 @@ static inline uint32_t poll_advance(port_clock_t *c,uint32_t now)
 
 #ifdef SOLIS_SERVICES
 void sw1_bind_limit_reads(void);
+uint8_t sw1_start(void);
+#ifdef SOLIS_DEV_SLOT
+uint8_t *sw1_snapshot(unsigned page);
+#endif
 #endif
 void port_sample(port_clock_t *clock,unsigned bus,bool control_active);
 void port_wait(port_clock_t *clock,unsigned bus);

@@ -33,7 +33,9 @@ static bms_info latest;
 static uint32_t received,changed,epoch;
 static bool browsing,choosing;
 static bms_id choice;
+static void la_reset(void);
 static void invalidate(void){
+    la_reset();
     ++epoch;memset(&latest,0,sizeof latest);
 }
 // Exact opt-in tag in the three unused V7 alignment bytes (offset 13).
@@ -128,6 +130,7 @@ static uint16_t crc(const uint8_t *p,unsigned n){
     }
     return c;
 }
+#include "lian_link.inc"
 static bool parse(bms_info *s,const bms_id *id,const uint8_t *p,unsigned n){
     if(n!=(id->brand?49u:50u) || crc(p,n-2)!=be(p+n-2))return false;
     if(p[0]!='L' || p[2]!=1)return false;
@@ -154,6 +157,15 @@ static bool parse(bms_info *s,const bms_id *id,const uint8_t *p,unsigned n){
     return sum-s->mv>=-300 && sum-s->mv<=300;
 }
 #ifdef SOLIS_SIM
+bool bt_la_mock(unsigned page,const uint16_t *values,unsigned result){
+    if(job.state!=LA_PENDING || job.command[14]!=page)return false;
+    for(unsigned i=0;i<la_blocks[page].words;i++){
+        job.data[2*i]=values[i]>>8;job.data[2*i+1]=values[i];
+    }
+    job.state=result;
+    memset(job.command+24,0,4);
+    return true;
+}
 void bt_fake(const bms_info *s){publish(s,epoch);}
 bool bt_replay(bms_id id,const uint8_t *p,unsigned n){
     bms_info s={0};
@@ -181,7 +193,11 @@ void bt_poll(void){
     memset(rx,0,sizeof rx);
     if(I2C2_ReadBytes(0x58,id.brand?0xa1:0xa2,rx,n) || DMA1_CHANNEL5->dtcnt_bit.cnt)return;
     bms_info s={0};
-    if(parse(&s,&id,rx,n))publish(&s,version);
+    if(parse(&s,&id,rx,n)){
+        publish(&s,version);
+        // DMA may span several ticks. Compare freshness after publication.
+        la_service();
+    }
 }
 #endif
 #endif

@@ -17,6 +17,11 @@ enum { BMS_ABSENT, BMS_SEARCH, BMS_LINKED, BMS_LIVE, BMS_EMPTY, BMS_LIST };
 static inline unsigned bt_suffix(bms_id id){
     return ((unsigned)id.number[0]<<16)|(id.number[1]<<8)|id.number[2];
 }
+#include "../ch582/lian_pages.h"
+bool bt_la_start(const bms_id *id,uint8_t page,uint8_t word,uint32_t before,uint32_t after,const uint8_t *pin);
+void bt_la_cancel(void);
+uint8_t bt_la_result(uint8_t *out);
+uint8_t *bt_la_debug(unsigned page);
 void bt_boot_init(void);
 bool bt_mode(void);
 void bt_set_mode(bool wireless);
@@ -31,6 +36,7 @@ bool bt_sharing(void);
 void bt_copy(bms_info *out);
 void bt_remember(void);
 #ifdef SOLIS_SIM
+bool bt_la_mock(unsigned page,const uint16_t *values,unsigned result);
 bool bt_replay(bms_id id,const uint8_t *p,unsigned n);
 void bt_fake(const bms_info *s);
 #endif

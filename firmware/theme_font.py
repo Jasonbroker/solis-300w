@@ -56,7 +56,7 @@ dest.with_name('bq_font.h').write_text(''.join(detail_font(size) for size in (14
 # The BQ editor uses compact mixed labels. Keep its glyphs out of the main
 # menu and let Montserrat handle the ASCII units and numeric keypad.
 ui = ''.join((Path(__file__).parent/'src'/name).read_text()
-             for name in ('bq_config_ui.c','bms_menu.inc','bq_fields.inc','bq_editor.inc'))
+             for name in ('bq_config_ui.c','bms_menu.inc','bq_fields.inc','bq_editor.inc','lian_ui.inc','lian_fields.inc','lian_editor.inc'))
 import re
 labels = ''.join(re.findall(r'"([^"\n]*)"', ui))
 settings_chars = sorted({ch for ch in labels if 0x4e00 <= ord(ch) <= 0x9fff or ch=='，'})

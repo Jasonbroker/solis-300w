@@ -13,6 +13,10 @@
 #ifdef SOLIS_SERVICES
 #include "sleep_ctrl.h"
 #include "usb_upgrade.h"
+#include "sys_config.h"
+#ifdef SOLIS_DEV_SLOT
+#include "bms_link.h"
+#endif
 #endif
 
 _Static_assert(configTICK_RATE_HZ==1000 && sizeof(TickType_t)==4,"50 ms clock requires 32-bit ms ticks");
@@ -44,6 +48,46 @@ typedef struct {
 #endif
 } sample_read;
 static sample_read reads[2];
+#ifdef SOLIS_SERVICES
+static bool starting;
+static uint8_t pending_profile;
+static uint32_t profile_written_at;
+#ifdef SOLIS_DEV_SLOT
+// Page 0 startup, 1..4 USB1/2 transitions, 5..6 frozen fault, 7 live ADC.
+static volatile uint32_t diag[8][16];
+static void init_result(uint8_t reg,uint8_t len,uint8_t rc,bool write)
+{
+    volatile uint32_t *p=diag[0];
+    p[write?2:1]++;
+    if(rc){
+        if(!p[3])p[3]=((write?2u:1u)<<24)|((uint32_t)reg<<16)|((uint32_t)len<<8)|rc;
+        p[4]++;
+    }
+}
+uint8_t *sw1_snapshot(unsigned page)
+{
+    static uint32_t copy[16];
+    if(page>=8)return NULL;
+    for(unsigned i=0;i<16;i++)copy[i]=diag[page][i];
+    return (uint8_t *)copy;
+}
+// Only completed regular status reads. The USB IRQ reads the header sequence
+// before/after a dump. No extra bus traffic, flash writes or status clears.
+static void track_status(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now)
+{
+    static uint32_t previous[2];
+    unsigned n=diag[0][12+bus];
+    uint32_t sample=*(const uint8_t *)&d->data.sys_state |
+                    ((uint32_t)*(const uint8_t *)&d->data.typec_state<<8) |
+                    ((uint32_t)*(const uint8_t *)&d->data.port_state<<16);
+    if(n && sample==previous[bus])return;
+    previous[bus]=sample;
+    volatile uint32_t *p=diag[1+bus*2+(n/8)%2]+2*(n%8);
+    p[0]=now;p[1]=sample|((n&255)<<24);
+    diag[0][12+bus]=n+1;
+}
+#endif
+#endif
 
 #ifdef SOLIS_SW1_COMPLETION
 // SDK STOP clears SADDR. Only recover the identity of a matching live read.
@@ -87,10 +131,13 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     bool change=!r->suspend_clock && port->clkctrl==stock && (port->ctrl1&1) &&
                 !(port->sts&I2C_BUSYF_FLAG) && idle;
     if(change)set_clock(port,0xf0302bef);
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
+    if(!bus && starting && port->clkctrl==0xf0302bef)diag[0][5]++;
+#endif
     r->complete=false;
     bool verify=reg==0x31;
 #ifdef SOLIS_SERVICES
-    if(!bus && (reg==0x40 || reg==0x48))verify=true;
+    if(!bus && (starting || reg==8 || reg==0x40 || reg==0x48 || reg==0x2a))verify=true;
 #endif
     r->pending=verify?buf:NULL;
     r->expected=len;
@@ -133,10 +180,23 @@ static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 // Preserve the whole register image for the existing comparison in Power Core.
 static uint8_t read_sw1_limits(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
+    if(starting && addr==0x78 && len && len<=8){
+        // The first 0x08 access, Type-C role and protocol RMW reads used to
+        // run outside the protected sample timing. No retry of any transfer.
+        uint8_t rc=read_sample(0,addr,reg,buf,len);
+#ifdef SOLIS_DEV_SLOT
+        init_result(reg,len,rc,false);
+        if(!rc && reg==8)diag[0][6]=0x100u|buf[0];
+#endif
+        return rc;
+    }
     if(addr!=0x78 || reg!=0x40 || (len!=1 && len!=16))
         return I2C2_ReadBytes(addr,reg,buf,len);
     for(unsigned offset=0;offset<len;offset+=8){
         uint8_t rc=read_sample(0,addr,reg+offset,buf+offset,len==1?1:8);
+#ifdef SOLIS_DEV_SLOT
+        if(starting)init_result(reg+offset,8,rc,false);
+#endif
         if(rc){
             stats[3][15]=0x78000000u | (unsigned)(reg+offset)<<16 | (unsigned)len<<8 | rc;
             return rc;
@@ -153,6 +213,154 @@ void sw1_bind_limit_reads(void)
     if(SW6306_Dev1.dev_addr==0x78 && SW6306_Dev1.i2c_read==I2C2_ReadBytes)
         SW6306_Dev1.i2c_read=read_sw1_limits;
 }
+
+static uint8_t start_write(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    uint8_t rc=I2C2_WriteBytes(addr,reg,buf,len);
+    if(!rc && addr==0x78 && reg==8 && len==1)pending_profile=buf[0];
+#ifdef SOLIS_DEV_SLOT
+    init_result(reg,len,rc,true);
+    if(!rc && len){
+        if(reg==8)diag[0][6]|=(0x100u|buf[0])<<10;
+        if(reg==0x32)diag[0][7]=0x100|buf[0];
+        if(reg==0x28)diag[0][8]=0x100|buf[0];
+        if(reg==0x40)diag[0][9]=0x100|buf[0];
+        if(reg==0x43 && len==8)diag[0][10]=0x100|buf[2];
+        if(reg==0x4f)diag[0][11]=0x100|buf[0];
+        if(reg==0x33)diag[0][14]=0x100|buf[0];
+    }
+#endif
+    return rc;
+}
+
+uint8_t sw1_start(void)
+{
+    SW6306_DeviceTypeDef *d=&SW6306_Dev1;
+    if(d->i2c_read!=read_sw1_limits || d->i2c_write!=I2C2_WriteBytes)
+        return power_execute(USB_1,PORT_START,0,0);
+    starting=true;
+    pending_profile=0;
+#ifdef SOLIS_DEV_SLOT
+    diag[7][10]=g_sys_config.cell_count | ((uint32_t)g_sys_config.batt_type_idx<<8) |
+                ((uint32_t)g_sys_config.power_type_idx<<16) | ((uint32_t)bt_mode()<<24);
+#endif
+    d->i2c_write=start_write;
+    uint8_t rc=power_execute(USB_1,PORT_START,0,0);
+    starting=false;
+    d->i2c_write=I2C2_WriteBytes;
+    if(rc)pending_profile=0;
+    profile_written_at=xTaskGetTickCount();
+#ifdef SOLIS_DEV_SLOT
+    diag[0][15]=rc;
+    diag[0][0]=0x32385753;
+    // An exit-high-register success must not hide a previous bus failure.
+    if(diag[0][3])return (uint8_t)diag[0][3];
+#endif
+    return rc;
+}
+
+// Read only in a fresh high register window. Never consume data when either
+// the transfer or bank exit failed. No sleep or busy wait in the owner task.
+static uint32_t profile_readback(SW6306_DeviceTypeDef *d)
+{
+    uint8_t actual=0,rc=sw6306_i2c_unlock(d),exit_rc=0;
+    if(!rc){
+        rc=sw6306_enter_high_reg(d);
+        if(!rc)rc=read_sample(0,d->dev_addr,8,&actual,1);
+        exit_rc=sw6306_exit_high_reg(d);
+    }
+    return actual | ((uint32_t)rc<<8) | ((uint32_t)exit_rc<<16);
+}
+
+// A cold write can return the OLD byte if read before leaving that bank.
+// Let the rest of startup finish. Verify once on a later, idle poll and
+// never replay charge settings or reset the port in response to BLE.
+static void verify_profile(SW6306_DeviceTypeDef *d,uint32_t now)
+{
+    if(!pending_profile || now-profile_written_at<500u)return;
+    uint8_t expected=pending_profile;
+    pending_profile=0;
+    uint32_t value=profile_readback(d);
+    uint8_t result=(uint8_t)(value>>8);
+    if(!result)result=(uint8_t)(value>>16);
+    if(!result && value!=expected)result=1;
+    if(result)startup_sw1(SW1_INIT,result);
+#ifdef SOLIS_DEV_SLOT
+    diag[5][15]=now;
+    if(!(value>>8))diag[0][6]|=(0x100u|value)<<20;
+    diag[0][15]|=(uint32_t)result<<8;
+#endif
+}
+
+#ifdef SOLIS_DEV_SLOT
+// One independent readback after the saved BMS delivers live telemetry.
+// Do not infer charge settings from a nearby pack. No profile write, no
+// restart on reconnect. All I2C transactions stay on the USB1 owner task.
+static void check_bms_profile(SW6306_DeviceTypeDef *d,uint32_t now)
+{
+    volatile uint32_t *p=diag[7];
+    if(p[15] || !bt_mode() || g_sw6306_config_dirty)return;
+    bms_info s;
+    bt_copy(&s);
+    if(s.state!=BMS_LIVE)return;
+    bms_id saved=bt_saved();
+    if(__builtin_memcmp(&saved,&s.id,sizeof saved))return;
+    p[11]=g_sys_config.cell_count | ((uint32_t)g_sys_config.batt_type_idx<<8) |
+          ((uint32_t)g_sys_config.power_type_idx<<16) | ((uint32_t)s.cells<<24);
+    p[12]=now;
+    p[13]=s.mv;
+    p[14]=profile_readback(d);
+    p[15]=1;
+}
+
+// Preserve a USB1 fault across unplug. Read the normal register bank once
+// per rising edge, on the owning task, before any further ADC conversions.
+// Never acknowledge a fault, retry a write or change a protection threshold.
+static bool fault_active;
+static void capture_cause(SW6306_DeviceTypeDef *d,uint32_t now)
+{
+    volatile uint32_t *p=diag[5];
+    p[0]=0;
+    p[1]=now;
+    p[2]++;
+    uint8_t raw[3]={0};
+    uint8_t rc=read_sample(0,d->dev_addr,0x2a,raw,3);
+    p[3]=(uint32_t)rc<<24 | (uint32_t)raw[2]<<16 | (uint32_t)raw[1]<<8 | raw[0];
+    p[4]=*(uint8_t *)&d->data.sys_state | ((uint32_t)*(uint8_t *)&d->data.typec_state<<8) |
+         ((uint32_t)*(uint8_t *)&d->data.port_state<<16);
+    // Last normal samples, with separate capture times for each group.
+    for(unsigned i=0;i<10;i++)p[5+i]=diag[7][i];
+}
+static void sample_context(SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok,bool capture)
+{
+    volatile uint32_t *live=diag[7];
+    for(unsigned i=0;i<6;i++){
+        unsigned group=i<4?0:i-3;
+        if(ok&(PORT_VI<<group)){
+            uint32_t value;
+            __builtin_memcpy(&value,&d->data.adc_data[i],sizeof value);
+            live[group]=now;
+            live[3+i]=value;
+            live[9]|=PORT_VI<<group;
+        }
+    }
+    if(!capture)return;
+    volatile uint32_t *p=diag[6];
+    for(unsigned i=0;i<9;i++)p[i]=live[i];
+    p[9]=ok;
+    uint8_t cfg[16]={0};
+    uint8_t first=read_sample(0,d->dev_addr,0x40,cfg,8);
+    uint8_t second=first?255:read_sample(0,d->dev_addr,0x48,cfg+8,8);
+    p[10]=first | ((uint32_t)second<<8);
+    for(unsigned i=0;i<4;i++){
+        uint32_t value;
+        __builtin_memcpy(&value,cfg+4*i,sizeof value);
+        p[11+i]=value;
+    }
+    p[15]=diag[5][2];
+    diag[5][0]=0x38305753;
+}
+#endif
 
 // USB2 only changes timing for the ADC result, never the channel selector.
 static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
@@ -200,6 +408,20 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     }
     power_result direction={0};
     if(mask&PORT_DIRECTION)direction=power_read(bus,PORT_DIRECTION,v);
+    bool capture=false;
+#ifdef SOLIS_DEV_SLOT
+    if(bus<2 && (direction.ok&PORT_DIRECTION) && (link.ok&PORT_LINK))
+        track_status(bus,dev,c->start);
+    if(!bus && swap && (direction.ok&PORT_DIRECTION)){
+        bool fault=dev->data.sys_state.charge_err;
+        capture=fault && !fault_active;
+        fault_active=fault;
+        if(capture){
+            capture_cause(dev,c->start);
+            mask|=PORT_VI|PORT_IC|PORT_NTC;
+        }
+    }
+#endif
     uint8_t system=!!direction.failed;
     if(bus==2)bus_end(P_STATUS);
     if(control_active)mask|=PORT_VI;
@@ -207,7 +429,16 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     // idle converters are locked. Leave the request pending until wake
     // or a link change, without publishing a sample or touching the fan.
     bool idle=!control_active && c->have_port && !v->port.link && v->port.direction==2;
-    if(idle && sleep_ctrl_get_state()==SLEEP_STATE_SLEEP){
+    if(!bus && (g_sw6306_config_dirty&1))pending_profile=0;
+    if(!bus && swap && idle && (link.ok&PORT_LINK) && (direction.ok&PORT_DIRECTION) &&
+       !*(const uint8_t *)&dev->data.sys_state && !*(const uint8_t *)&dev->data.typec_state &&
+       !receiver_active() && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE){
+        if(pending_profile)verify_profile(dev,c->start);
+#ifdef SOLIS_DEV_SLOT
+        else check_bms_profile(dev,c->start);
+#endif
+    }
+    if(idle && !capture && sleep_ctrl_get_state()==SLEEP_STATE_SLEEP){
         c->ic_deferred=true;
         mask&=~PORT_IC;
     }else{
@@ -220,6 +451,9 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     power_result adc=power_read(bus,due<<2,v);
     if(bus==2)bus_end(P_ADC);
     if(!bus && due)startup_mark(SW1_ADC_END);
+#ifdef SOLIS_DEV_SLOT
+    if(!bus)sample_context(dev,c->start,adc.ok,capture);
+#endif
     uint8_t failed=adc.failed>>2;
     c->retried=(failed&IC_DUE) && !c->retried;
     bool protocol=mask&PORT_PROTOCOL;

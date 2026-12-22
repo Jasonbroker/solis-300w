@@ -41,3 +41,18 @@ Super Mini 4F-29 实机版本 2 已校验写入，USB 观察到引导选中 A、
 `test_transfer.py` 只替换 SDK 底层 FLASH_EEPROM_CMD，在 RV32 执行引导内的实际擦写和校验代码，模拟空白字、擦除错误、块末尾漏擦和写入内容错误。
 
 +74 实机通过 PD300 USB → I²C 将 Super Mini 4F-29 的 A v2 升到 B v3。B v3 使用 B v2 相同的正文，更新签名清单版本。首次故意不提交，试运行后超时回到 A v2。再次独立预检并提交，重启后确认并运行 B v3，自检通过。两轮均收到 4874 帧正文。详见[使用说明及验证范围](../../../docs/ch582-iap.md)。
+
+## USB 直连台架
+
+只用于独立供电的备用开发板，断开 C/D/G 与机内供电。首次安装需通过 ISP，在构建时为固定引导和应用同时指定 `--usb-iap`。已安装的机内引导保持原样。默认构建没有直连写入口，可用 `python3 iap/test_usb.py --disabled` 回放确认。
+
+在 `firmware/ch582` 下，每次核对完整 UID、公钥、当前分区、版本和目标包摘要。新应用也必须带直连支持。自定义模拟器仅在此模式下可用 `--source` 指定，须实现同一套升级交接及自检。台架 USB 只连一块接收端。
+
+```sh
+python3 iap/build.py --key "$KEY" --uid "$RX_UID" --version "$VERSION" --usb-iap
+python3 iap/test_usb.py
+python3 iap/send_usb.py --uid "$RX_UID" --status
+python3 iap/send_usb.py --uid "$RX_UID" --image "$PKG" --public-key "$RX_PUB" --sha256 "$SHA" --check
+```
+
+预检通过后把最后一条的 `--check` 换为 `--send` 执行一次。工具等待引导和试运行应用分别重新枚举，确认后再单独查询状态。异常时停止，未确认版本会回退。首装完成后，正常更新无需再按 BOOT。直连模式的试运行、回退和双向更新已在备用板验证。

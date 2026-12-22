@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT.parent/'loader'))
 from build_loader import crypto
 
 
-def build(key, uid, version):
+def build(key, uid, version, usb=False, source="host.cpp"):
     os.chdir(ROOT)
     sp.run(['./build.sh'], check=True)
     out = Path('build/iap')
@@ -44,6 +44,8 @@ def build(key, uid, version):
              '-DCENTRAL_MAX_CONNECTION=1').split()
     flags += ['-I'+str(path) for path in (out, mono, driver/'inc', sdk/'SRC/RVMSIS',
                                         ble/'HAL/include', ble/'LIB')]
+    if usb:
+        flags.append('-DSOLIS_USB_IAP')
     cpp = '-std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -Wextra -Werror'.split()
     def run(tool,*args):
         sp.run([prefix+tool,*args],check=True)
@@ -83,7 +85,7 @@ def build(key, uid, version):
         extra.append(obj)
     run('g++',*flags,*cpp,'-c','iap/boot.cpp','-o',out/'boot.o')
     boot = binary('boot',0,m.BASE[0],[out/'boot.o',*extra])
-    run('g++',*flags,*cpp,'-DSOLIS_RX_APP','-c','host.cpp','-o',out/'host.o')
+    run('g++',*flags,*cpp,'-DSOLIS_RX_APP','-c',source,'-o',out/'host.o')
     extra = [out/'host.o',*[Path('build/obj')/(x+'.c.o') for x in ('MCU','RTC','SLEEP')],
              ble/'LIB/LIBCH58xBLE.a']
     for slot in range(2):
@@ -108,8 +110,12 @@ if __name__=='__main__':
     a.add_argument('--key',type=Path,required=True)
     a.add_argument('--uid',required=True)
     a.add_argument('--version',type=int,required=True)
+    a.add_argument('--usb-iap',action='store_true',help='Enable direct USB updates on a USB-only test board')
+    a.add_argument('--source',type=Path,help='USB fixture with iap/app.h handoff')
     args=a.parse_args()
+    if args.source and not args.usb_iap:
+        a.error('Custom fixtures require USB IAP')
     key=load_pem_private_key(args.key.read_bytes(), None)
     if not isinstance(key,Ed25519PrivateKey):
         a.error('Ed25519 key required')
-    build(key, bytes.fromhex(args.uid.replace('-','')), args.version)
+    build(key, bytes.fromhex(args.uid.replace('-','')), args.version,args.usb_iap,str(args.source.resolve()) if args.source else "host.cpp")

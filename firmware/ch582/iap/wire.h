@@ -65,13 +65,13 @@ inline bool take(Packet &p){
 inline void publishStatus(Status &s){
     s.crc=crc(&s,44);
     PFIC_DisableIRQ(I2C_IRQn);
-#ifdef SOLIS_RX_APP
+#if defined(SOLIS_RX_APP) || defined(SOLIS_USB_IAP)
     PFIC_DisableIRQ(USB_IRQn);
 #endif
     asm volatile("" ::: "memory");
     output=s;
     asm volatile("" ::: "memory");
-#ifdef SOLIS_RX_APP
+#if defined(SOLIS_RX_APP) || defined(SOLIS_USB_IAP)
     PFIC_EnableIRQ(USB_IRQn);
 #endif
     PFIC_EnableIRQ(I2C_IRQn);

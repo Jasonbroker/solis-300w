@@ -29,13 +29,22 @@ for f in "$src"/Startup/startup_CH583.S "$src"/RVMSIS/*.c "$src"/StdPeriphDriver
     objs+=("$obj")
 done
 roles=(battery receiver host host-phone)
+case "${1:-}" in
+    "") ;;
+    phone-bench|dual-bench) roles=("$1") ;;
+    *) echo "usage: $0 [phone-bench|dual-bench]" >&2; exit 2 ;;
+esac
 for role in "${roles[@]}"; do
     out=build/$role
     source=$role.cpp
     cppflags=("${flags[@]}")
-    if [[ $role == host-phone ]]; then
+    if [[ $role == host-phone || $role == dual-bench ]]; then
         source=host.cpp
         cppflags+=(-DSOLIS_RX_PHONE=1)
+    fi
+    if [[ $role == dual-bench ]]; then
+        [[ ${SOLIS_BENCH_NAME:-} =~ ^LABMS-[A-Z0-9]{6}[0-9]{5}$ ]] || { echo "Set SOLIS_BENCH_NAME to the full test pack name" >&2; exit 2; }
+        cppflags+=(-DSOLIS_RX_DUAL_BENCH=1 "-DSOLIS_BENCH_NAME=\"$SOLIS_BENCH_NAME\"")
     fi
     "${prefix}g++" "${cppflags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -Wextra -Werror -c "$source" -o "$out.o"
     "${prefix}gcc" "${flags[@]}" -nostartfiles -T"$src/Ld/Link.ld" -Wl,--gc-sections,-Map="$out.map" \
@@ -44,5 +53,7 @@ for role in "${roles[@]}"; do
     "${prefix}objcopy" -O binary "$out.elf" "$out.bin"
     "${prefix}objcopy" -O ihex "$out.elf" "$out.hex"
 done
-for role in "${roles[@]}"; do shasum -a 256 "build/$role.bin"; done > build/SHA256SUMS
-cat build/SHA256SUMS
+sums=build/SHA256SUMS
+if [[ -n ${1:-} ]]; then sums=build/$1.sha256; fi
+for role in "${roles[@]}"; do shasum -a 256 "build/$role.bin"; done > "$sums"
+cat "$sums"

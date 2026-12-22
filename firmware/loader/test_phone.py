@@ -112,6 +112,15 @@ def board(slot=1):
     return packets
 
 
+def receiver_version(slot):
+    manifest=(out/('host-'+'AB'[slot]+'.s582')).read_bytes()
+    role,_,base,size,version,abi,_=m.HEADER_BODY.unpack_from(manifest)
+    assert role==m.ROLE and base==m.BASE[slot] and abi==1
+    assert size==len(manifest)-m.MANIFEST and version>0
+    assert manifest[m.MANIFEST:]==(out/('host-'+'AB'[slot]+'.raw')).read_bytes()
+    return version
+
+
 def receiver(slot, packets):
     if slot is None:
         from test_arm_start import symbols as elf_symbols
@@ -139,7 +148,7 @@ def receiver(slot, packets):
         return sym['_ZN5phoneL'+str(len(n))+n+'E']
     u.mem_write(field('started'),b'\1')
     if slot is not None:
-        u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',5))
+        u.mem_write(sym['_ZN6updateL3appE']+32,struct.pack('<I',receiver_version(slot)))
     frame=sym['_ZN12_GLOBAL__N_15frameE']
     u.mem_write(frame,REPORT)
     adv,notices,closed=[],[],[]
@@ -210,11 +219,48 @@ def receiver(slot, packets):
     write(packets[5])
     tick(4500)
     assert closed==[7,7]
+    if slot is not None and receiver_version(slot)>=7:
+        from send_receiver import Status
+        app=sym['_ZN6updateL3appE']
+        output=sym['_ZN6updateL6outputE']
+        version=receiver_version(slot)
+        tail=struct.pack('<4I',0,version,1,0)
+        saved=m.checked(m.STATUS.pack(b'SR',1,m.APP,slot,1-slot,1,0,0,version,b'TESTONLY',tail))
+        u.mem_write(app,saved)
+        u.mem_write(field('sharing'),b'\1')
+        db=[1]
+        def stack(cpu,pc,size,fn):
+            if fn=='GAPRole_GetParameter':
+                cpu.mem_write(cpu.reg_read(UC_RISCV_REG_A1),b'\3')
+            cpu.reg_write(UC_RISCV_REG_A0,db[0] if fn=='linkDB_State' else 0)
+            cpu.reg_write(UC_RISCV_REG_PC,cpu.reg_read(UC_RISCV_REG_RA))
+        for fn in ('GAPRole_GetParameter','LL_SetTxPowerLevel','linkDB_State','GATTServApp_InitCharCfg'):
+            u.hook_add(UC_HOOK_CODE,stack,fn,begin=sym[fn],end=sym[fn])
+        u.ctl_flush_tb()
+        def diag(t):
+            u.reg_write(UC_RISCV_REG_A0,t)
+            u.reg_write(UC_RISCV_REG_A1,frame)
+            run(u,next(v for k,v in sym.items() if k.startswith('_ZN5phoneL8diagnoseE')),stop)
+            assert bytes(u.mem_read(app,48))==saved
+            return Status.parse(bytes(u.mem_read(output,48))).radio()
+        run(u,sym['_ZN5phoneL12onAdvertisedEm'],stop)
+        r=diag(4800)
+        assert r['role']==3 and r['adv_events']==1 and r['tx4'] and r['notify']
+        db[0]=0
+        assert diag(5100)['notify'] and diag(5400)['notify']
+        r=diag(5700)
+        assert not r['notify'] and r['last_disconnect']==254
+        u.mem_write(app+3,bytes([m.TRIAL]))
+        before=bytes(u.mem_read(output,48))
+        u.reg_write(UC_RISCV_REG_A0,6000)
+        run(u,next(v for k,v in sym.items() if k.startswith('_ZN5phoneL8diagnoseE')),stop)
+        assert bytes(u.mem_read(output,48))==before
+        print(name,'radio status, live link retention, stale link cleanup and trial isolation OK')
     print(name,'malformed packet rejected, notify, duplicate timeout and stop OK')
     return b''.join(notices)
 
 
-def decode(a):
+def decode(a,rx_version=8):
     subprocess.run(['node','-e',"""
       const assert = require('node:assert/strict')
       const read = require('./protocol').assembler()
@@ -225,8 +271,8 @@ def decode(a):
       assert.equal(packet.pack.mv,15814)
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
-      assert.equal(packet.rx,5)
-      assert.equal(packet.fw,78)
+      assert.equal(packet.rx,Number(process.argv[2]))
+      assert.equal(packet.fw,85)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)
@@ -242,11 +288,11 @@ def decode(a):
         assert.equal(packet.ports[3].mv,15814)
       }
       console.log('ARM and RV32 telemetry decoded by WeChat JS',packet.fw,packet.rx)
-    """,a.hex()],cwd=ROOT.parent/'wechat/miniprogram',check=True)
+    """,a.hex(),str(rx_version)],cwd=ROOT.parent/'wechat/miniprogram',check=True)
 
 
 if __name__=='__main__':
     packets=board()
     a=receiver(0,packets)
     assert a==receiver(1,packets)
-    decode(a)
+    decode(a,receiver_version(1))
