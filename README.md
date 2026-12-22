@@ -2,7 +2,7 @@
 
 Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[在线体验与使用手册](https://jasonbroker.github.io/solis-300w/)** · [图文指南](docs/product.md) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
+**[在线体验与使用手册](https://jasonbroker.github.io/solis-300w/)** · [图文指南](docs/product.md) · [蓝牙 Beta 与接线教程](https://jasonbroker.github.io/solis-300w/bluetooth.html) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
 [![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/solis-300w/)
 

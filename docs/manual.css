@@ -25,6 +25,8 @@ header{border-bottom:1px solid var(--line);background:#fffefa;position:sticky;to
 h1{font-size:clamp(32px,4.1vw,52px);line-height:1.25;letter-spacing:-.045em;margin:14px 0 16px}
 .hero p{max-width:26em;color:#63584e;margin:0 0 25px}
 .hero strong{color:var(--ink)}
+.beta-guide{margin-top:20px;font-size:15px;line-height:1.6}
+.beta-guide span{display:block;color:var(--muted);font-size:14px;margin:5px 0 18px}
 #themes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:372px}
 #themes button{display:flex;justify-content:center;align-items:center;gap:7px;font-size:14px;border:1px solid #dcd3c8;background:#fffdfa;border-radius:8px;min-height:39px;padding:0}
 #themes button:before{content:"";background:var(--swatch);width:14px;height:14px;border-radius:50%;border:1px solid #0002}

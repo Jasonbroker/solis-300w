@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title }} · Solis 300W</title>
+  <meta name="description" content="PD300 V7 蓝牙 Beta 使用指南。选购 CH582F Super Mini、接四根线、连接锂安 LABMS 和用微信查看电池与端口读数。">
+  <link rel="icon" href="sun.svg">
+  <link rel="stylesheet" href="manual.css?v=4">
+  <style>
+    .bar{grid-template-columns:1fr auto auto}
+    .bar a:last-child{color:var(--rust)}
+    .intro .wrap{padding:34px 0}
+    .intro p{margin:0;color:var(--muted)}
+    .manual{max-width:1000px}
+    article{max-width:740px}
+    article img{cursor:auto}
+    article a img{cursor:zoom-in}
+    .styles{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .styles figcaption{margin-top:6px}
+    .styles img{width:100%}
+    tr td:first-child{min-width:6em}
+    @media(max-width:760px){
+      .intro .wrap{padding:22px 0 18px}
+      .intro h1{font-size:27px}
+      .bar{gap:10px}
+      .manual{max-width:620px}
+      .styles{grid-template-columns:1fr}
+      th,td{overflow-wrap:anywhere}
+    }
+  </style>
+</head>
+<body id="top">
+<header><div class="wrap bar">
+  <a class="brand" href="./"><img src="sun.svg" width="30" height="30" alt="">Solis <span>300W</span></a>
+  <a href="./">使用手册</a>
+  <a href="#wiring">四线接法 ↓</a>
+</div></header>
+<main>
+  <div class="intro"><div class="wrap">
+    <div class="tag">PD300 V7 <span>/</span> BLUETOOTH BETA</div>
+    <h1>{{ page.title }}</h1>
+    <p>一块 CH582F Super Mini，让 PD300 读取蓝牙保护板，也让手机看到 PD300。</p>
+  </div></div>
+  <div class="wrap manual">
+    <nav aria-label="章节目录">
+      <a href="#features">功能介绍</a>
+      <a href="#parts">选购</a>
+      <a href="#install">刷小板</a>
+      <a href="#wiring">接线</a>
+      <a href="#pair">连接锂安</a>
+      <a href="#phone">手机查看</a>
+      <a href="#help">常见问题</a>
+      <a href="#top">回到顶部 ↑</a>
+    </nav>
+    <article>{{ content }}</article>
+  </div>
+</main>
+<footer class="wrap"><a href="./">← 使用手册</a><a href="https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta.2">Beta 源码 ↗</a></footer>
+</body>
+</html>
