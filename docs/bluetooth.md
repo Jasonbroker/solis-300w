@@ -21,16 +21,20 @@
 
 ## 安装教程
 
-### 1. 买什么
+### 1. 需要买 CH582F 吗？
 
-| 硬件 | 数量 | 选购要点 |
+**普通使用无需购买 CH582F。** 只用本机屏幕、功率设置或有线 BQ40Z80，刷主板 `APP.BIN` 即可。
+
+**畅玩版按需选购。** 想用手机查看 PD300，或通过蓝牙连接第三方保护板（目前支持锂安 LABMS），才需要买 **1 块 CH582F Super Mini**。两项功能可以同时使用。Beta 3 的手机端仅支持查看，暂不支持远程控制。
+
+| 畅玩版蓝牙扩展用料 | 数量 | 选购要点 |
 | --- | --- | --- |
 | CH582F Super Mini 蓝牙开发板 | 1 块 | 搜「CH582F Super Mini Type-C」，选下图带 BOOT 和 RST 键的小板 |
 | 细绝缘导线 | 4 根 | 一根取电，三根接 C/D/G，可配与主板匹配的三芯插头 |
 | USB-C 数据线 | 1 根 | 首次刷小板用，需支持数据传输 |
 | 绝缘材料 | 少量 | 固定小板，隔开焊点与外壳 |
 
-已有自带蓝牙的锂安保护板，只需在 PD300 里装一块接收端。只想用手机看 PD300，也不用另买蓝牙保护板。
+只想用手机查看 PD300，无需另买蓝牙保护板。已有带蓝牙的锂安保护板，只在 PD300 里装小板即可。
 
 <img src="bluetooth/super-mini-back.jpg" alt="实物背面，USB-C 口朝上，下方印有 Super Mini 和三个可选型号" width="270">
 
@@ -38,12 +42,12 @@
 
 ### 2. 下载并分别刷写
 
-在 [Beta 3 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3) 下载所需文件，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/SHA256SUMS) 核对文件。只体验界面时只需主板文件。
+在 [Beta 3 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3) 下载所需文件，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/SHA256SUMS) 核对文件。不装蓝牙扩展时，只下载 `APP.BIN`，完成主板更新即可。
 
 | 下载文件 | 写入位置 |
 | --- | --- |
 | [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/APP.BIN) | PD300 的原厂 BL 升级盘 |
-| [CH582F-PD300-v5.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/CH582F-PD300-v5.bin) | CH582F Super Mini 自己的 USB-C 口 |
+| [CH582F-PD300-v5.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.3/CH582F-PD300-v5.bin) | 仅畅玩版蓝牙扩展需要，用小板自己的 USB-C 口 |
 
 **先更新 PD300 主板**
 
@@ -51,7 +55,7 @@
 2. 已有对应菜单的 Solis 用户，在「设置 → 开发者选项 → 重启进入原厂 BL」确认。使用原厂固件时按原厂升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
 3. 在 Windows 上把 **APP.BIN** 单独复制到升级盘根目录一次，保留原文件名。macOS 请按 [PD300 原生工具说明](../tools/pd300/README.md) 先预检，避免用 Finder 拖放。保持供电，等待设备完成接收并重启，核对「关于」显示 **v0.3.0-beta.3+78**。遇到 Failed.TXT、写入错误或超时，停止操作，保留屏幕提示。
 
-**再刷 CH582F 小板**
+**选装蓝牙扩展时，再刷 CH582F 小板**
 
 1. 小板先不接 PD300。按住 **BOOT**，只用小板 USB-C 接电脑，约一秒后松开。下方正面照片中，靠近 A10 的是 BOOT。
 2. 打开 [沁恒 WCHISPTool](https://www.wch.cn/downloads/WCHISPTool_Setup_exe.html)，选 CH582F 和 USB 下载，确认识别到目标板。选择 **CH582F-PD300-v5.bin** 作为程序文件，从地址 `0x00000000` 下载并校验。写入会覆盖小板原程序，已装分区引导的小板请勿混刷。

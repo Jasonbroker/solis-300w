@@ -2,7 +2,11 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[v0.3.0-beta.3+78 · 蓝牙预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3)**　主板通过原厂 BL 升级盘安装 `APP.BIN`，无需 Next BL。可选的 CH582F Super Mini 用自身 USB 刷 `CH582F-PD300-v5.bin`。已装 Next BL 的设备请勿用这两个文件覆盖原有引导。日常使用请下载 [最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+**[v0.3.0-beta.3+78 · 蓝牙预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3)**　主板通过原厂 BL 升级盘安装 `APP.BIN`，无需 Next BL。已装 Next BL 的设备请勿用这两个文件覆盖原有引导。日常使用请下载 [最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+
+**普通使用无需购买 CH582F。** 只用本机屏幕、功率设置或有线 BQ40Z80，刷主板 `APP.BIN` 即可。
+
+**畅玩版按需选购。** 想用手机查看 PD300，或通过蓝牙连接第三方保护板（目前支持锂安 LABMS），才需要买 **1 块 CH582F Super Mini**。两项功能可以同时使用。Beta 3 的手机端仅支持查看，暂不支持远程控制。
 
 **[功能介绍与安装教程](https://jasonbroker.github.io/solis-300w/bluetooth.html)**　[四线接法](https://jasonbroker.github.io/solis-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md)
 
