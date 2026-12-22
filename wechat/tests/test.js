@@ -54,6 +54,7 @@ for (const name of ['BluetoothDeviceFound','BLEConnectionStateChange','Bluetooth
   api['off'+name]=cb=>{assert.equal(events[name],cb);delete events[name]}
 }
 Object.assign(api,{
+  getSetting(o){o.success({authSetting:{'scope.bluetooth':true}})},
   openBluetoothAdapter(o){o.success({})},
   closeBluetoothAdapter(){},
   startBluetoothDevicesDiscovery(o){assert.deepEqual(o.services,[SERVICE]);o.success({})},

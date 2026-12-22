@@ -9,3 +9,4 @@ if [ "$(uname)" = Darwin ]; then set -- -isystem "$(xcrun --show-sdk-path)/usr/i
 c++ "$@" -std=c++17 -Wall -Wextra -Werror -I"$fw/src" -I"$fw/service" -I"$fw/ch582" fixture.cpp -o "$tmp/fixture"
 "$tmp/fixture" >"$tmp/frames"
 node test.js "$tmp/frames"
+node permissions.js

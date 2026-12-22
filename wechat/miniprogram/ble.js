@@ -6,10 +6,13 @@ const messages = {
   10006:'连接已断开，请重新搜索',10009:'当前手机不支持低功耗蓝牙',
   10012:'连接超时，请重新搜索',10013:'设备已失效，请重新搜索'
 }
-function reason(e) {
-  if (/auth deny|authorize|permission|privacy|denied/i.test(e.errMsg||'') || e.errCode===10008 && e.errno===103)
-    return '请在微信小程序设置和手机系统中允许蓝牙访问'
-  return messages[e.errCode] || '蓝牙不可用，请检查权限和设备状态后重试'
+const bluetooth='scope.bluetooth'
+const miniDenied='小程序还不能使用蓝牙。请在小程序设置中允许「蓝牙」。'
+const systemDenied='微信无法使用蓝牙。请在手机系统设置中允许微信访问蓝牙或附近设备。'
+function systemBlocked(api) {
+  try {
+    return !!api.getAppAuthorizeSetting && api.getAppAuthorizeSetting().bluetoothAuthorized==='denied'
+  } catch (_) { return false }
 }
 
 // One page owns one session. Ignore callbacks left over from a previous connection.
@@ -44,6 +47,11 @@ class Monitor {
       this.emit({stage:'live',snapshot,message:''})
       this.timeout(3600,'数据已过期，请检查 PD300 共享状态')
     }
+  }
+  listen() {
+    if (this.listening) return
+    this.listening=true
+    const api=this.api
     api.onBluetoothDeviceFound(this.found)
     api.onBLEConnectionStateChange(this.changed)
     api.onBluetoothAdapterStateChange(this.adapter)
@@ -52,6 +60,23 @@ class Monitor {
   timeout(ms,message) {
     clearTimeout(this.timer)
     this.timer=setTimeout(()=>this.end(message),ms)
+  }
+  failed(method,e={}) {
+    const msg=e.errMsg||''
+    const code=Number(e.errno || e.errCode)
+    const detail=code ? '（'+method+' '+code+'）' : '（'+method+'）'
+    if (code===112 || /not declared in the privacy/i.test(msg))
+      return this.end('小程序隐私指引未声明蓝牙用途，请联系开发者。'+detail)
+    if (code===102 || /jsapi has no permission/i.test(msg))
+      return this.end('当前小程序无权调用此接口，请联系开发者。'+detail)
+    if (method==='requirePrivacyAuthorize' || /privacy/i.test(msg))
+      return this.end('请同意微信隐私保护指引后再搜索设备。'+detail)
+    if (code===3 || systemBlocked(this.api) || /system permission|system.*denied/i.test(msg))
+      return this.end(systemDenied+detail,'system')
+    if (code===103 || /auth deny|authorize denied|permission denied/i.test(msg))
+      return this.end(miniDenied+detail,'mini')
+    if (method==='authorize') return this.end('未完成蓝牙授权，请重新搜索。'+detail)
+    this.end((messages[e.errCode] || '蓝牙操作失败，请重试')+detail)
   }
   call(method,options,done) {
     const epoch=this.epoch
@@ -63,7 +88,7 @@ class Monitor {
         else if(method==='startBluetoothDevicesDiscovery' && !this.scanning)
           this.api.stopBluetoothDevicesDiscovery({})
       },
-      fail:e=>{ if (epoch===this.epoch) this.end(reason(e)) }
+      fail:e=>{ if (epoch===this.epoch) this.failed(method,e) }
     }))
   }
   stopScan() {
@@ -73,10 +98,25 @@ class Monitor {
   }
   scan() {
     this.reset()
+    this.emit({stage:'authorizing',message:'请允许蓝牙访问，用于查找并连接附近的 PD300。',
+      permission:'',devices:[],snapshot:null})
+    const check=()=>this.call('getSetting',{},({authSetting})=>{
+      const granted=(authSetting||{})[bluetooth]
+      if (granted===false) return this.end(miniDenied,'mini')
+      if (granted===true) return this.discover()
+      this.call('authorize',{scope:bluetooth},()=>this.discover())
+    })
+    // Use WeChat's built-in privacy dialog. Older clients check on API use.
+    if (this.api.requirePrivacyAuthorize) this.call('requirePrivacyAuthorize',{},check)
+    else check()
+  }
+  discover() {
+    if (systemBlocked(this.api)) return this.end(systemDenied,'system')
     this.peers=new Map()
-    this.emit({stage:'search',message:'正在搜索附近的 PD300',devices:[],snapshot:null})
+    this.emit({stage:'search',message:'正在搜索附近的 PD300'})
     this.timeout(20000,'蓝牙搜索超时，请重试')
     this.call('openBluetoothAdapter',{mode:'central'},()=>{
+      this.listen()
       this.scanning=true
       this.call('startBluetoothDevicesDiscovery',{services:[SERVICE],allowDuplicatesKey:true,interval:600},()=>{
         clearTimeout(this.timer)
@@ -121,12 +161,14 @@ class Monitor {
     this.peers=null
     if (id) this.api.closeBLEConnection({deviceId:id})
   }
-  end(message='') {
+  end(message='',permission='') {
     this.reset()
-    this.emit({stage:'home',snapshot:null,devices:[],message,name:''})
+    this.emit({stage:'home',snapshot:null,devices:[],message,permission,name:''})
   }
   destroy() {
     this.reset()
+    if (!this.listening) return
+    this.listening=false
     const api=this.api
     api.offBluetoothDeviceFound(this.found)
     api.offBLEConnectionStateChange(this.changed)
