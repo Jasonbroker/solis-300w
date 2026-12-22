@@ -20,6 +20,17 @@ def check(slot):
         u.reg_write(UC_ARM_REG_LR,EXIT|1)
         execute(u,s[name])
         return u.reg_read(UC_ARM_REG_R0)
+    # Model the SW1 repeated-START window. The MCU's prepared DMA path
+    # accepts at most eight bytes. A completed transfer still needs both
+    # counters to reach zero, even if all bytes in RAM happen to match.
+    port,rx,h=0x40005800,0x40026458,0x2005d000
+    stock,slow=0x80504c4e,0xf0302bef
+    for base in (0x40005000,0x40020000,0x40026000):u.mem_map(base,4096)
+    put(u,port,0xf01)
+    put(u,port+16,stock)
+    put(u,0x40020010,3)
+    u.mem_write(h,struct.pack('<8I',port,0,0,5,1,0,rx-20,rx))
+    history,partial,corrupt=[],[],[]
     fail=[]
     bus=[bytearray(256) for _ in range(3)]
     def mock(cpu,pc,size,op):
@@ -34,6 +45,24 @@ def check(slot):
             reg=bus[i]
             if read:
                 cpu.mem_write(c,bytes(reg[b:b+n]))
+                if i==0:
+                    history.append((b,n,word(cpu,port+16)))
+                    if n>8 or history[-1][2]!=slow:
+                        ret=18
+                    else:
+                        if n==8 and corrupt and corrupt[0]==b:
+                            corrupt.pop(0)
+                            cpu.mem_write(c+5,b'\x00')
+                        remaining=int(bool(partial and partial[0]==b))
+                        if remaining:partial.pop(0)
+                        put(cpu,h+4,c)
+                        put(cpu,h+8,n)
+                        put(cpu,rx+4,remaining)
+                        put(cpu,port+4,0x02000478 | n<<16)
+                        cpu.reg_write(UC_ARM_REG_R0,h)
+                        cpu.reg_write(UC_ARM_REG_R1,5)
+                        cpu.reg_write(UC_ARM_REG_PC,s['__wrap_i2c_wait_end']|1)
+                        return
             elif fail and fail[0]==b:
                 fail.pop(0)
                 ret=1
@@ -56,7 +85,30 @@ def check(slot):
         call('limits_request',i,a,b)
         call('limits_poll',i)
         return call('limits_state',i)
+    def limit_report():
+        return word(u,call('startup_page',18)+15*4)
+    call('sw1_bind_limit_reads')
     call('limits_load')
+    usb1=bytes([45,100,0,0,90,90])
+    state=save(0,usb1)
+    assert state==2,(state,history)
+    assert limit_report()==0x77a42d64
+    assert history==[(0x40,1,slow),(0x40,8,slow),(0x48,8,slow)]
+    assert bus[0][0x45]==45 and bus[0][0x4f]==100 and word(u,port+16)==stock
+    call('limits_store')
+    assert u.mem_read(FLASH+4,6)==usb1
+    other=bytes([30,100,0,0,90,90])
+    for fault in (partial,corrupt):
+        fault.append(0x48 if fault is partial else 0x40)
+        assert save(0,other)==3 and not fault
+        assert bus[0][0x45]==45 and word(u,port+16)==stock
+    partial.extend([0x48,0x48])
+    assert save(0,other)==4 and not partial
+    assert limit_report()==0x78481013
+    assert word(u,call('startup_page',18)+4*4)==0  # not counted as a bad ADC
+    call('limits_store')
+    assert u.mem_read(FLASH+4,6)==usb1
+    assert save(0,usb1)==2
     raw=bytes([45,65,51,60,40,70])
     for i,reg in enumerate(bus):
         assert save(i,raw)==2
@@ -103,7 +155,7 @@ def check(slot):
     assert bus[2][0x43]==60 and bus[2][0x40]==0xe5
     dc(24000)
     assert bus[2][0x43]==54
-    print('AB'[slot],'limits: three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
+    print('AB'[slot],'limits: USB1 45 W, split RX, partial DMA, mismatch, diagnostics, three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
 
 if __name__=='__main__':
     for slot in range(2):check(slot)

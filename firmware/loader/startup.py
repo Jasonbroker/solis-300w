@@ -200,6 +200,13 @@ def bus_report(dev, hz, pages):
                 last = f'距更新 {age} ms' if age < 0x80000000 else '本轮刚更新'
                 print(f'  IC 首次有效 {p[15]} ms，{last}，最长更新间隔 {p[9]} ms')
         print(f'USB1 暂停时序切换 {clocks[3]}，ADC 未收齐 {clocks[4]} 次')
+        tag, reg, a, b = clocks[15].to_bytes(4, 'big')
+        if tag == 0x77:
+            print(f'USB1 最近限值回读 CTRL=0x{reg:02X} 输入 {a&127} W 输出 {b&127} W（可能为回滚值）')
+        elif tag == 0x78:
+            print(f'USB1 限值读取失败 寄存器 0x{reg:02X} 请求长度 {a} 返回码 {b}')
+        elif tag == 0x79:
+            print(f'USB1 限值只读到写前 CTRL=0x{b:02X}，未完成整组回读')
         if clocks[5] == 0x32354753:
             print(f'USB1 调度保护进入/退出 {clocks[6]}/{clocks[7]}，提前释放 {clocks[8]}，'
                   f'启动读取失败 {clocks[9]}，最长保护 {clocks[10]/288:.2f} µs')

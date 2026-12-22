@@ -214,7 +214,7 @@ if __name__=='__main__':
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
       assert.equal(packet.rx,5)
-      assert.equal(packet.fw,76)
+      assert.equal(packet.fw,77)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)

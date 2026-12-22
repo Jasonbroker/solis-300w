@@ -211,6 +211,7 @@ int main(void)
     BOOT_STEP(3);
     sys_config_load();
 #ifdef SOLIS_SERVICES
+    sw1_bind_limit_reads();
     limits_load();
     bt_boot_init();
 #endif

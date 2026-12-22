@@ -36,6 +36,7 @@ const volatile uint32_t *sw1_probe_page(unsigned i)
 typedef struct {
     bool suspend_clock, complete;
     uint8_t *pending;
+    uint8_t expected;
 #ifdef SOLIS_SW1_COMPLETION
     uint8_t *active_buf;
     uint8_t active_len;
@@ -62,10 +63,10 @@ bool sw_completed_read(i2c_handle_type *h)
 void sw_sample_rx(i2c_handle_type *h,i2c_status_type result)
 {
     sample_read *r=&reads[h->i2cx==I2C3];
-    if(r->pending && h->pbuff==r->pending && h->psize==2 && result==I2C_OK &&
+    if(r->pending && h->pbuff==r->pending && h->psize==r->expected && result==I2C_OK &&
        !h->pcount && !h->dma_rx_channel->dtcnt)r->complete=true;
 #ifdef SOLIS_SW1_COMPLETION
-    if(h->i2cx==I2C2 && r->early_stop && r->pending)stats[3][r->complete?13:14]++;
+    if(h->i2cx==I2C2 && r->early_stop && r->pending && r->expected==2)stats[3][r->complete?13:14]++;
 #endif
 }
 
@@ -87,7 +88,12 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
                 !(port->sts&I2C_BUSYF_FLAG) && idle;
     if(change)set_clock(port,0xf0302bef);
     r->complete=false;
-    r->pending=reg==0x31?buf:NULL;
+    bool verify=reg==0x31;
+#ifdef SOLIS_SERVICES
+    if(!bus && (reg==0x40 || reg==0x48))verify=true;
+#endif
+    r->pending=verify?buf:NULL;
+    r->expected=len;
 #ifdef SOLIS_SW1_COMPLETION
     if(!bus)stats[3][11]=0x33354353; // SC53
     r->active_buf=buf;
@@ -100,7 +106,7 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     r->early_stop=false;
 #endif
     if(r->pending && result==I2C_OK && !r->complete){
-        if(!bus)stats[3][4]++;
+        if(!bus && reg==0x31)stats[3][4]++;
         result=I2C_ERR_INTERRUPT;
     }
     r->pending=NULL;
@@ -121,6 +127,33 @@ static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 }
 
 #ifdef SOLIS_SERVICES
+// Power Core reads CTRL before writing and 0x40..0x4f for verification,
+// including rollback and non-default profiles at boot. Use SW1's guarded
+// repeated START and keep each DMA within the eight-byte preparation bound.
+// Preserve the whole register image for the existing comparison in Power Core.
+static uint8_t read_sw1_limits(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    if(addr!=0x78 || reg!=0x40 || (len!=1 && len!=16))
+        return I2C2_ReadBytes(addr,reg,buf,len);
+    for(unsigned offset=0;offset<len;offset+=8){
+        uint8_t rc=read_sample(0,addr,reg+offset,buf+offset,len==1?1:8);
+        if(rc){
+            stats[3][15]=0x78000000u | (unsigned)(reg+offset)<<16 | (unsigned)len<<8 | rc;
+            return rc;
+        }
+    }
+    if(len==16)stats[3][15]=0x77000000u | (unsigned)buf[0]<<16 |
+                            (unsigned)buf[5]<<8 | buf[15];
+    else stats[3][15]=0x79000000u | buf[0];
+    return 0;
+}
+
+void sw1_bind_limit_reads(void)
+{
+    if(SW6306_Dev1.dev_addr==0x78 && SW6306_Dev1.i2c_read==I2C2_ReadBytes)
+        SW6306_Dev1.i2c_read=read_sw1_limits;
+}
+
 // USB2 only changes timing for the ADC result, never the channel selector.
 static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
@@ -132,7 +165,11 @@ static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 void port_sample(port_clock_t *c,unsigned bus,bool control_active)
 {
     SW6306_DeviceTypeDef *dev=bus==0?&SW6306_Dev1:bus==1?&SW6306_Dev2:&SW6306_Dev3;
-    bool swap=bus==0 && dev->dev_addr==0x78 && dev->i2c_read==I2C2_ReadBytes;
+    sw6306_i2c_read_t original=dev->i2c_read;
+    bool swap=bus==0 && dev->dev_addr==0x78 && original==I2C2_ReadBytes;
+#ifdef SOLIS_SERVICES
+    if(bus==0 && original==read_sw1_limits)swap=true;
+#endif
     if(swap)dev->i2c_read=read_sw1;
 #ifdef SOLIS_SERVICES
     bool swap2=bus==1 && dev->dev_addr==0x78 && dev->i2c_read==I2C3_ReadBytes;
@@ -230,7 +267,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     uint8_t status=protocol?sw6306_read_status_all(dev):0;
     if(bus==2 && protocol)bus_end(P_PROTOCOL);
 #endif
-    if(swap)dev->i2c_read=I2C2_ReadBytes;
+    if(swap)dev->i2c_read=original;
 #ifdef SOLIS_SERVICES
     if(swap2)dev->i2c_read=I2C3_ReadBytes;
 #endif
