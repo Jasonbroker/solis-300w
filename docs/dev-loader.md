@@ -76,7 +76,7 @@ P02 已在一块空载 V7 上完成修正版 +38 的 A → B → A 升级和按�
 
 普通模式保留原厂 BL、原有配置和升级工具。分区版的 USB 命令和「重启进入 Next BL」都调用 [firmware_upgrade_trigger](../firmware/src/bg_selector.c)。片外日志写入失败时继续运行应用，不回退到原厂标记。只有点「重启进入原厂 BL」再确认才会调用 factory_bl_restart，擦除并读回原厂标记。仅进入升级盘不会改写引导程序。日常分区升级请使用 Next BL。旧工具的 `--enter` 也会拒绝开发版。USB 临时亮屏和只读状态查询仍可使用。
 
-在 `firmware` 下运行 `python3 build.py --power beta --services` 得到原厂 V7 蓝牙 Beta 3 的 `build/beta-services-release/publish/APP.BIN`。仅指定 `--power beta` 仍构建旧普通版 +44。它从 `0x08020000` 启动并自行配置时钟。开发版在该位置安装 BL2，应用另有 1 KiB 签名头，按 A、B 不同地址链接，并继承 BL2 时钟。原厂升级通道写入普通应用会覆盖该位置的 BL2。
+在 `firmware` 下运行 `python3 build.py --power beta --services` 得到蓝牙 Beta 3（原厂 BL）的 `build/beta-services-release/publish/APP.BIN`。仅指定 `--power beta` 仍构建旧普通版 +44。它从 `0x08020000` 启动并自行配置时钟。开发版在该位置安装 BL2，应用另有 1 KiB 签名头，按 A、B 不同地址链接，并继承 BL2 时钟。原厂升级通道写入普通应用会覆盖该位置的 BL2。
 
 ## 存储范围
 

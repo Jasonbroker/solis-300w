@@ -2,7 +2,7 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[v0.3.0-beta.3+78 · 原厂 V7 蓝牙预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3)**　主板从原厂升级盘安装 `APP.BIN`，无需 Next BL。可选的 CH582F Super Mini 用自身 USB 刷 `CH582F-PD300-v5.bin`。已装 Next BL 的设备请勿用这两个文件覆盖原有引导。日常使用请下载 [V7 最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
+**[v0.3.0-beta.3+78 · 蓝牙预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.3)**　主板通过原厂 BL 升级盘安装 `APP.BIN`，无需 Next BL。可选的 CH582F Super Mini 用自身 USB 刷 `CH582F-PD300-v5.bin`。已装 Next BL 的设备请勿用这两个文件覆盖原有引导。日常使用请下载 [最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)。
 
 **[功能介绍与安装教程](https://jasonbroker.github.io/solis-300w/bluetooth.html)**　[四线接法](https://jasonbroker.github.io/solis-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md)
 
@@ -71,13 +71,13 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 原厂 V7 蓝牙 Beta 3 +78 |
+| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 3 +78（原厂 BL） |
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
 默认编译 v0.2.2 原厂库版。公开蓝牙版使用 `python3 build.py --power beta --services`。仅加 `--power beta` 仍为旧版 +44。两者均使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
-**公开主板固件是适配原厂 V7 引导的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+**公开主板固件是适配原厂 BL的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
 在 `firmware` 下执行 `bash ch582/build.sh` 生成 `ch582/build/host-phone.bin`，发布时命名为 `CH582F-PD300-v5.bin`。两端都构建后，安装 Unicorn、pyelftools、cryptography 和 Node.js，执行 `python3 loader/test_factory.py` 做离线联调。见[小板构建说明](firmware/ch582/README.md)。
 

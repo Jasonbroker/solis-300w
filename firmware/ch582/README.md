@@ -2,11 +2,11 @@
 
 [查看 Super Mini 实物图、选购与接线教程](../../docs/bluetooth.md)
 
-**多品牌接收端有整片版和分区版。** 这块 CH582F 是蓝牙主机，同时是 PD300 的 I²C 从机。锂安 LABMS 自带蓝牙，只需一块 CH582F。原厂 V7 蓝牙 Beta 3 和 [Next BL 服务版](../../docs/dev-loader.md) 共用[保护板菜单](../src/bms_menu.inc)和[数据接收代码](../src/bms_link.c)。两个芯片分别构建、分别更新。
+**多品牌接收端有整片版和分区版。** 这块 CH582F 是蓝牙主机，同时是 PD300 的 I²C 从机。锂安 LABMS 自带蓝牙，只需一块 CH582F。蓝牙 Beta 3（原厂 BL）和 [Next BL 服务版](../../docs/dev-loader.md) 共用[保护板菜单](../src/bms_menu.inc)和[数据接收代码](../src/bms_link.c)。两个芯片分别构建、分别更新。
 
 | 构建产物 | 用途 | 验证范围 |
 |---|---|---|
-| [host-phone.bin](host.cpp) | 公开版 CH582F-PD300-v5.bin，整片 USB 安装，兼顾锂安和手机查看 | 已与原厂 V7 Beta 3 和微信解码器离线联调，实机待测 |
+| [host-phone.bin](host.cpp) | 公开版 CH582F-PD300-v5.bin，整片 USB 安装，兼顾锂安和手机查看 | 已与 Beta 3（原厂 BL）和微信解码器离线联调，实机待测 |
 | [host.bin](host.cpp) | 接 PD300 的 C/D/G，搜索锂安和带 Solis 标识的 BQ 电池端 | 锂安 4S 已实机验证搜索、选板、显示及放电时读数变化 |
 | [battery.bin](battery.cpp) | 预研的 BQ40Z80 电池端，提供 Solis 数据和蚂蚁只读协议子集 | 编译和回放通过，实板及小程序兼容性待验证 |
 | [receiver.bin](receiver.cpp) | 旧版双板实验，模拟地址 0x0B 的 BQ 电量计 | 仅用于旧方案，不能搜索锂安 |
@@ -17,7 +17,7 @@
 
 ## 手机查看
 
-分区接收端 v5 配合 PD300 +76 的「设置 → 高级 → 手机查看」提供持续只读共享。该开关独立于保护板连接方式，重启后保留。使用 WCH SDK CentPeri 的双角色初始化顺序。原厂 V7 Beta 3 配套的整片 `host-phone.bin` 也支持此功能，直接读取芯片编号生成广播名。旧 `host.bin` 和固定引导保留原有行为。见[微信小程序及数据格式](../../wechat/README.md)。
+分区接收端 v5 配合 PD300 +76 的「设置 → 高级 → 手机查看」提供持续只读共享。该开关独立于保护板连接方式，重启后保留。使用 WCH SDK CentPeri 的双角色初始化顺序。Beta 3（原厂 BL）配套的整片 `host-phone.bin` 也支持此功能，直接读取芯片编号生成广播名。旧 `host.bin` 和固定引导保留原有行为。见[微信小程序及数据格式](../../wechat/README.md)。
 
 ## 使用接收端
 
