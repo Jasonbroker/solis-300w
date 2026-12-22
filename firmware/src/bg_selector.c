@@ -82,7 +82,6 @@ typedef struct {
     ui_controls controls;
     int card_radius,dropdown_radius;
     bool pill_buttons,compact_title;
-    void (*navigation)(lv_obj_t *,page_t);
     void (*slider)(lv_obj_t *);
     void (*general_rows)(lv_obj_t **);
     void (*colors)(void);
@@ -1189,7 +1188,6 @@ static void open_settings(page_t first){
     const int row=50;
     for(int i=0;i<PAGE_COUNT;i++){
         nav[i]=key(rail,0,i*row+2,110,row-4,items[i],PANEL,INK,select_cb,i);
-        if(menu_layout()->navigation)menu_layout()->navigation(nav[i],(page_t)i);
     }
     pane=scroll_area(settings_scr,136,8,340,304,PAPER);
     actions=sample_box(settings_scr,136,268,334,44,0,sol(PAPER));
@@ -1402,6 +1400,14 @@ static void swipe_up(int x,int y){
 static void check_scrolling(const char *frame){
     unsigned saves=sim_config_saves;
     lv_obj_update_layout(settings_scr);
+    if(solis_style()==UI_APPLE){
+        for(int i=0;i<PAGE_COUNT;i++){
+            lv_obj_t *label=lv_obj_get_child(nav[i],0);
+            assert(lv_obj_get_child_cnt(nav[i])==1);
+            int margin=lv_obj_get_width(nav[i])-lv_obj_get_width(label);
+            assert(margin>=16 && abs(2*lv_obj_get_x(label)-margin)<=1);
+        }
+    }
     assert(lv_obj_get_scroll_bottom(rail)>100 && lv_obj_get_scroll_bottom(pane)>90);
     swipe_up(58,233);
     assert(page==GENERAL && lv_obj_get_scroll_y(rail)>90 && !lv_obj_get_scroll_y(pane));

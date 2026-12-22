@@ -40,15 +40,6 @@ static void apple_general_rows(lv_obj_t **rows){
         }
     }
 }
-static void apple_navigation(lv_obj_t *btn,page_t page_id){
-    static const char *icons[PAGE_COUNT]={LV_SYMBOL_SETTINGS,LV_SYMBOL_IMAGE,LV_SYMBOL_HOME,
-        LV_SYMBOL_CHARGE,LV_SYMBOL_BATTERY_FULL,LV_SYMBOL_LIST,LV_SYMBOL_KEYBOARD,LV_SYMBOL_USB};
-    static const uint32_t tint[PAGE_COUNT]={0x727780,0x9053c9,0x007aff,0xf28d14,
-        0x249961,0x575acd,0x2982ba,0x54565d};
-    lv_obj_align(lv_obj_get_child(btn,0),LV_ALIGN_LEFT_MID,28,0);
-    lv_obj_t *badge=sample_box(btn,4,12,22,22,6,lv_color_hex(tint[page_id]));
-    lv_obj_center(sample_text(badge,icons[page_id],&lv_font_montserrat_16,sol(WHITE)));
-}
 static void apple_slider(lv_obj_t *s){
     lv_obj_set_style_bg_color(s,sol(WHITE),LV_PART_KNOB);
     lv_obj_set_style_border_color(s,sol(LINE),LV_PART_KNOB);
@@ -70,6 +61,6 @@ static void apple_miniature(lv_draw_ctx_t *ctx,int x,int y){
 static const settings_page apple_settings={
     .controls={.back_points=3,.back_role=ACCENT,.detail_radius=19,.config_radius=16,.chart_radius=16},
     .card_radius=17,.dropdown_radius=16,.pill_buttons=true,.compact_title=true,
-    .navigation=apple_navigation,.slider=apple_slider,.general_rows=apple_general_rows,
+    .slider=apple_slider,.general_rows=apple_general_rows,
     .colors=apple_colors_page,.miniature=apple_miniature,
 };
