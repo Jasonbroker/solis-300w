@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solis 固件 · PD300W 正式版与蓝牙 Beta</title>
+  <meta name="description" content="狼兵电子 PD300W 的非官方触屏固件。查看 Solis 模拟界面、下载正式版和蓝牙 Beta，了解锂安保护板与手机查看。">
+  <link rel="icon" href="sun.svg">
+  <link rel="stylesheet" href="showcase.css">
+  <script defer src="showcase.js"></script>
+</head>
+<body>
+<div class="showcase firmware" id="top">
+  <header>
+    <div class="frame mast">
+      <a class="logo" href="index.html"><img src="sun.svg" alt="" width="28" height="28">Solis</a>
+      <nav aria-label="主导航">
+        <a href="index.html">产品介绍</a>
+        <a href="firmware.html" aria-current="page">固件介绍</a>
+        <a href="manual.html">使用手册</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="frame lead">
+        <div>
+          <div class="eyebrow">PD300W · 非官方触屏固件</div>
+          <h1>Solis<span>.</span></h1>
+          <p>电池功率、端口功率分开显示。<br>轻点电量，查看每节电压。</p>
+          <div class="actions"><a class="primary" href="#download">选择版本 <span>↓</span></a><a href="manual.html">在线试用 →</a></div>
+        </div>
+        <figure class="demo">
+          <div class="display">
+            <img width="480" height="320" src="bluetooth/classic-home.png" alt="经典风格首页，电池充入 13.4 W，端口输入 100 W，输出 83 W">
+            <img width="480" height="320" src="bluetooth/apple-light.png" alt="苹果风格首页，同一组电池和端口功率" hidden>
+          </div>
+          <figcaption>Beta 模拟界面 <div class="styles" role="group" aria-label="切换首页样式">
+            <button type="button" aria-pressed="true">经典</button>
+            <button type="button" aria-pressed="false">苹果风格</button>
+          </div></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="frame block" id="download">
+      <div class="heading"><h2>选择固件</h2><a href="https://github.com/Jasonbroker/solis-300w/releases">历史版本 ↗</a></div>
+      <p class="notice"><strong>仅适用于原厂 BL</strong>，应用起始地址 0x08020000。已装 Next BL 请勿刷入以下 APP.BIN。</p>
+      <div class="pair versions">
+        <article>
+          <h3>正式版 <small>v0.2.2</small></h3>
+          <p>本机触屏、八套配色、充放电记录和有线 BQ40Z80。无需蓝牙小板。</p>
+          <div class="actions"><a class="primary" href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.2.2/APP.BIN">下载 APP.BIN ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.2">发布页 ↗</a></div>
+        </article>
+        <article>
+          <h3>Beta 4 <small>v0.3.0-beta.4+85</small></h3>
+          <p>新增苹果风格和端口限额回读。畅玩版加装一块 CH582F，可同时连锂安和手机。</p>
+          <div class="actions"><a class="primary" href="bluetooth.html#install">下载与安装 ↓</a><a href="bluetooth.html#wiring">四线接法 →</a></div>
+        </article>
+      </div>
+    </section>
+    <section class="frame block features">
+      <div class="heading"><h2>电池与充放电</h2><span>480 × 320 模拟界面</span></div>
+      <div class="triplet">
+        <figure><a class="photo" href="screens/battery.png"><img src="screens/battery.png" width="480" height="320" alt="电池详情模拟界面"></a><figcaption><h3>电芯详情</h3><p>点左上角电量，查看单节电压和压差。</p></figcaption></figure>
+        <figure><a class="photo" href="recording.png"><img src="recording.png" width="480" height="320" alt="单体均压曲线和累计电量"></a><figcaption><h3>充放电记录</h3><p>采样间隔可选 1–10 分钟，回看均压曲线与累计电量。</p></figcaption></figure>
+        <figure><a class="photo" href="bluetooth/lian-menu.png"><img src="bluetooth/lian-menu.png" width="480" height="320" alt="锂安参数分类、设备信息与保护记录"></a><figcaption><h3>锂安设置 <small>Beta</small></h3><p>读取 37 项参数。LA-103 / B103-30A 可逐项修改并读回核对。</p></figcaption></figure>
+      </div>
+      <aside><strong>手机查看 · Beta</strong> 在「设置 → 高级」开启，微信小程序开发版可查看电池和端口数据，仅供读取。<a href="bluetooth.html#phone">连接步骤 →</a></aside>
+    </section>
+  </main>
+  <footer class="frame">
+    <span>Solis · 非官方固件</span>
+    <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
+    <a href="#top">回顶部 ↑</a>
+  </footer>
+</div>
+</body>
+</html>

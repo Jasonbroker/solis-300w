@@ -1,132 +1,82 @@
----
-layout: null
----
 <!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Solis 300W 固件下载与使用手册 · 狼兵电子 DIY PD 300W 模块</title>
-  <meta name="description" content="狼兵电子 DIY PD 300W 模块购买与交流、Solis 非官方固件下载及使用手册。交互查看八种主题、端口功率、电池温度、充放电记录和设置。">
+  <title>狼兵电子 PD300W 与 BQ40Z80 保护板</title>
+  <meta name="description" content="狼兵电子 PD300W 快充模块和 2–6S 有线保护板，橙白外壳实拍、闲鱼搜索词和 QQ 交流群。">
   <link rel="icon" href="sun.svg">
-  <link rel="stylesheet" href="manual.css?v=4">
-  <script defer src="manual.js?v=4"></script>
-  <script defer src="demo.js?v=log1"></script>
+  <link rel="stylesheet" href="showcase.css">
+  <script defer src="showcase.js"></script>
 </head>
-<body id="top">
-<header>
-  <div class="wrap bar">
-    <a class="brand" href="#top"><img src="sun.svg" width="30" height="30" alt="">Solis <span>300W</span></a>
-    <a class="download" href="#download">下载固件 ↓</a>
-    <div class="bar-links">
-      <a href="#module">购买模块</a>
-      <a class="repo" href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
+<body>
+<div class="showcase product" id="top">
+  <header>
+    <div class="frame mast">
+      <a class="logo" href="index.html">狼兵电子 <span>PD300W</span></a>
+      <nav aria-label="主导航">
+        <a href="index.html" aria-current="page">产品介绍</a>
+        <a href="firmware.html">固件介绍</a>
+        <a href="manual.html">使用手册</a>
+      </nav>
     </div>
-  </div>
-</header>
-<main>
-  <div class="intro">
-    <div class="wrap hero">
-      <div>
-        <div class="tag">SOLIS 300W <span>/</span> 交互演示</div>
-        <h1>充电监控使用手册</h1>
-        <p>Solis 需搭配<a href="#module"><strong>狼兵电子 DIY PD 300W 模块</strong></a>使用。<br><span id="hint">点屏幕上的电池、功率、温度、端口或齿轮，直接查看对应说明。</span></p>
-        <div id="themes" role="group" aria-label="首页主题预览"></div>
-        <div id="scenes" hidden>
-          <label>模拟场景
-            <select id="scene">
-              <option>边充边放</option><option>四路空闲</option>
-              <option>四路工作</option><option>BQ 离线</option>
-            </select>
-          </label>
-          <button id="reset">重置演示</button>
+  </header>
+  <main>
+    <section class="hero">
+      <img class="cover" src="photos/pd300-desk.webp" alt="暖光桌架上的橙白 PD300W，左侧是快充模块，右侧连接电池包" width="2000" height="923" fetchpriority="high">
+      <div class="frame lead">
+        <div>
+          <div class="eyebrow">狼兵电子 · DIY 快充模块</div>
+          <h1>PD300<span>W</span></h1>
+          <p>三路升降压快充，分路显示功率。</p>
+          <div class="actions"><a class="primary" href="#module">购买与交流 <span>↓</span></a><a href="firmware.html">了解固件 →</a></div>
         </div>
-        <div class="beta-guide">
-          <a href="bluetooth.html"><strong>蓝牙 Beta 4</strong> · 功能介绍与安装教程 →</a>
-          <span>普通使用无需买小板。畅玩版要用手机查看或连接锂安蓝牙保护板，才需选购 CH582F。</span>
-        </div>
-        <noscript><a href="#首页速读">阅读图文指南 ↓</a></noscript>
       </div>
-      <figure>
-        <div class="device">
-          <canvas id="lvgl" width="480" height="320" hidden aria-label="Solis 触屏模拟器，点击或拖动，按 Esc 返回" tabindex="0"></canvas>
-          <div id="screen">
-            <img src="home.png" alt="日光主题的充电监控首页" width="480" height="320">
-            <a href="#电池与电芯" aria-label="电池与电芯" style="inset:0 57% 34% 0"></a>
-            <a href="#充放电记录" aria-label="充放电记录" style="inset:0 0 54% 43%"></a>
-            <a href="#温度怎么看" aria-label="散热与风扇" style="inset:46% 13% 34% 43%"></a>
-            <a href="#显示与主题" aria-label="设置" style="inset:46% 0 34% 87%"></a>
-            <a href="#端口与散热" aria-label="USB1" style="inset:66% 75% 0 0"></a>
-            <a href="#端口与散热" aria-label="USB2" style="inset:66% 50% 0 25%"></a>
-            <a href="#直流控制" aria-label="USB3 与 DC" style="inset:66% 25% 0 50%"></a>
-            <a href="#温度怎么看" aria-label="XT30 与温度" style="inset:66% 0 0 75%"></a>
-          </div>
-        </div>
-        <figcaption>
-          <span id="status" role="status">480 × 320 · RGB565 模拟画面</span>
-          <button id="mode" hidden>切到图文导航</button>
-          <span>配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。</span>
-        </figcaption>
-      </figure>
-    </div>
-  </div>
-  <section id="download" class="wrap release" aria-label="固件下载">
-    <div class="release-row">
-      <strong id="release-version">Solis 最新正式版</strong>
-      <a class="download" href="https://github.com/Jasonbroker/solis-300w/releases/latest/download/APP.BIN" aria-describedby="compatibility">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
-        </svg>
-        下载固件 <span>APP.BIN</span>
-      </a>
-      <a href="https://github.com/Jasonbroker/solis-300w/releases/latest">GitHub 发布页 ↗</a>
-    </div>
-    <p id="compatibility">仅适用于应用起始地址为 0x08020000 的原厂 BL。v0.2.2 修复首页功率跳变，保留加粗字体。记录页横轴为采样序号，在线演示显示时长。</p>
-    <div class="beta-guide">
-      <a href="bluetooth.html#install"><strong>试用蓝牙 Beta 4 +85</strong> · 下载主板固件与可选蓝牙扩展 →</a>
-      <span>通过原厂 BL 安装，无需 Next BL。可在机身查看锂安参数、修改单项并读回核对。</span>
-    </div>
-  </section>
-  <section id="module" class="wrap module" aria-labelledby="module-name">
-    <div>
-      <div class="tag">模块购买与交流</div>
-      <h2 id="module-name">狼兵电子 DIY PD 300W 模块</h2>
-      <p>使用 Solis 需另购此模块。可在闲鱼搜索下方关键词，或加入 QQ 交流群，联系群主<strong>「风筝」</strong>咨询购买。</p>
+    </section>
+    <section class="frame block">
+      <div class="heading">
+        <h2>主板与保护板</h2>
+        <span>狼兵电子 / LBDZ</span>
+      </div>
+      <div class="pair">
+        <figure>
+          <a class="photo" href="pd300w.webp"><img src="pd300w.webp" width="1226" height="819" alt="PD300W 裸板与原厂界面"></a>
+          <figcaption>
+            <h3>PD300W <span>快充主板</span></h3>
+            <p>三组 USB 和一个 XT30 接口。触屏查看各路电压、电流和快充协议。</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <a class="photo board" href="photos/bq40z80.webp"><img src="photos/bq40z80.webp" width="1500" height="2000" alt="狼兵电子 BQ40Z80 保护板实拍，带四颗电量灯和采样线座"></a>
+          <figcaption>
+            <h3>BQ40Z80 <span>2–6S 保护板</span></h3>
+            <p>通过 C/D/G 有线连接主板。点首页电量，查看剩余容量、每节电压和最大压差。</p>
+          </figcaption>
+        </figure>
+      </div>
+      <aside><strong>锂安 LABMS 蓝牙保护板</strong> 主板加装 CH582F Super Mini，搭配 Solis Beta 连接。<a href="bluetooth.html#wiring">查看接线 →</a></aside>
+    </section>
+    <section class="frame block album">
+      <div class="heading"><h2>橙白外壳实拍</h2><span>MakerWorld 作品</span></div>
+      <div class="mosaic">
+        <a class="photo" href="photos/pd300-stand.webp"><img src="photos/pd300-stand.webp" loading="lazy" width="2000" height="1500" alt="竖放的 PD300W，白色面盖、橙色底壳，侧边接线"></a>
+        <a class="photo" href="photos/pd300-front.webp"><img src="photos/pd300-front.webp" loading="lazy" width="2000" height="1500" alt="正面三组 USB、直流圆口、XT30 和橙色按键"></a>
+        <a class="photo" href="photos/pd300-settings.webp"><img src="photos/pd300-settings.webp" loading="lazy" width="2000" height="1500" alt="平放时的触屏设置界面和侧面接口"></a>
+      </div>
+    </section>
+    <section class="frame block buy" id="module">
+      <div><h2>购买与交流</h2><p>闲鱼搜店名，或进群找群主「风筝」。</p></div>
       <dl>
-        <div>
-          <dt>闲鱼搜索</dt>
-          <dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" hidden>复制</button></dd>
-        </div>
-        <div>
-          <dt>QQ 交流群</dt>
-          <dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 群号" hidden>复制</button></dd>
-        </div>
+        <div><dt>闲鱼搜索</dt><dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" hidden>复制</button></dd></div>
+        <div><dt>QQ 交流群</dt><dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 交流群" hidden>复制</button></dd></div>
       </dl>
-    </div>
-    <figure>
-      <img src="pd300w.webp" width="1226" height="819" loading="lazy" alt="狼兵电子 DIY PD 300W 模块宣传图，屏幕展示原厂界面">
-      <figcaption>模块宣传图 · 屏幕展示原厂界面</figcaption>
-    </figure>
-  </section>
-  <div class="wrap manual">
-    <nav aria-label="章节目录"><a href="#top">返回首页预览 ↑</a></nav>
-    <article>
-      <p class="note">本手册展示非官方应用的 LVGL 模拟画面，示例参数仅用于说明界面。点插图可放大查看。</p>
-      {% capture guide %}{% include_relative product.md %}{% endcapture %}
-      {% assign chapters = guide | split: '## 首页速读' | last %}
-      {% capture content %}## 首页速读
-
-![首页读数示例，USB2 输入，USB1 和 USB3 输出](home.png)
-
-{{ chapters }}{% endcapture %}
-      {{ content | replace: '<details>', '<details markdown="1">' | markdownify | replace: 'href="usb.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/usb.md"' | replace: 'href="color.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/color.md"' | replace: 'href="engineering.md"', 'href="https://github.com/Jasonbroker/solis-300w/blob/main/docs/engineering.md"' | replace: '<img ', '<img loading="lazy" width="480" height="320" ' }}
-    </article>
-  </div>
-</main>
-<footer class="wrap"><a href="#top">回到顶部 ↑</a> <a href="lvgl-license.txt">LVGL 8.3.10</a> <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a></footer>
-<dialog aria-label="放大截图">
-  <form method="dialog"><span></span><button aria-label="关闭截图">×</button></form>
-  <img alt="">
-</dialog>
+    </section>
+  </main>
+  <footer class="frame">
+    <span>Solis · 非官方固件</span>
+    <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
+    <a href="#top">回顶部 ↑</a>
+  </footer>
+</div>
 </body>
 </html>

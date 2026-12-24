@@ -2,9 +2,9 @@
 
 Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[在线体验与使用手册](https://jasonbroker.github.io/solis-300w/)** · [图文指南](docs/product.md) · [蓝牙 Beta 与接线教程](https://jasonbroker.github.io/solis-300w/bluetooth.html) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
+[产品介绍](https://jasonbroker.github.io/solis-300w/) · [固件介绍](https://jasonbroker.github.io/solis-300w/firmware.html) · **[在线体验与使用手册](https://jasonbroker.github.io/solis-300w/manual.html)** · [图文指南](docs/product.md) · [蓝牙 Beta 与接线教程](https://jasonbroker.github.io/solis-300w/bluetooth.html) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
-[![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/solis-300w/)
+[![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/solis-300w/manual.html)
 
 > 配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。
 
@@ -20,7 +20,7 @@ Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 
 
 点首页右上角的功率卡，设置 1 至 10 分钟的采样间隔，点「开始」。返回首页后仍会记录。第一段间隔结束后出现第一个点，点「明细」可以滚动查看每次采样。
 
-[直接体验新版记录页](https://jasonbroker.github.io/solis-300w/?view=log)。横轴显示从开始记录算起的时长。拖动曲线可查看当时的单体均压和累计电量，点明细中的行可跳回对应位置。下图为模拟器截图。在线演示和 v0.2.1 使用时长，修复功率跳变的 [v0.2.2 正式版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.2) 沿用 v0.2.0 的采样序号。
+[直接体验新版记录页](https://jasonbroker.github.io/solis-300w/manual.html?view=log)。横轴显示从开始记录算起的时长。拖动曲线可查看当时的单体均压和累计电量，点明细中的行可跳回对应位置。下图为模拟器截图。在线演示和 v0.2.1 使用时长，修复功率跳变的 [v0.2.2 正式版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.2) 沿用 v0.2.0 的采样序号。
 
 ![日光主题的单体均压曲线](docs/recording.png)
 ![深灰主题的采样明细](docs/samples.png)
@@ -65,7 +65,7 @@ node web/test.mjs build/web/solis.wasm
 cp build/web/solis.wasm ../docs/solis.wasm
 ```
 
-GitHub Pages 从 main 分支的 `docs/` 发布。正文来自 [product.md](docs/product.md)。网页直接运行 LVGL 界面，浏览器模拟层位于 [firmware/web](firmware/web)，使用内存代替硬件和持久存储，不链接原厂电源库。模拟屏幕滚出视口或切换到其他标签页时，演示暂停。LVGL 的许可见 [lvgl-license.txt](docs/lvgl-license.txt)。
+GitHub Pages 从 main 分支的 `docs/` 发布。产品页和固件页分别为 [index.html](docs/index.html) 和 [firmware.html](docs/firmware.html)。[使用手册](docs/manual.html)正文来自 [product.md](docs/product.md)。手册直接运行 LVGL 界面，浏览器模拟层位于 [firmware/web](firmware/web)，使用内存代替硬件和持久存储，不链接原厂电源库。模拟屏幕滚出视口或切换到其他标签页时，演示暂停。LVGL 的许可见 [lvgl-license.txt](docs/lvgl-license.txt)。
 
 ## 文档与许可
 
