@@ -1,21 +1,19 @@
 # 狼兵电子 PD 300W · I²C 采样与功率方向
 
-适用于 OpenPt V7 工程和 Solis v0.2.1。引脚按原厂库的初始化、收发与总线恢复代码核对，尚未在板上用逻辑分析仪复测。
+适用于 OpenPt V7 工程和 Solis v0.2.1。总线分配已按原厂库的初始化、收发与恢复代码核对，尚未在板上用逻辑分析仪复测。
 
 ## 总线和入口
 
 原厂声明见 SDK 的 `LBDZ_APP_300W/api/i2c.h`。下面两列地址分别用于逻辑分析仪和 SDK 函数。SDK 接收左移一位的地址，读写位由底层处理。
 
-| 总线 | SCL / SDA | 设备 | 7 位 | SDK | 读 / 写 |
-| --- | --- | --- | --- | --- | --- |
-| I²C1 硬件 | PB6 / PB7 | FT6236 触屏 | 0x38 | 0x70 | `I2C1_ReadBytes` / `I2C1_WriteBytes` |
-| I²C2 硬件 | PA0 / PA1 | SW6306 #1 | 0x3C | 0x78 | `I2C2_ReadBytes` / `I2C2_WriteBytes` |
-| I²C2 硬件 | PA0 / PA1 | BQ40Z80 | 0x0B | 0x16 | 同上，SBS 读取走原厂 BQ 驱动并校验 PEC |
-| I²C3 硬件 | PB13 / PB4 | SW6306 #2 | 0x3C | 0x78 | `I2C3_ReadBytes` / `I2C3_WriteBytes` |
-| I²C4 模拟 | PB0 / PB1 | SW6306 #3，USB3 和 DC 共用 | 0x3C | 0x78 | `I2C4_SW_ReadBytes` / `I2C4_SW_WriteBytes` |
-| I²C4 模拟 | PB0 / PB1 | INA226 | 0x40 | 0x80 | `I2C4_SW_ReadBytes` / `I2C4_SW_WriteBytesWithAck` |
-
-PB2 是 KEY2，PB4 是 I²C3 数据线。GPIO 位掩码 0x01、0x02、0x04 对应引脚编号 0、1、2。模拟 I²C 初始化、起停、读写、ACK 和总线恢复必须使用相同的两根线。
+| 总线 | 设备 | 7 位 | SDK | 读 / 写 |
+| --- | --- | --- | --- | --- |
+| I²C1 硬件 | FT6236 触屏 | 0x38 | 0x70 | `I2C1_ReadBytes` / `I2C1_WriteBytes` |
+| I²C2 硬件 | SW6306 #1 | 0x3C | 0x78 | `I2C2_ReadBytes` / `I2C2_WriteBytes` |
+| I²C2 硬件 | BQ40Z80 | 0x0B | 0x16 | 同上，SBS 读取走原厂 BQ 驱动并校验 PEC |
+| I²C3 硬件 | SW6306 #2 | 0x3C | 0x78 | `I2C3_ReadBytes` / `I2C3_WriteBytes` |
+| I²C4 模拟 | SW6306 #3，USB3 和 DC 共用 | 0x3C | 0x78 | `I2C4_SW_ReadBytes` / `I2C4_SW_WriteBytes` |
+| I²C4 模拟 | INA226 | 0x40 | 0x80 | `I2C4_SW_ReadBytes` / `I2C4_SW_WriteBytesWithAck` |
 
 ## 采样路径
 
