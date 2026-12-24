@@ -2,7 +2,96 @@
 static bool xt30_draft;
 static lv_obj_t *roles[2],*counted,*source,*role_hint;
 
+#if BMS_LINK
+#include "xt30_counter.h"
+#include "wall_clock.h"
+static lv_obj_t *counter_key,*counter_status,*counter_clear,*counter_data[3];
+static void counter_labels(lv_timer_t *timer){
+    (void)timer;
+    xt_totals v;
+    xt_counter_state st=xt_counter_read(&v);
+    bool ready=st==XT_READY && xt30_internal() && xt30_draft;
+    const char *note=st==XT_STORAGE_ERROR?solis_tr("存储异常","儲存異常","Storage error"):
+        st==XT_WAIT?solis_tr("正在读取","正在讀取","Loading"):
+        !xt30_draft?solis_tr("仅限内置电源","僅限內置電源","Internal battery only"):
+        !xt30_internal()?solis_tr("请先保存用途","請先儲存用途","Save role first"):
+        v.enabled?solis_tr("积分中","積分中","Running"):solis_tr("已暂停","已暫停","Paused");
+    char line[64];
+    if(v.started && ready){
+        uint8_t t[6];wall_split(v.started,t);
+        snprintf(line,sizeof line,"%s   %02u-%02u %02u:%02u",note,t[1],t[2],t[3],t[4]);
+        note=line;
+    }
+    if(strcmp(lv_label_get_text(counter_status),note))lv_label_set_text(counter_status,note);
+    if(ready)lv_obj_clear_state(counter_key,LV_STATE_DISABLED);
+    else lv_obj_add_state(counter_key,LV_STATE_DISABLED);
+    if(ready && (v.in_ua_ms || v.out_ua_ms))lv_obj_clear_state(counter_clear,LV_STATE_DISABLED);
+    else lv_obj_add_state(counter_clear,LV_STATE_DISABLED);
+    lv_obj_t *label=lv_obj_get_child(counter_key,0);
+    const char *action=v.enabled?solis_tr("暂停","暫停","Pause"):solis_tr("开启","開啟","Enable");
+    if(strcmp(lv_label_get_text(label),action))lv_label_set_text(label,action);
+    lv_obj_set_style_bg_color(counter_key,sol(v.enabled?ACTION:SOFT),0);
+    lv_obj_set_style_text_color(label,sol(v.enabled?WHITE:ACCENT),0);
+    for(unsigned i=0;i<3;i++){
+        uint64_t q=i==0?v.in_ua_ms:v.out_ua_ms;
+        uint64_t w=i==0?v.in_uw_ms:v.out_uw_ms;
+        if(i==2){
+            q=v.in_ua_ms>=q?v.in_ua_ms-q:q-v.in_ua_ms;
+            w=v.in_uw_ms>=w?v.in_uw_ms-w:w-v.in_uw_ms;
+        }
+        bool large=q>=360000000000000ull;
+        uint64_t tenth=q/(large?360000000000ull:360000000ull);
+        uint64_t wh=w/36000000000ull;
+        const char *qs=i!=2 || !tenth?"":v.in_ua_ms>v.out_ua_ms?"+":"-";
+        const char *ws=i!=2 || !wh?"":v.in_uw_ms>v.out_uw_ms?"+":"-";
+        snprintf(line,sizeof line,"%s%lu.%u %s   %s%lu.%02u Wh",qs,(unsigned long)(tenth/10),
+                 (unsigned)(tenth%10),large?"Ah":"mAh",ws,(unsigned long)(wh/100),(unsigned)(wh%100));
+        if(strcmp(lv_label_get_text(counter_data[i]),line))lv_label_set_text(counter_data[i],line);
+    }
+}
+static void counter_toggle(lv_event_t *e){
+    (void)e;
+    xt_totals v;
+    if(xt30_draft && xt30_internal() && xt_counter_read(&v)==XT_READY)
+        xt_counter_change(!v.enabled,false);
+    counter_labels(NULL);
+}
+static void counter_reset(void){
+    xt_totals v;
+    if(xt_counter_read(&v)==XT_READY)xt_counter_change(v.enabled,true);
+    counter_labels(NULL);
+}
+static void counter_ask(lv_event_t *e){
+    (void)e;
+    solis_confirm(solis_tr("清零容量积分","清零容量積分","Reset totals"),
+                  solis_tr("清零 XT30 充入和放出累计值","清零 XT30 充入和放出累計值",
+                           "Clear XT30 charge and discharge totals?"),counter_reset);
+}
+static void counter_delete(lv_event_t *e){lv_timer_del(lv_event_get_user_data(e));}
+static void counter_panel(void){
+    lv_obj_t *card=sheet(124,234);
+#ifdef SOLIS_DEV_SLOT
+    caption(card,solis_tr("XT30 容量积分","XT30 容量積分","XT30 capacity"),14,15,INK);
+#else
+    caption(card,solis_tr("XT30 积分 (本次)","XT30 積分 (本次)","XT30 session"),14,15,INK);
+#endif
+    counter_status=caption(card,"",14,43,SUB);
+    counter_key=key(card,221,13,101,49,"",SOFT,ACCENT,counter_toggle,0);
+    sample_box(card,13,75,308,1,0,sol(LINE));
+    const char *names[]={solis_tr("充入","充入","In"),solis_tr("放出","放出","Out"),solis_tr("净值","淨值","Net")};
+    for(int i=0;i<3;i++){
+        caption(card,names[i],14,86+i*32,i==2?ACCENT:SUB);
+        counter_data[i]=sample_text(card,"",&lv_font_montserrat_16,sol(i==2?ACCENT:INK));
+        lv_obj_align(counter_data[i],LV_ALIGN_TOP_RIGHT,-14,88+i*32);
+    }
+    counter_clear=key(card,11,183,311,41,solis_tr("清零","清零","Reset totals"),SOFT,INK,counter_ask,0);
+    lv_obj_add_event_cb(card,counter_delete,LV_EVENT_DELETE,lv_timer_create(counter_labels,1000,NULL));
+}
+#endif
 static void role_labels(void){
+#if BMS_LINK
+    counter_labels(NULL);
+#endif
     for(int i=0;i<2;i++){
         bool selected=i==xt30_draft;
         lv_obj_set_style_bg_color(roles[i],sol(selected?ACTION:SOFT),0);
@@ -59,7 +148,10 @@ static void advanced_page(void){
         if(g_vc_state.recording)lv_obj_add_state(roles[i],LV_STATE_DISABLED);
     }
     const int h=BMS_LINK?114:100;
-    lv_obj_t *info=sheet(124,h);
+#if BMS_LINK
+    counter_panel();
+#endif
+    lv_obj_t *info=sheet(BMS_LINK?454:124,h);
     caption(info,solis_tr("顶部功率","頂部功率","IN / OUT"),13,h/4-11,SUB);
     caption(info,solis_tr("电池电流","電池電流","Pack current"),13,3*h/4-11,SUB);
     sample_box(info,13,h/2,308,1,0,sol(LINE));
@@ -68,9 +160,9 @@ static void advanced_page(void){
     source=caption(info,"",0,0,INK);
     lv_obj_align(source,LV_ALIGN_RIGHT_MID,-13,h/4);
     role_hint=caption(pane,"",0,0,SUB);
-    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,BMS_LINK?257:234);
+    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,BMS_LINK?582:234);
 #if BMS_LINK
-    lv_obj_t *row=sheet(302,76);
+    lv_obj_t *row=sheet(368,76);
     caption(row,solis_tr("手机查看","手機查看","Phone access"),15,27,INK);
     share_button=key(row,180,14,142,48,"",SOFT,ACCENT,share_cb,0);
     share_update();

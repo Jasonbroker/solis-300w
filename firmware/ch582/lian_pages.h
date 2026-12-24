@@ -5,8 +5,8 @@
 enum { LA_SYSTEM, LA_LIMIT, LA_TEMP, LA_ID, LA_CLIENT, LA_DATE, LA_PACK, LA_CODE,
        LA_NAME, LA_TRIM, LA_TIME, LA_TIME2, LA_TIME3, LA_EVENT, LA_EVENT2,
        LA_EVENT3, LA_STATE, LA_ACTIVE_DATE, LA_PAGES };
-enum { LA_READ=255, LA_CMD=30, LA_REPLY=50, LA_PENDING=1, LA_OK, LA_FAILED,
-       LA_CHANGED, LA_LOCKED, LA_UNCERTAIN, LA_UNSUPPORTED };
+enum { LA_READ=255, LA_SHORT=30, LA_TOKEN=16, LA_CMD=42, LA_REPLY=50, LA_PENDING=1, LA_OK, LA_FAILED,
+       LA_CHANGED, LA_LOCKED, LA_UNCERTAIN, LA_UNSUPPORTED, LA_BAD_PIN, LA_WAIT };
 typedef struct { uint16_t start; uint8_t words; } la_block;
 static const la_block la_blocks[LA_PAGES]={
     {512,16},{528,16},{544,12},{560,14},{582,12},{598,3},{1024,8},{1032,12},
@@ -27,6 +27,16 @@ static inline int la_width(unsigned page,unsigned word){
     }
 }
 static inline unsigned la_word(const uint8_t *p,unsigned i){return p[i*2]*256u+p[i*2+1];}
+// B103 R10..25. R12 bit 7 followed the balance threshold test 20/110/20 mV
+// (0083/0003/0083) with R15 unchanged. Keep the legacy bit 4 = off encoding.
+enum { LA_BALANCE_OFF=0x10, LA_STATUS_VALID=0x80 };
+static inline uint8_t la_status(const uint8_t *p,unsigned cells){
+    if(p[28]!=cells || p[29]>3)return 0;
+    unsigned switches=la_word(p,2),paths=la_word(p,5);
+    if(switches==0xffff || paths==0xffff)return 0;
+    return LA_STATUS_VALID | (p[29]<<5) | (switches&0x80?0:LA_BALANCE_OFF) |
+           ((paths&3)<<2) | (switches&3);
+}
 static inline int la_allowed(unsigned page,unsigned w,const uint8_t *p,uint32_t value){
     if(!la_width(page,w))return 0;
     if(page==LA_PACK)return value>=1000 && value<=1000000 && !(value%100);

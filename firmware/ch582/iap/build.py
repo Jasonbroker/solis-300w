@@ -85,8 +85,8 @@ def build(key, uid, version, usb=False, source="host.cpp"):
         extra.append(obj)
     run('g++',*flags,*cpp,'-c','iap/boot.cpp','-o',out/'boot.o')
     boot = binary('boot',0,m.BASE[0],[out/'boot.o',*extra])
-    run('g++',*flags,*cpp,'-DSOLIS_RX_APP','-c',source,'-o',out/'host.o')
-    extra = [out/'host.o',*[Path('build/obj')/(x+'.c.o') for x in ('MCU','RTC','SLEEP')],
+    run('g++',*flags,*cpp,'-msave-restore','-DSOLIS_RX_APP','-c',source,'-o',out/'host.o')
+    extra = [out/'host.o',out/'monocypher.c.o',*[Path('build/obj')/(x+'.c.o') for x in ('MCU','RTC','SLEEP')],
              ble/'LIB/LIBCH58xBLE.a']
     for slot in range(2):
         name = 'host-'+'AB'[slot]

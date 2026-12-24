@@ -1,31 +1,58 @@
+const {release} = require('../../ota')
 const Monitor = require('../../ble')
 const {display,demo} = require('../../view')
 Page({
-  data: {stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
+  data: {release,tab:'monitor',c3:false,upgrading:false,stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
     ticks:Array.from({length:50},(_,i)=>i)},
-  scan() {
-    if (this.data.stage==='authorizing') return
+  onShow() {
+    if (this.data.stage==='home' && !this.data.permission) this.start(true)
+  },
+  scan() { this.start(false) },
+  start(automatic) {
+    if (this.data.stage==='authorizing' || this.data.upgrading) return
     if (!wx.getSetting || !wx.authorize || !wx.openBluetoothAdapter || !wx.notifyBLECharacteristicValueChange) {
-      this.setData({message:'请在支持低功耗蓝牙的手机微信中打开'})
+      if (!automatic) this.setData({message:'请在支持低功耗蓝牙的手机微信中打开'})
       return
     }
     if (!this.ble) this.ble=new Monitor(wx, patch=>{
       if (patch.snapshot !== undefined) {
+        if (!patch.snapshot) patch.tab='monitor'
         patch.reading=patch.snapshot ? display(patch.snapshot) : null
         delete patch.snapshot
       }
       this.setData(patch)
     })
-    this.ble.scan()
+    if (automatic) this.ble.resume()
+    else this.ble.scan()
   },
   connect(e) { this.ble.connect(e.currentTarget.dataset.id) },
+  selectTab(e) {
+    const tab=e.currentTarget.dataset.tab
+    if (!this.data.reading || !['monitor','device'].includes(tab) || this.data.tab===tab) return
+    this.setData({tab})
+    if (wx.pageScrollTo) wx.pageScrollTo({scrollTop:0,duration:0})
+  },
+  upgrade() {
+    if (this.data.tab!=='device' || this.data.stage!=='live' || !this.data.otaReady || this.data.upgrading || !this.ble) return
+    const client=this.ble.c3
+    const version=this.data.reading.rx
+    wx.showModal({
+      title:'更新至 C3 v'+release.version+'？',
+      content:this.data.name+' 将重启蓝牙模块，电芯数据会短暂中断。请保持供电，保持小程序在前台并靠近设备。',
+      confirmText:'开始升级',confirmColor:'#116153',
+      success:r=>{
+        if (r.confirm && client && client===this.ble.c3 && this.data.otaReady) this.ble.upgrade(version)
+      }
+    })
+  },
   stop() {
+    if (this.data.upgrading) return
     if (this.ble) this.ble.end()
-    else this.setData({stage:'home',name:'',reading:null})
+    else this.setData({tab:'monitor',stage:'home',name:'',reading:null})
   },
   example() {
     if (this.ble) this.ble.reset()
-    this.setData({stage:'demo',permission:'',name:'Solis-4F29',reading:demo(),message:'',devices:[]})
+    this.setData({tab:'monitor',stage:'demo',permission:'',name:'Solis-4F29',reading:demo(),message:'',devices:[]})
   },
   settings() {
     if (this.data.permission==='system') {
@@ -44,7 +71,7 @@ Page({
     })
   },
   onHide() {
-    if (this.data.stage!=='demo' && this.data.stage!=='home') this.ble.end('已停止接收，请重新搜索')
+    if (this.data.stage!=='demo' && this.data.stage!=='home') this.ble.end(this.data.upgrading?'升级连接中断，请重新连接核对版本':'')
   },
   onUnload() { if (this.ble) this.ble.destroy() }
 })

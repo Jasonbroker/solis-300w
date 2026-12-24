@@ -13,5 +13,7 @@ build/test-ant
 clang++ "${flags[@]}" test_lian.cpp -o build/test-lian
 build/test-lian
 
-clang++ "${flags[@]}" test_settings.cpp -o build/test-settings
+mono=$(python3 ../mono_source.py)
+clang -fsanitize=address,undefined -c "$mono/monocypher.c" -o build/test-mono.o
+clang++ "${flags[@]}" -I"$mono" test_settings.cpp build/test-mono.o -o build/test-settings
 build/test-settings

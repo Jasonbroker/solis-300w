@@ -1,6 +1,6 @@
 """Build BL2 and slot images offline. Does not enumerate USB or access a disk device."""
 from pathlib import Path
-import re, argparse, hashlib, json, os, struct, subprocess as sp, sys, tarfile, urllib.request
+import re, argparse, hashlib, json, os, struct, subprocess as sp, sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
@@ -10,27 +10,9 @@ from prepare import linker_script
 import glyphs
 
 OUT=Path('build/loader')
-DEPS=Path('build/loader-deps')
-VERSION='monocypher-4.0.3'
-DIGEST='8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66'
+from mono_source import crypto
 BASES=(0x08040000,0x08200000)
 BL2=0x08020000
-def crypto():
-    archive=DEPS/'mono.tgz'
-    DEPS.mkdir(parents=True,exist_ok=True)
-    if not archive.exists():
-        with urllib.request.urlopen('https://monocypher.org/download/'+VERSION+'.tar.gz',timeout=20) as r:
-            data=r.read()
-        if hashlib.sha256(data).hexdigest()!=DIGEST: raise ValueError('Monocypher download')
-        archive.write_bytes(data)
-    if hashlib.sha256(archive.read_bytes()).hexdigest()!=DIGEST: raise ValueError('Monocypher digest')
-    base=DEPS/VERSION/'src'
-    with tarfile.open(archive,'r:gz') as t:
-        for f in ['monocypher.c','monocypher.h','optional/monocypher-ed25519.c','optional/monocypher-ed25519.h']:
-            path=base/f
-            path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes(t.extractfile(VERSION+'/src/'+f).read())
-    return base
 
 def signed(key,slot,data):
     n=1024+len(data)

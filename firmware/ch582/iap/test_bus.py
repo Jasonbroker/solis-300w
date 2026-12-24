@@ -65,7 +65,7 @@ def check(name, base):
     if name!='boot':
         def address(key):
             return sym['_ZN12_GLOBAL__N_1'+str(len(key))+key+'E']
-        cmd=bytes(range(30))
+        cmd=bytes(range(42))
         write(0xa7,cmd)
         assert not cpu.mem_read(address('configPending'),1)[0]
         cpu.mem_write(address('status'),b'\x03')
@@ -73,10 +73,10 @@ def check(name, base):
             write(0xa7,truncated)
             assert not cpu.mem_read(address('configPending'),1)[0]
         write(0xa7,cmd)
-        write(0xa7,bytes(30))
+        write(0xa7,bytes(42))
         assert cpu.mem_read(address('configPending'),1)[0]
-        assert cpu.mem_read(address('configCommand'),30)==cmd
-        assert cpu.mem_read(address('control'),30)==bytes(30)
+        assert cpu.mem_read(address('configCommand'),42)==cmd
+        assert cpu.mem_read(address('control'),42)==bytes(42)
         cpu.mem_write(address('configResult'),bytes(range(50)))
         assert read(0xa8,51)==bytes(range(50))+b'\xff'
     print(name, 'RV32 I2C write/stop, mailbox, length, repeated start and read OK')

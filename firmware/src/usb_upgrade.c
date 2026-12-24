@@ -70,7 +70,7 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
     if(dev->conn_state==USB_CONN_STATE_CONFIGURED && attached){
 #if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
         if(q->bmRequestType==0xc0 && q->bRequest==0x5a && q->wValue==0x3244 &&
-           q->wIndex<LA_PAGES && q->wLength==36 && solis_dev_ready && !rx_state){
+           q->wIndex<=LA_PAGES && q->wLength==36 && solis_dev_ready && !rx_state){
             usbd_ctrl_send(dev,bt_la_debug(q->wIndex),36);return USB_OK;
         }
         if(q->wValue==0x4253 && !q->wIndex && q->wLength==48){
@@ -120,7 +120,7 @@ static usb_sts_type usb_setup(void *ctx,usb_setup_type *q){
 #ifdef SOLIS_SERVICES
         // Read-only snapshots. Never access the I2C bus from EP0.
         if(q->bmRequestType==0xc0 && q->bRequest==0x57 && q->wValue==0x3244 &&
-           q->wIndex<8 && q->wLength==64 && solis_dev_ready){
+           q->wIndex<SW_DIAG_PAGES && q->wLength==64 && solis_dev_ready){
             usbd_ctrl_send(dev,sw1_snapshot(q->wIndex),64);
             return USB_OK;
         }

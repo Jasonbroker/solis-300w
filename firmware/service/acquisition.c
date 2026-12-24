@@ -1,4 +1,5 @@
 #include "acquisition.h"
+#include "xt30_counter.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "../src/startup_stats.h"
@@ -63,6 +64,10 @@ missing:
 
 static void record_event(unsigned d,power_result result,uint32_t now)
 {
+    if(d==METER && ((result.ok|result.failed)&METER_VI)){
+        const meter_value *m=&devices[METER].cache.value.meter;
+        xt_counter_sample(now,(result.ok&METER_VI) && !(result.failed&METER_VI),m->uv,m->ua);
+    }
     if(!recording.active || d==BOARD_ADC)return;
     record_source src=selected_source();
     unsigned owner=src==REC_BQ?GAUGE:METER;

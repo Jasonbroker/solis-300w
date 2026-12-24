@@ -6,6 +6,7 @@ from datetime import datetime
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--serial', required=True)
 parser.add_argument('--image', type=Path, required=True)
+parser.add_argument('--usb2',action='store_true',help='Include USB2 fault and ADC pages on +87 or newer')
 args=parser.parse_args()
 dev=send.find(args.serial,send.APP)
 if dev is None: raise SystemExit('APP not connected')
@@ -50,23 +51,36 @@ def samples(label,row):
     floats=struct.unpack('<6f',struct.pack('<6I',*row[3:9]))
     print(label,'ms',row[:3], 'ok',hex(row[9]), 'busV busA batV batA IC NTC',
           *[round(v,3) if row[9] & (4 if i<4 else 8 if i==4 else 16) else '-' for i,v in enumerate(floats)])
-a=snap(5)
-b=snap(6)
-if a[0]==0x38305753:
-    assert a==snap(5) and a[2]==b[15]
-    print('fault ms/count/state',a[1],a[2],hex(a[4]))
-    if a[3]>>24: print('fault register read FAILED rc',a[3]>>24)
+def fault(base,live):
+    a=snap(base)
+    b=snap(base+1)
+    if a[0]==0x38305753:
+        assert a==snap(base) and a[2]==b[15]
+        print('fault ms/count/state',a[1],a[2],hex(a[4]))
+        if a[3]>>24: print('fault register read FAILED rc',a[3]>>24)
+        else:
+            raw=struct.pack('<I',a[3])[:3]
+            print('2A-2C',raw.hex(' '))
+            causes=[
+                ['OUT_FAST_OVP','OUT_SLOW_OVP','OUT_SHORT','OUT_OVERLOAD','OUT_NTC_HIGH','OUT_IC_HIGH','OUT_BAT_OVP'],
+                ['VBUS_FAST_OVP','VBUS_SLOW_OVP','NTC_HIGH','IC_HIGH','BAT_OVP','FULL','TIMEOUT','BAT_LOW'],
+                ['CC_OVP','DPDM_OVP','62368_HIGH','62368_LOW','DISCHARGE_LOW_TEMP'],
+            ]
+            flags=[key for val,keys in zip(raw,causes) for bit,key in enumerate(keys) if val&(1<<bit)]
+            print('fault bits',', '.join(flags) or 'none in 2A-2C (UVLO event at 15h not sampled)')
+            if raw[2]>>6:
+                print('last key event',('none','short','double','long')[raw[2]>>6])
+        samples('before',a[5:])
+        samples('after',b)
+        if b[10]:print('config read failed',hex(b[10]))
+        else:
+            cfg=struct.pack('<4I',*b[11:15])
+            print('40-4f',cfg.hex(' '),'in W',cfg[5],'civ code',int.from_bytes(cfg[6:8],'little'),'out W',cfg[15])
     else:
-        raw=struct.pack('<I',a[3])[:3]
-        print('2A-2C',raw.hex(' '))
-        for val,keys in [(raw[1],['VBUS_FAST_OVP','VBUS_SLOW_OVP','NTC_HIGH','IC_HIGH','BAT_OVP','FULL','TIMEOUT','BAT_LOW']), (raw[2],['CC_OVP','DPDM_OVP','62368_HIGH','62368_LOW','DISCHARGE_LOW'])]:
-            print(*[key for bit,key in enumerate(keys) if val&(1<<bit)])
-    samples('before',a[5:])
-    samples('after',b)
-    if b[10]:print('config read failed',hex(b[10]))
-    else:
-        cfg=struct.pack('<4I',*b[11:15])
-        print('40-4f',cfg.hex(' '),'in W',cfg[5],'civ code',int.from_bytes(cfg[6:8],'little'),'out W',cfg[15])
-else:
-    print('No completed fault snapshot')
-samples('latest',live)
+        print('No completed fault snapshot')
+    samples('latest',live)
+print('USB1')
+fault(5,live)
+if args.usb2:
+    print('USB2')
+    fault(8,snap(10))

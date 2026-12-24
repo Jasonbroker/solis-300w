@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "lian_pages.h"
 #include <string.h>
 
 namespace la {
@@ -66,6 +67,8 @@ struct Pair {
             int32_t ma=int32_t(wide(v+12));
             if(v[48]<2 || v[48]>6 || v[41]>100 || !mv || mv>33000 ||
                ma< -500000 || ma>500000 || wide(v+16)>1000000) return Error;
+            // Local metadata. The legacy A1 report starts at data[10].
+            data[0]=la_status(v+20,v[48]);
             data[10]=cells=v[48];data[11]=v[41];put(data+12,mv);
             memcpy(data+14,v+12,8); // mA, remaining mAh
             memcpy(data+22,v+54,2); // full, units of 10 mAh

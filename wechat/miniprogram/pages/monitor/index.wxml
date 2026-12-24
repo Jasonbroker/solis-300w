@@ -1,4 +1,4 @@
-<view class="screen">
+<view class="screen {{reading?'connected':''}}">
   <view wx:if="{{!reading}}">
     <view class="intro">
       <view class="brand">S O L I S　 /　 PD300</view>
@@ -24,58 +24,100 @@
         <button wx:if="{{permission}}" class="link" bindtap="scan">重新搜索</button>
       </view>
     </view>
-    <view class="footer">只读监测　·　蓝牙直连　·　数据仅在本机显示</view>
+    <view class="footer">设备监测　·　蓝牙直连　·　数据仅在本机显示</view>
   </view>
   <block wx:else>
     <view class="line device">
       <view class="row"><view class="dot {{stage==='demo'?'amber':''}}"></view>{{name}}
         <text class="state">{{stage==='demo'?'演示数据':'实时连接'}}</text>
       </view>
-      <button class="link" bindtap="stop">{{stage==='demo'?'退出演示':'断开连接'}}</button>
+      <button wx:if="{{!upgrading}}" class="link" bindtap="stop">{{stage==='demo'?'退出演示':'断开连接'}}</button>
     </view>
-    <view class="hero">
-      <view class="row heroTop">
-        <view class="dial">
-          <view wx:for="{{ticks}}" wx:key="*this" class="tick {{reading.pack && item*2<reading.pack.soc?'lit':''}}" style="transform:rotate({{item*7.2}}deg)"></view>
-          <view class="soc">{{reading.pack?reading.pack.soc:'—'}}<text class="pct">%</text></view>
-          <view class="muted">剩余电量</view>
+    <block wx:if="{{tab==='monitor'}}">
+      <view class="hero">
+        <view class="row heroTop">
+          <view class="dial">
+            <view wx:for="{{ticks}}" wx:key="*this" class="tick {{reading.pack && item*2<reading.pack.soc?'lit':''}}" style="transform:rotate({{item*7.2}}deg)"></view>
+            <view class="soc">{{reading.pack?reading.pack.soc:'—'}}<text class="pct">%</text></view>
+            <view class="muted">剩余电量</view>
+          </view>
+          <view class="metrics">
+            <view class="muted"><text class="arrow">↙</text> 输入功率</view>
+            <view class="number">{{reading.input}} <text class="unit">W</text></view>
+            <view class="muted"><text class="arrow">↗</text> 输出功率</view>
+            <view class="number last">{{reading.output}} <text class="unit">W</text></view>
+          </view>
         </view>
-        <view class="metrics">
-          <view class="muted"><text class="arrow">↙</text> 输入功率</view>
-          <view class="number">{{reading.input}} <text class="unit">W</text></view>
-          <view class="muted"><text class="arrow">↗</text> 输出功率</view>
-          <view class="number last">{{reading.output}} <text class="unit">W</text></view>
+        <view wx:if="{{reading.pack}}" class="line heroBase">
+          <text>{{reading.pack.name}} · {{reading.pack.cells.length}}S</text>
+          <text>{{reading.pack.volts}} V　{{reading.pack.amps}} A</text>
         </view>
+        <view wx:else class="heroBase">未收到保护板数据</view>
       </view>
-      <view wx:if="{{reading.pack}}" class="line heroBase">
-        <text>{{reading.pack.name}} · {{reading.pack.cells.length}}S</text>
-        <text>{{reading.pack.volts}} V　{{reading.pack.amps}} A</text>
-      </view>
-      <view wx:else class="heroBase">未收到保护板数据</view>
-    </view>
-    <view class="panel ports">
-      <view class="line"><text class="heading">端口状态</text><text class="quiet">DC {{reading.dc}}　MPPT {{reading.mppt}}</text></view>
-      <view wx:for="{{reading.ports}}" wx:key="name" class="row port">
-        <view class="portName">{{item.name}}</view>
-        <text class="badge {{item.tone}}">{{item.state}}</text>
-        <view class="detail">
-          <view>{{item.protocol}}</view>
-          <view class="quiet" wx:if="{{item.volts!=='—'}}">{{item.volts}} V · {{item.amps}} A</view>
-        </view>
-        <view class="power">{{item.watts}}<text class="small" wx:if="{{item.watts!=='—'}}"> W</text></view>
-      </view>
-    </view>
-    <view class="panel" wx:if="{{reading.pack}}">
-      <view class="line"><text class="heading">电芯电压</text><text class="quiet">压差 <text class="strong">{{reading.pack.span}} mV</text></text></view>
-      <view class="cells">
-        <view class="cell" wx:for="{{reading.pack.cells}}" wx:key="id">
-          <view class="line"><text class="quiet">电芯 {{item.id}}</text><text class="flag">{{item.flag}}</text></view>
-          <view class="cv">{{item.value}} <text class="small">V</text></view>
+      <view class="panel ports">
+        <view class="line"><text class="heading">端口状态</text><text class="quiet">DC {{reading.dc}}　MPPT {{reading.mppt}}</text></view>
+        <view wx:for="{{reading.ports}}" wx:key="name" class="row port">
+          <view class="portName">{{item.name}}</view>
+          <text class="badge {{item.tone}}">{{item.state}}</text>
+          <view class="detail">
+            <view>{{item.protocol}}</view>
+            <view class="quiet" wx:if="{{item.volts!=='—'}}">{{item.volts}} V · {{item.amps}} A</view>
+          </view>
+          <view class="power">{{item.watts}}<text class="small" wx:if="{{item.watts!=='—'}}"> W</text></view>
         </view>
       </view>
-      <view class="line foot"><text>电池温度</text><text>{{reading.pack.temp}} °C</text></view>
-      <view class="line foot"><text>剩余 / 满充容量</text><text>{{reading.pack.left}} / {{reading.pack.full}} mAh</text></view>
+      <view class="panel" wx:if="{{reading.pack}}">
+        <view class="line"><text class="heading">电芯电压</text><text class="quiet">压差 <text class="strong">{{reading.pack.span}} mV</text></text></view>
+        <view class="cells">
+          <view class="cell" wx:for="{{reading.pack.cells}}" wx:key="id">
+            <view class="line"><text class="quiet">电芯 {{item.id}}</text><text class="flag">{{item.flag}}</text></view>
+            <view class="cv">{{item.value}} <text class="small">V</text></view>
+          </view>
+        </view>
+        <block wx:if="{{reading.pack.lian}}">
+          <view class="line foot"><text>{{reading.pack.lian.chem}} · {{reading.pack.lian.activity}}</text><text>{{reading.pack.lian.watts}} W</text></view>
+          <view class="line foot"><text>充电开关 {{reading.pack.lian.charge}}</text><text>放电开关 {{reading.pack.lian.discharge}}</text></view>
+          <view class="line foot"><text>充电回路 {{reading.pack.lian.chargePath}}</text><text>放电回路 {{reading.pack.lian.dischargePath}}</text></view>
+          <view class="line foot"><text>均衡状态</text><text>{{reading.pack.lian.balance}}</text></view>
+          <view class="line foot"><text>MOS {{reading.pack.lian.mos}} °C</text><text>T1 {{reading.pack.temp}} °C</text><text>T2 {{reading.pack.lian.t2}} °C</text></view>
+        </block>
+        <view wx:else class="line foot"><text>电池温度</text><text>{{reading.pack.temp}} °C</text></view>
+        <view class="line foot"><text>剩余 / 满充容量</text><text>{{reading.pack.left}} / {{reading.pack.full}} mAh</text></view>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="panel info">
+        <view class="heading">设备信息</view>
+        <view class="line"><text>主板固件</text><text>{{reading.fw?'PD300 +'+reading.fw:'未连接主板'}}</text></view>
+        <view class="line"><text>蓝牙模块</text><text>{{c3?'ESP32-C3':'CH582 v'+reading.rx}}</text></view>
+        <view class="line"><text>保护板</text><text>{{reading.pack?reading.pack.name+' · '+reading.pack.cells.length+'S':'未连接'}}</text></view>
+      </view>
+      <view wx:if="{{c3}}" class="panel updater">
+        <view class="line">
+          <text class="heading">蓝牙固件</text>
+          <text class="strong">v{{reading.rx}}{{checked && release.version > reading.rx?' → v'+release.version:''}}</text>
+        </view>
+        <block wx:if="{{upgrading}}">
+          <view class="line progressLabel"><text>{{progress >= 99?'正在校验固件':'正在传输固件'}}</text><text>{{progress}}%</text></view>
+          <view class="rail"><view class="fill" style="width:{{progress}}%"></view></view>
+          <view class="explain">请保持供电，并保持小程序在前台。</view>
+        </block>
+        <block wx:else>
+          <view wx:if="{{checked && release.version > reading.rx}}" class="explain">{{release.notes}}</view>
+          <view wx:if="{{otaNote}}" class="explain">{{otaNote}}</view>
+          <view wx:elif="{{!checked}}" class="explain">正在核对固件版本</view>
+          <view wx:elif="{{!otaReady}}" class="explain">已是最新版本</view>
+          <button wx:if="{{otaReady}}" class="action" bindtap="upgrade">升级蓝牙固件</button>
+        </block>
+      </view>
+    </block>
+    <view class="tabs" role="tablist">
+      <button class="tab {{tab==='monitor'?'selected':''}}" data-tab="monitor" bindtap="selectTab" role="tab" aria-selected="{{tab==='monitor'}}">
+        <view class="meterIcon"><view></view><view></view><view></view></view>实时监测
+      </button>
+      <button class="tab {{tab==='device'?'selected':''}}" data-tab="device" bindtap="selectTab" role="tab" aria-selected="{{tab==='device'}}">
+        <view class="deviceIcon"><view></view></view>设备<text wx:if="{{upgrading}}"> · {{progress}}%</text>
+      </button>
     </view>
-    <view class="footer">PD300 +{{reading.fw}}　·　CH582 v{{reading.rx}}　·　{{stage==='demo'?'模拟读数':'只读监测'}}</view>
   </block>
 </view>

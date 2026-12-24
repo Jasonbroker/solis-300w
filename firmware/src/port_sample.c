@@ -53,8 +53,8 @@ static bool starting;
 static uint8_t pending_profile;
 static uint32_t profile_written_at;
 #ifdef SOLIS_DEV_SLOT
-// Page 0 startup, 1..4 USB1/2 transitions, 5..6 frozen fault, 7 live ADC.
-static volatile uint32_t diag[8][16];
+// Page 0 startup, 1..4 USB1/2 transitions, 5..7 USB1 fault/ADC, 8..10 USB2 fault/ADC.
+static volatile uint32_t diag[SW_DIAG_PAGES][16];
 static void init_result(uint8_t reg,uint8_t len,uint8_t rc,bool write)
 {
     volatile uint32_t *p=diag[0];
@@ -67,7 +67,7 @@ static void init_result(uint8_t reg,uint8_t len,uint8_t rc,bool write)
 uint8_t *sw1_snapshot(unsigned page)
 {
     static uint32_t copy[16];
-    if(page>=8)return NULL;
+    if(page>=SW_DIAG_PAGES)return NULL;
     for(unsigned i=0;i<16;i++)copy[i]=diag[page][i];
     return (uint8_t *)copy;
 }
@@ -137,7 +137,7 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     r->complete=false;
     bool verify=reg==0x31;
 #ifdef SOLIS_SERVICES
-    if(!bus && (starting || reg==8 || reg==0x40 || reg==0x48 || reg==0x2a))verify=true;
+    if((!bus && (starting || reg==8)) || reg==0x40 || reg==0x48 || reg==0x2a)verify=true;
 #endif
     r->pending=verify?buf:NULL;
     r->expected=len;
@@ -313,27 +313,27 @@ static void check_bms_profile(SW6306_DeviceTypeDef *d,uint32_t now)
     p[15]=1;
 }
 
-// Preserve a USB1 fault across unplug. Read the normal register bank once
+// Preserve independent USB1 and USB2 faults across unplug. Read the normal register bank once
 // per rising edge, on the owning task, before any further ADC conversions.
 // Never acknowledge a fault, retry a write or change a protection threshold.
-static bool fault_active;
-static void capture_cause(SW6306_DeviceTypeDef *d,uint32_t now)
+static uint8_t fault_active[2];
+static void capture_cause(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now)
 {
-    volatile uint32_t *p=diag[5];
+    volatile uint32_t *p=diag[5+3*bus];
     p[0]=0;
     p[1]=now;
     p[2]++;
     uint8_t raw[3]={0};
-    uint8_t rc=read_sample(0,d->dev_addr,0x2a,raw,3);
+    uint8_t rc=read_sample(bus,d->dev_addr,0x2a,raw,3);
     p[3]=(uint32_t)rc<<24 | (uint32_t)raw[2]<<16 | (uint32_t)raw[1]<<8 | raw[0];
     p[4]=*(uint8_t *)&d->data.sys_state | ((uint32_t)*(uint8_t *)&d->data.typec_state<<8) |
          ((uint32_t)*(uint8_t *)&d->data.port_state<<16);
     // Last normal samples, with separate capture times for each group.
-    for(unsigned i=0;i<10;i++)p[5+i]=diag[7][i];
+    for(unsigned i=0;i<10;i++)p[5+i]=diag[7+3*bus][i];
 }
-static void sample_context(SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok,bool capture)
+static void sample_context(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok,bool capture)
 {
-    volatile uint32_t *live=diag[7];
+    volatile uint32_t *live=diag[7+3*bus];
     for(unsigned i=0;i<6;i++){
         unsigned group=i<4?0:i-3;
         if(ok&(PORT_VI<<group)){
@@ -345,20 +345,20 @@ static void sample_context(SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok,bool
         }
     }
     if(!capture)return;
-    volatile uint32_t *p=diag[6];
+    volatile uint32_t *p=diag[6+3*bus];
     for(unsigned i=0;i<9;i++)p[i]=live[i];
     p[9]=ok;
     uint8_t cfg[16]={0};
-    uint8_t first=read_sample(0,d->dev_addr,0x40,cfg,8);
-    uint8_t second=first?255:read_sample(0,d->dev_addr,0x48,cfg+8,8);
+    uint8_t first=read_sample(bus,d->dev_addr,0x40,cfg,8);
+    uint8_t second=first?255:read_sample(bus,d->dev_addr,0x48,cfg+8,8);
     p[10]=first | ((uint32_t)second<<8);
     for(unsigned i=0;i<4;i++){
         uint32_t value;
         __builtin_memcpy(&value,cfg+4*i,sizeof value);
         p[11+i]=value;
     }
-    p[15]=diag[5][2];
-    diag[5][0]=0x38305753;
+    p[15]=diag[5+3*bus][2];
+    diag[5+3*bus][0]=0x38305753;
 }
 #endif
 
@@ -412,12 +412,12 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
 #ifdef SOLIS_DEV_SLOT
     if(bus<2 && (direction.ok&PORT_DIRECTION) && (link.ok&PORT_LINK))
         track_status(bus,dev,c->start);
-    if(!bus && swap && (direction.ok&PORT_DIRECTION)){
-        bool fault=dev->data.sys_state.charge_err;
-        capture=fault && !fault_active;
-        fault_active=fault;
+    if((swap || swap2) && (direction.ok&PORT_DIRECTION)){
+        unsigned fault=*(const uint8_t *)&dev->data.sys_state & 0xc0;
+        capture=(fault & ~fault_active[bus])!=0;
+        fault_active[bus]=fault;
         if(capture){
-            capture_cause(dev,c->start);
+            capture_cause(bus,dev,c->start);
             mask|=PORT_VI|PORT_IC|PORT_NTC;
         }
     }
@@ -452,7 +452,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     if(bus==2)bus_end(P_ADC);
     if(!bus && due)startup_mark(SW1_ADC_END);
 #ifdef SOLIS_DEV_SLOT
-    if(!bus)sample_context(dev,c->start,adc.ok,capture);
+    if(bus<2)sample_context(bus,dev,c->start,adc.ok,capture);
 #endif
     uint8_t failed=adc.failed>>2;
     c->retried=(failed&IC_DUE) && !c->retried;

@@ -41,7 +41,7 @@ def check(slot, startup=None):
         if op=='solis_sw6306_sample':
             samples.append(b)
         elif op=='flash_word_program':
-            assert FLASH<=a<FLASH+24
+            assert FLASH<=a<FLASH+24+32
             put(cpu,a,b)
         elif isinstance(op,tuple):
             i,read=op
@@ -49,6 +49,14 @@ def check(slot, startup=None):
             reg=bus[i]
             if read:
                 cpu.mem_write(c,bytes(reg[b:b+n]))
+                if i==1 and startup=='delayed' and b in (42,64,72):
+                    h2=h+128
+                    cpu.mem_write(h2,struct.pack('<8I',port+0x400,c,n,5,1,0,rx,rx+20))
+                    put(cpu,port+0x404,0x02000478 | n<<16)
+                    cpu.reg_write(UC_ARM_REG_R0,h2)
+                    cpu.reg_write(UC_ARM_REG_R1,5)
+                    cpu.reg_write(UC_ARM_REG_PC,s['__wrap_i2c_wait_end']|1)
+                    return
                 if i==0:
                     history.append((b,n,word(cpu,port+16)))
                     if n>8 or history[-1][2]!=slow or (startup=='timeout' and b==8):
@@ -170,6 +178,19 @@ def check(slot, startup=None):
             partial.append(42)
             poll(850,0x88)
             assert page(5)[2]==2 and page(5)[3]>>24 and page(6)[15]==2
+            if slot==1 and call('sw1_snapshot',8):
+                # USB2 fault at startup, no USB1 or duplicate capture.
+                orig=page(5)
+                u.mem_write(clk,bytes(80))
+                bus[1][0x18:0x1a]=bytes([0x40,0x84])
+                bus[1][0x1d]=0x80
+                bus[1][0x2a:0x2d]=bytes([8,0,0])
+                for ms in (900,950):
+                    put(u,clk,ms)
+                    put(u,s['xTickCount'],ms)
+                    call('port_sample',clk,1,0)
+                assert page(8)[:5]==(0x38305753,900,1,8,0x808440),page(8)
+                assert page(9)[10]==0 and page(9)[15]==1 and page(5)==orig
         print(slot, 'SW1 start', startup, 'OK')
         return
     usb1=bytes([45,100,0,0,90,90])

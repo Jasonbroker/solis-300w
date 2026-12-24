@@ -1,9 +1,9 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-#define SOLIS_BUILD_NUMBER 85
+#define SOLIS_BUILD_NUMBER 93
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
-#define SOLIS_APP_VERSION "v0.3.0-beta.4+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
+#define SOLIS_APP_VERSION "v0.3.0-beta.5+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
 #elif defined(SOLIS_BQ_PACED)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+56"
 #elif defined(SOLIS_BQ_DEADLINE)
@@ -114,6 +114,7 @@ void solis_recording(bool on);
 void solis_port_sample(const float watts[4],const uint8_t connected[4]);
 int receiver_dialog(unsigned state,unsigned suffix,unsigned version,unsigned slot,unsigned progress);
 void solis_confirm(const char *title,const char *message,void (*accept)(void));
+bool solis_modal_active(void);
 #ifdef SOLIS_SIM
 void solis_test_answer(bool accept);
 #endif

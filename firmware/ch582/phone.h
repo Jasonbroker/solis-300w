@@ -1,8 +1,19 @@
 #pragma once
 #include "phone_packet.h"
+#include "phone_time.h"
 
-// A separate TMOS task owns the peripheral role. Only the CCCD is writable.
+// The calendar mailbox is independent of telemetry and BMS commands.
 namespace phone {
+static uint8_t calendar[PHONE_TIME_SIZE];
+static bool timeSent;
+static void setCalendar(const uint8_t *p){
+    PFIC_DisableIRQ(I2C_IRQn);
+    asm volatile("" ::: "memory");
+    if(p)memcpy(calendar,p,sizeof calendar);
+    else memset(calendar,0,sizeof calendar);
+    asm volatile("" ::: "memory");
+    PFIC_EnableIRQ(I2C_IRQn);
+}
 static uint8_t inbox[76],pd[76],body[80];
 static volatile uint8_t pending;
 static uint32_t received;
@@ -18,12 +29,16 @@ static void __HIGH_CODE onAdvertised(uint32_t){++advEvents;}
 static const uint8_t svc[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x41,0x30,0x15,0x50};
 static const uint8_t stream[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x42,0x30,0x15,0x50};
 static gattAttrType_t type={16,svc};
+static const uint8_t clockUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x44,0x30,0x15,0x50};
+static uint8_t timeProps=GATT_PROP_WRITE;
 static uint8_t props=GATT_PROP_NOTIFY,dummy;
 static gattAttribute_t attrs[]={
     {{2,primaryServiceUUID},GATT_PERMIT_READ,0,(uint8_t*)&type},
     {{2,characterUUID},GATT_PERMIT_READ,0,&props},
     {{16,stream},0,0,&dummy},
-    {{2,clientCharCfgUUID},GATT_PERMIT_READ|GATT_PERMIT_WRITE,0,(uint8_t*)ccc}
+    {{2,clientCharCfgUUID},GATT_PERMIT_READ|GATT_PERMIT_WRITE,0,(uint8_t*)ccc},
+    {{2,characterUUID},GATT_PERMIT_READ,0,&timeProps},
+    {{16,clockUUID},GATT_PERMIT_WRITE,0,&dummy}
 };
 inline void receive(const uint8_t *p,unsigned len){
     memcpy(inbox,p,len);
@@ -31,7 +46,14 @@ inline void receive(const uint8_t *p,unsigned len){
     pending=len;
 }
 static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16_t offset,uint8_t){
-    if(a!=attrs+3 || id!=link || !sharing)return ATT_ERR_WRITE_NOT_PERMITTED;
+    if(id!=link || !sharing)return ATT_ERR_WRITE_NOT_PERMITTED;
+    if(a==attrs+5){
+        if(offset || timeSent || !(pd[4]&PHONE_TIME_CAP) ||
+           !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY) ||
+           !phone_time_valid(v,n,pd[3]))return ATT_ERR_WRITE_NOT_PERMITTED;
+        setCalendar(v);timeSent=true;return SUCCESS;
+    }
+    if(a!=attrs+3)return ATT_ERR_WRITE_NOT_PERMITTED;
     uint8_t r=GATTServApp_ProcessCCCWriteReq(id,a,v,n,offset,GATT_CLIENT_CFG_NOTIFY);
     if(!r){part=5;dirty=true;}
     return r;
@@ -43,7 +65,7 @@ static void state(gapRole_States_t s,gapRoleEvent_t *e){
     if(e->gap.opcode==GAP_LINK_ESTABLISHED_EVENT && e->gap.hdr.status==SUCCESS){
         uint16_t h=e->linkCmpl.connectionHandle;
         if(!sharing || link!=INVALID_CONNHANDLE){GAPRole_TerminateLink(h);return;}
-        link=h;part=5;dirty=true;
+        link=h;part=5;dirty=true;timeSent=false;setCalendar(nullptr);
     }else if(e->gap.opcode==GAP_LINK_TERMINATED_EVENT && e->linkTerminate.connectionHandle==link){
 #ifdef SOLIS_RX_APP
         lastDisconnect=e->linkTerminate.reason;
@@ -89,7 +111,7 @@ static bool init(){
     tmos_set_event(TMOS_ProcessEventRegister(events),START);
     return true;
 }
-static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
+static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame,uint8_t status=0){
     if(!started)return;
     if(pending){
         uint8_t copy[76];
@@ -104,6 +126,8 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
         }
     }
     if(now-received>2600)sharing=false;
+    if(calendar[0] && (!sharing || link==INVALID_CONNHANDLE ||
+       uint8_t(pd[3]-calendar[3])>1))setCalendar(nullptr);
     bool want=sharing && link==INVALID_CONNHANDLE;
     if(want!=advertising){
         uint8_t on=want;
@@ -114,9 +138,9 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame){
     if(!(GATTServApp_ReadCharCfg(link,ccc)&GATT_CLIENT_CFG_NOTIFY))return;
     if(part==5 && dirty){
 #ifdef SOLIS_RX_APP
-        compose(body,pd,frame,update::app.running);
+        compose(body,pd,frame,update::app.running,status);
 #else
-        compose(body,pd,frame,8); // Standalone USB receiver v8, no IAP handoff.
+        compose(body,pd,frame,12,status); // Standalone USB receiver v12, no IAP handoff.
 #endif
         part=0;dirty=false;
     }

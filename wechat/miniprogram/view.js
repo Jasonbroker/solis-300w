@@ -1,3 +1,6 @@
+function temperature(raw) {
+  return raw>=1800 && raw<=4200?((raw-2731)/10).toFixed(1):'—'
+}
 function display(data) {
   const b = data.pack
   let input = 0, output = 0, unknown = false
@@ -19,10 +22,22 @@ function display(data) {
   if (b) {
     const min = Math.min(...b.cells), max = Math.max(...b.cells)
     pack = {name:b.wired?'有线 BQ40Z80':b.brand+' '+('00000'+b.number).slice(-5),soc:b.soc,volts:(b.mv/1000).toFixed(2),
-      amps:(b.ma/1000).toFixed(2),temp:b.temp>1800 && b.temp<4000?(b.temp/10-273.15).toFixed(1):'—',
+      amps:(b.ma/1000).toFixed(2),temp:temperature(b.temp),
       left:b.left,full:b.full||'—',span:max-min,
       cells:b.cells.map((v,i)=>({id:'0'+(i+1),value:(v/1000).toFixed(3),
         flag:min===max?'':v===max?'最高':v===min?'最低':''}))}
+    if (b.brand==='锂安' && !b.wired) {
+      const f=b.status, known=!!(f&128)
+      const bit=i=>!known?'—':f&(1<<i)?'开启':'关闭'
+      pack.lian = {
+        chem:known?['磷酸铁锂','三元锂','钛酸锂','钠离子'][(f>>5)&3]:'—',
+        watts:(b.mv*Math.abs(b.ma)/1e6).toFixed(2),
+        activity:b.ma>0?'充电中':b.ma<0?'放电中':'静置中',
+        charge:bit(0),discharge:bit(1),chargePath:bit(2),dischargePath:bit(3),
+        balance:!known?'—':b.balancing && !(f&16)?'均衡中':!b.balancing && (f&16)?'关闭':'待核实',
+        mos:temperature(b.mos),t2:temperature(b.t2)
+      }
+    }
   }
   return {ports,pack,input:unknown?'—':(input/100).toFixed(1),output:unknown?'—':(output/100).toFixed(1),
     fw:data.fw,rx:data.rx,dc:data.dc,mppt:data.mppt}
@@ -35,6 +50,6 @@ function demo() {
     {name:'USB3',dir:2,valid:true,protocol:'',mv:0,ma:0,cw:0},
     {name:'XT30',dir:1,valid:true,protocol:'内置电池',mv:15590,ma:3780,cw:5893}
   ],pack:{brand:'锂安',number:38110,cells:[3898,3902,3891,3899],soc:84,mv:15590,
-    ma:-3780,temp:3034,left:8400,full:10000}})
+    ma:-3780,temp:3034,mos:3040,t2:3037,status:0xaf,left:8400,full:10000}})
 }
 module.exports = {display,demo}

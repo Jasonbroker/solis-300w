@@ -1,4 +1,5 @@
-const {SERVICE,STREAM,assembler} = require('./protocol')
+const C3 = require('./c3')
+const {SERVICE,STREAM,CLOCK,localTime,assembler} = require('./protocol')
 const upper = s => (s || '').toUpperCase()
 const messages = {
   10001:'请打开手机蓝牙后重试',10003:'连接失败，请靠近设备并确认共享已开启',
@@ -7,6 +8,7 @@ const messages = {
   10012:'连接超时，请重新搜索',10013:'设备已失效，请重新搜索'
 }
 const bluetooth='scope.bluetooth'
+const lastDeviceKey='solis.lastMonitor.v1'
 const miniDenied='小程序还不能使用蓝牙。请在小程序设置中允许「蓝牙」。'
 const systemDenied='微信无法使用蓝牙。请在手机系统设置中允许微信访问蓝牙或附近设备。'
 function systemBlocked(api) {
@@ -30,6 +32,7 @@ class Monitor {
         this.peers.set(d.deviceId,{id:d.deviceId,name:name||'Solis PD300',
           rssi:d.RSSI<0 && d.RSSI>=-127?d.RSSI:null})
       }
+      if (this.target && this.peers.has(this.target)) return this.connect(this.target)
       const devices = Array.from(this.peers.values()).sort((a,b)=>(b.rssi||-150)-(a.rssi||-150))
       this.emit({devices})
     }
@@ -40,13 +43,42 @@ class Monitor {
       if (!e.available && (this.scanning || this.id)) this.end(messages[10001])
     }
     this.value = e => {
-      if (!this.id || e.deviceId!==this.id || upper(e.serviceId)!==SERVICE ||
-          upper(e.characteristicId)!==STREAM) return
+      if (!this.subscribed || !this.id || e.deviceId!==this.id || upper(e.serviceId)!==SERVICE) return
+      if (upper(e.characteristicId)===C3.UUID) {
+        if (this.c3 && this.c3.response) this.c3.response(e.value)
+        return
+      }
+      if (upper(e.characteristicId)!==STREAM) return
       const snapshot = this.push(e.value)
       if (!snapshot) return
-      this.emit({stage:'live',snapshot,message:''})
+      // Only a complete, valid live frame can replace the remembered PD300.
+      if (!this.received) {
+        this.received=true
+        if (snapshot.clock && this.clock) this.syncClock(snapshot.seq)
+        try {
+          if (this.api.getStorageSync(lastDeviceKey)!==this.id)
+            this.api.setStorageSync(lastDeviceKey,this.id)
+        } catch (_) { /* Storage unavailable: keep the live connection. */ }
+      }
+      this.emit({stage:'live',snapshot,message:'',c3:!!this.c3})
+      if (this.c3 && !this.examined && !this.clockTimer) this.examine(snapshot.rx)
       this.timeout(3600,'数据已过期，请检查 PD300 共享状态')
     }
+  }
+  syncClock(seq) {
+    const value=localTime(seq)
+    if (!value) return
+    const epoch=this.epoch
+    const done=()=>{
+      if (this.epoch!==epoch) return
+      clearTimeout(this.clockTimer)
+      this.clockTimer=null
+    }
+    // Serialize with C3 inspection. Optional clock failure never stops telemetry.
+    this.clockTimer=setTimeout(done,1500)
+    try {
+      this.api.writeBLECharacteristicValue({...this.clock,value,writeType:'write',complete:done})
+    } catch (_) { done() }
   }
   listen() {
     if (this.listening) return
@@ -96,24 +128,33 @@ class Monitor {
     this.scanning=false
     clearTimeout(this.scanTimer)
   }
-  scan() {
+  resume() {
+    let id
+    try { id=this.api.getStorageSync(lastDeviceKey) } catch (_) { return }
+    if (typeof id==='string' && id.trim()) this.scan(id)
+  }
+  scan(target='') {
     this.reset()
-    this.emit({stage:'authorizing',message:'请允许蓝牙访问，用于查找并连接附近的 PD300。',
+    this.target=target
+    this.emit({stage:'authorizing',message:target?'正在检查蓝牙权限':'请允许蓝牙访问，用于查找并连接附近的 PD300。',
       permission:'',devices:[],snapshot:null})
     const check=()=>this.call('getSetting',{},({authSetting})=>{
       const granted=(authSetting||{})[bluetooth]
       if (granted===false) return this.end(miniDenied,'mini')
       if (granted===true) return this.discover()
+      if (target) return this.end('请点击搜索设备，重新允许蓝牙访问')
       this.call('authorize',{scope:bluetooth},()=>this.discover())
     })
     // Use WeChat's built-in privacy dialog. Older clients check on API use.
-    if (this.api.requirePrivacyAuthorize) this.call('requirePrivacyAuthorize',{},check)
-    else check()
+    const authorize=()=>this.api.requirePrivacyAuthorize ? this.call('requirePrivacyAuthorize',{},check) : check()
+    if (target && this.api.getPrivacySetting) {
+      this.call('getPrivacySetting',{},r=>r.needAuthorization ? this.end('请点击搜索设备，确认隐私指引') : authorize())
+    } else authorize()
   }
   discover() {
     if (systemBlocked(this.api)) return this.end(systemDenied,'system')
     this.peers=new Map()
-    this.emit({stage:'search',message:'正在搜索附近的 PD300'})
+    this.emit({stage:'search',message:this.target?'正在搜索上次连接的 PD300…':'正在搜索附近的 PD300'})
     this.timeout(20000,'蓝牙搜索超时，请重试')
     this.call('openBluetoothAdapter',{mode:'central'},()=>{
       this.listen()
@@ -123,7 +164,7 @@ class Monitor {
         this.scanTimer=setTimeout(()=>{
           this.stopScan()
           if (!this.peers.size) this.end('没有发现设备，请检查手机查看是否已开启')
-          else this.emit({stage:'choose',message:'请选择一台设备'})
+          else this.emit({stage:'choose',message:this.target?'未找到上次连接的 PD300，可选择其他设备':'请选择一台设备'})
         },12000)
       })
     })
@@ -145,14 +186,71 @@ class Monitor {
         this.call('getBLEDeviceCharacteristics',{deviceId,serviceId},r=>{
           const attr=r.characteristics.find(c=>upper(c.uuid)===STREAM && c.properties.notify)
           if (!attr) return this.end(messages[10005])
+          const clock=r.characteristics.find(c=>upper(c.uuid)===CLOCK && c.properties.write)
+          if (clock) this.clock={deviceId,serviceId,characteristicId:clock.uuid}
+          const ota=r.characteristics.find(c=>upper(c.uuid)===C3.UUID && c.properties.read && c.properties.write)
+          if (ota) this.c3=new C3(this.api,{deviceId,serviceId,characteristicId:ota.uuid},!!ota.properties.writeNoResponse)
           this.emit({message:'等待第一组数据'})
+          this.subscribed=true
           this.call('notifyBLECharacteristicValueChange',
             {deviceId,serviceId,characteristicId:attr.uuid,state:true},()=>{})
         })
       })
     })
   }
+  async examine(version) {
+    this.examined=true
+    const client=this.c3
+    try {
+      const info=await client.read()
+      if (client!==this.c3) return
+      if (info.version!==version) throw Error('版本信息不一致，请重新连接')
+      if (info.state===4) {
+        this.emit({otaNote:'新固件启动自检中，请保持供电'})
+        this.checkTimer=setTimeout(()=>this.examine(version),2200)
+        return
+      }
+      if (info.state!==0) throw Error('模块忙，请稍后重新连接')
+      let otaNote=''
+      const available=version<C3.release.version
+      if (this.pending===this.id) {
+        otaNote=available?'模块已回退，仍在运行原版本':'升级成功，已核实新版本'
+        this.pending=null
+      }
+      if (available && !info.armed) otaNote+=' 请在主板停止并重新开启手机查看，3 分钟内连接并开始升级。'
+      this.emit({otaReady:available && info.armed,otaNote,checked:true})
+    } catch (e) {
+      if (client===this.c3) this.emit({otaNote:e.message})
+    }
+  }
+  async upgrade(version) {
+    if (!this.c3 || this.updating || !this.examined) return
+    const client=this.c3
+    this.updating=true
+    this.emit({upgrading:true,progress:0,otaNote:''})
+    try {
+      let previous=-1
+      await client.upgrade(version,progress=>{
+        if (client===this.c3 && progress!==previous) this.emit({progress})
+        previous=progress
+      })
+      if (client!==this.c3) return
+      this.pending=this.id
+      this.end('模块已接收升级包。请保持供电，约 15 秒后重新连接核对版本。')
+    } catch (e) {
+      if (client===this.c3) this.end(e.message+'。重新连接后可核对版本。')
+    }
+  }
   reset() {
+    this.target=''
+    this.received=this.subscribed=false
+    clearTimeout(this.checkTimer)
+    clearTimeout(this.clockTimer)
+    this.clock=this.clockTimer=null
+    if (this.c3) this.c3.close()
+    this.c3=null
+    this.examined=this.updating=false
+    this.emit({c3:false,upgrading:false,otaReady:false,checked:false,progress:0,otaNote:''})
     ++this.epoch
     this.stopScan()
     clearTimeout(this.timer)

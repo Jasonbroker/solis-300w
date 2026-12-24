@@ -28,6 +28,10 @@ for f in "$src"/Startup/startup_CH583.S "$src"/RVMSIS/*.c "$src"/StdPeriphDriver
     "${prefix}gcc" "${flags[@]}" -c "$f" -o "$obj"
     objs+=("$obj")
 done
+mono=$(python3 ../mono_source.py)
+flags+=("-I$mono")
+"${prefix}gcc" "${flags[@]}" -c "$mono/monocypher.c" -o build/obj/mono.o
+objs+=(build/obj/mono.o)
 roles=(battery receiver host host-phone)
 case "${1:-}" in
     "") ;;

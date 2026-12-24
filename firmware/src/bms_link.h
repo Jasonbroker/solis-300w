@@ -18,8 +18,16 @@ static inline unsigned bt_suffix(bms_id id){
     return ((unsigned)id.number[0]<<16)|(id.number[1]<<8)|id.number[2];
 }
 #include "../ch582/lian_pages.h"
+// Local diagnostics never change the receiver wire protocol.
+enum { LA_LINK_LOST=32, LA_BUSY, LA_PROFILE, LA_NO_REPLY, LA_BUS };
+uint8_t bt_la_submit(const bms_id *id,uint8_t page,uint8_t word,uint32_t before,uint32_t after,const uint8_t *pin);
 bool bt_la_start(const bms_id *id,uint8_t page,uint8_t word,uint32_t before,uint32_t after,const uint8_t *pin);
 void bt_la_cancel(void);
+bool bt_la_saved(const bms_id *id);
+void bt_la_clear(void);
+void bt_la_load(const void *record);
+void bt_la_store(void *record);
+enum { LA_RECORD=32 };
 uint8_t bt_la_result(uint8_t *out);
 uint8_t *bt_la_debug(unsigned page);
 void bt_boot_init(void);

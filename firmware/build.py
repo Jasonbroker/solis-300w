@@ -158,9 +158,13 @@ if beta:
         variant='power-core-bq-paced'
         flags.append('-DSOLIS_BQ_PACED=1')
     if args.services:
+        from mono_source import crypto
+        mono=crypto()
+        flags.append('-I'+str(mono))
+        sources.append(mono/'monocypher.c')
         variant='power-core-services'
         flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
-        sources.extend([Path('src/bms_link.c'),Path('service/acquisition.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
+        sources.extend([Path('src/bms_link.c'),Path('src/wall_clock.c'),Path('service/acquisition.c'),Path('service/xt30_counter.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
     library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled, args.bq_profile, args.bq_paced, args.services)
     if args.scheduled:
         flags.append('-DSOLIS_SCHEDULED=1')
@@ -229,6 +233,14 @@ def compile_source(src):
     obj = out/(src.name+'.o')
     options = [cc,*cpu,'-Os','-fshort-enums','-fshort-wchar','-fno-strict-aliasing',
                '-ffunction-sections','-fdata-sections','-fcommon','-Iplatform/port','-I'+str(out),*flags]
+    # Optional per-unit verifier for a private signed B image only. Never
+    # import a developer's provisioned settings in the factory build.
+    if args.services and args.dev_slot=='B' and src.name=='bms_link.c' and os.getenv('SOLIS_LIAN_BINDING'):
+        seed=Path(os.environ['SOLIS_LIAN_BINDING']).read_bytes()
+        if len(seed)!=19:raise ValueError('Expected 3-byte suffix and 16-byte verifier')
+        header=out/'local_binding.h'
+        header.write_text('#define LA_LOCAL_BINDING {'+','.join(map(str,seed))+'}\n')
+        options+=['-include',str(header)]
     if args.services and src.name=='sys_config.c':
         code=src.read_bytes()
         if code.count(b'flash_lock();')!=1 or code.count(b'flash_sector_erase(SYS_CONFIG_FLASH_ADDR);')!=1:

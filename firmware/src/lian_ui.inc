@@ -138,6 +138,17 @@ static void la_history(int row,int i){
         kind==2?TR("电压过放","電壓過放","Undervoltage"):kind==3?TR("断线","斷線","Wire open"):raw;
     la_pair(row,stamp,desc,kind?DANGER:SUB);
 }
+static const char *la_error_text(unsigned reason){
+    switch(reason){
+    case LA_PROFILE:return TR("主板串数或类型不匹配","主板串數或類型不匹配","PD300 battery profile mismatch");
+    case LA_LINK_LOST:return TR("保护板连接中断","保護板連線中斷","BMS connection lost");
+    case LA_BUSY:return TR("蓝牙模块忙","藍牙模組忙","Receiver busy");
+    case LA_BUS:return TR("主板与蓝牙模块通信失败","主板與藍牙模組通訊失敗","Receiver bus error");
+    case LA_NO_REPLY:return TR("蓝牙模块应答超时","藍牙模組應答逾時","Receiver timeout");
+    case LA_BAD_PIN:return TR("请重新输入保护板密码","請重新輸入保護板密碼","Enter BMS PIN again");
+    default:return TR("保护板应答异常","保護板應答異常","BMS response error");
+    }
+}
 #include "lian_editor.inc"
 static void la_draw(void){
     lv_obj_clean(ui.screen);
@@ -146,9 +157,14 @@ static void la_draw(void){
     if(laui.view!=LA_LIST && !laui.error){la_editor();return;}
     la_header(g<0?TR("锂安设置","鋰安設定","LiAn settings"):la_title(g));
     if(laui.error || laui.waiting){
-        const char *msg=laui.error?TR("未能核实数据","未能核實資料","Data unavailable"):TR("正在读取","正在讀取","Reading");
+        const char *msg=laui.error?la_error_text(laui.error):TR("正在读取","正在讀取","Reading");
         label(ui.screen,msg,20,laui.error?DANGER:ACCENT,LV_ALIGN_CENTER,0,-18);
-        if(laui.error)label(ui.screen,TR("检查连接和蓝牙固件","檢查連接和藍牙韌體","Check the link and receiver firmware"),16,SUB,LV_ALIGN_CENTER,0,26);
+        if(laui.error){
+            label(ui.screen,laui.view==LA_SEND?
+                TR("结果未知，请先重新读取","結果未知，請先重新讀取","Result unknown. Read again first"):
+                TR("未发送写入请求","未發送寫入請求","No write submitted"),16,SUB,LV_ALIGN_CENTER,0,22);
+            if(g>=0)key(ui.screen,138,249,204,48,TR("重新读取","重新讀取","Refresh"),16,SOFT,ACCENT,la_open,g);
+        }
     }else if(g<0){
         for(int i=0;i<L_GROUPS;i++)
             key(ui.screen,12+i%3*154,54+i/3*86,148,78,la_title(i),16,PANEL,INK,la_open,i);
@@ -186,6 +202,11 @@ static void la_draw(void){
                 }else la_pair(row,name,text,SUB);
             }
         }
+        if(g==L_QUICK){
+            unsigned full=la_u32(LA_PACK,2);
+            char text[32];snprintf(text,sizeof text,"%u.%03u Ah",full/1000,full%1000);
+            la_pair(3,TR("满充容量","滿充容量","Full capacity"),text,full==la_u32(LA_PACK,4)?INK:ACCENT);
+        }
         int pages=(count+4)/5;
         if(laui.part)key(ui.screen,12,270,106,44,LV_SYMBOL_LEFT,16,SOFT,ACCENT,la_turn,0);
         if(laui.part+1<pages)key(ui.screen,362,270,106,44,LV_SYMBOL_RIGHT,16,SOFT,ACCENT,la_turn,2);
@@ -198,8 +219,9 @@ static void la_draw(void){
 static void la_next(void){
     laui.waiting=0;
     for(unsigned p=0;p<LA_PAGES;p++)if(laui.todo&(1u<<p)){
-        if(bt_la_start(&laui.id,p,LA_READ,0,0,NULL))laui.waiting=p+1;
-        else laui.error=LA_FAILED;
+        uint8_t r=bt_la_submit(&laui.id,p,LA_READ,0,0,NULL);
+        if(r==LA_PENDING)laui.waiting=p+1;
+        else laui.error=r;
         return;
     }
 }
@@ -219,9 +241,9 @@ static void la_open(lv_event_t *e){
 static void la_poll(void){
     bms_info live;
     bt_copy(&live);
-    if(laui.error)return;
+    if(laui.error || laui.view==LA_DONE)return;
     if(live.state!=BMS_LIVE || memcmp(&live.id,&laui.id,10)){
-        bt_la_cancel();memset(laui.pin,0,4);laui.waiting=0;laui.error=LA_FAILED;la_draw();return;
+        bt_la_cancel();memset(laui.pin,0,4);laui.waiting=0;laui.error=LA_LINK_LOST;la_draw();return;
     }
     if(!laui.waiting)return;
     unsigned p=laui.waiting-1;
@@ -229,13 +251,8 @@ static void la_poll(void){
     if(r==LA_PENDING)return;
     laui.waiting=0;
     if(laui.view==LA_SEND){
-        const la_field *f=la_fields+laui.field;
-        if(r==LA_OK){
-            uint32_t readback=la_width(p,f->offset)==2?la_u32(p,f->offset):la_u16(p,f->offset);
-            if(readback!=laui.draft || (p==LA_PACK && la_u32(p,2)!=laui.draft))r=LA_UNCERTAIN;
-        }
         laui.view=LA_DONE;laui.outcome=r;
-    }else if(r!=LA_OK)laui.error=LA_FAILED;
+    }else if(r!=LA_OK)laui.error=r;
     else{
         laui.valid|=1u<<p;laui.todo&=~(1u<<p);la_next();
     }

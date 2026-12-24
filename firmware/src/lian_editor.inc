@@ -43,12 +43,16 @@ static void la_input(lv_event_t *e){
         if(k<0 || k>1 || (unsigned)k==laui.old)return;
         laui.draft=k;laui.view=LA_REVIEW;
     }else if(laui.view==LA_REVIEW){
-        if(k==12){
-            if(laui.digits!=4)return;
-            bool ok=bt_la_start(&laui.id,f->page,f->offset,laui.old,laui.draft,laui.pin);
+        bool saved=bt_la_saved(&laui.id);
+        if(k==13){
+            bt_la_clear();
             memset(laui.pin,0,4);laui.digits=0;
-            if(ok){laui.waiting=f->page+1;laui.view=LA_SEND;}
-            else laui.error=LA_FAILED;
+        }else if(k==12){
+            if(!saved && laui.digits!=4)return;
+            uint8_t result=bt_la_submit(&laui.id,f->page,f->offset,laui.old,laui.draft,saved?NULL:laui.pin);
+            memset(laui.pin,0,4);laui.digits=0;
+            if(result==LA_PENDING){laui.waiting=f->page+1;laui.view=LA_SEND;}
+            else laui.error=result;
         }else if(k==11 && laui.digits)laui.pin[--laui.digits]=0;
         else if(k>=0&&k<=9&&laui.digits<4)laui.pin[laui.digits++]=k;
     }else if(laui.view==LA_EDIT){
@@ -71,10 +75,19 @@ static void la_editor(void){
         bool ok=laui.outcome==LA_OK;
         const char *msg=laui.view==LA_SEND?TR("写入并核对","寫入並核對","Writing and checking"):
             ok?TR("已保存并核实","已儲存並核實","Saved and verified"):
-            laui.outcome==LA_LOCKED?TR("检查密码和负载","檢查密碼和負載","Check PIN and load"):
+            laui.outcome==LA_BAD_PIN?TR("保护板密码不匹配","保護板密碼不符","Incorrect BMS PIN"):
+            laui.outcome==LA_WAIT?TR("请等待十秒后再试","請等待十秒後再試","Wait 10 seconds"):
+            laui.outcome==LA_UNSUPPORTED?TR("设备不支持此项","裝置不支援此項","Unsupported setting"):
+            laui.outcome==LA_UNCERTAIN?TR("保护板回读值不一致","保護板讀回值不一致","BMS readback differs"):
+            laui.outcome==LA_LOCKED?TR("请更新蓝牙模块","請更新藍牙模組","Update receiver"):
             laui.outcome==LA_CHANGED?TR("原值已改变","原值已改變","Value changed"):
-            TR("未核实，请重新读取","未核實，請重新讀取","Unverified, read again");
+            la_error_text(laui.outcome);
         label(ui.screen,msg,20,laui.view==LA_SEND?ACCENT:ok?GREEN:DANGER,LV_ALIGN_CENTER,0,-18);
+        if(laui.view==LA_DONE && laui.outcome==LA_BAD_PIN)
+            label(ui.screen,TR("下次确认时请重新输入","下次確認時請重新輸入","Enter PIN on next review"),16,SUB,LV_ALIGN_CENTER,0,22);
+        if(laui.view==LA_DONE && (laui.outcome==LA_NO_REPLY || laui.outcome==LA_BUS ||
+            laui.outcome==LA_LINK_LOST || laui.outcome==LA_FAILED))
+            label(ui.screen,TR("结果未知，请先重新读取","結果未知，請先重新讀取","Result unknown. Read again first"),16,SUB,LV_ALIGN_CENTER,0,22);
         if(ok){
             char text[40];la_format(text,sizeof text,laui.field);
             label(ui.screen,text,20,INK,LV_ALIGN_CENTER,0,20);
@@ -101,6 +114,20 @@ static void la_editor(void){
               16,DANGER,LV_ALIGN_TOP_MID,0,273);
         return;
     }
+    if(pin && bt_la_saved(&laui.id)){
+        lv_obj_t *summary=box(ui.screen,12,57,456,115,PANEL);
+        label(summary,TR("原值","原值","Current"),16,SUB,LV_ALIGN_TOP_MID,-113,16);
+        label(summary,TR("新值","新值","New"),16,SUB,LV_ALIGN_TOP_MID,113,16);
+        label(summary,old,20,INK,LV_ALIGN_CENTER,-113,16);
+        snprintf(text,sizeof text,"%s %s",laui.entry,f->unit);
+        label(summary,f->format==L_CHEM?la_chem(laui.draft):text,20,ACCENT,LV_ALIGN_CENTER,113,16);
+        label(summary,LV_SYMBOL_RIGHT,16,SUB,LV_ALIGN_CENTER,0,16);
+        label(ui.screen,TR("使用本板绑定密码","使用本板綁定密碼","Using saved BMS PIN"),16,SUB,LV_ALIGN_TOP_LEFT,25,201);
+        key(ui.screen,304,187,164,48,TR("忘记密码","忘記密碼","Forget PIN"),16,SOFT,ACCENT,la_input,13);
+        key(ui.screen,12,254,164,54,TR("返回修改","返回修改","Edit"),16,SOFT,INK,la_back,0);
+        key(ui.screen,187,254,281,54,TR("确认写入","確認寫入","Write"),16,DANGER,WHITE,la_input,12);
+        return;
+    }
     lv_obj_t *card=box(ui.screen,12,52,207,198,PANEL);
     label(card,TR("原值","原值","Current"),14,SUB,LV_ALIGN_TOP_LEFT,12,12);
     label(card,old,16,INK,LV_ALIGN_TOP_RIGHT,-12,11);
@@ -108,16 +135,17 @@ static void la_editor(void){
     label(card,f->format==L_CHEM?la_chem(laui.draft):text,20,ACCENT,LV_ALIGN_TOP_MID,0,57);
     bool ready=pin?laui.digits==4:la_parse(f);
     if(pin){
-        label(card,TR("保护板密码","保護板密碼","BMS PIN"),16,SUB,LV_ALIGN_TOP_MID,0,105);
+        label(card,TR("保护板密码","保護板密碼","BMS PIN"),16,SUB,LV_ALIGN_TOP_MID,0,91);
         snprintf(text,sizeof text,"%c   %c   %c   %c",laui.digits?'*':'_',laui.digits>1?'*':'_',
              laui.digits>2?'*':'_',laui.digits>3?'*':'_');
-        label(card,text,20,INK,LV_ALIGN_TOP_MID,0,146);
+        label(card,text,20,INK,LV_ALIGN_TOP_MID,0,120);
+        label(card,TR("核实后记住本板密码","核實後記住本板密碼","Save PIN after check"),14,SUB,LV_ALIGN_TOP_MID,0,162);
     }else{
         label(card,ready?TR("请核对单位","請核對單位","Check units"):
               !*laui.entry?TR("输入新值","輸入新值","Enter a value"):
               TR("未更改或超出范围","未更改或超出範圍","Same or out of range"),
               14,ready?GREEN:SUB,LV_ALIGN_TOP_MID,0,112);
-        label(card,TR("仅在空载时修改","僅在空載時修改","Edit only at idle"),14,DANGER,LV_ALIGN_TOP_MID,0,151);
+        label(card,TR("请核对保护板编号","請核對保護板編號","Check BMS number"),14,SUB,LV_ALIGN_TOP_MID,0,151);
     }
     lv_obj_t *go=key(ui.screen,12,258,207,52,pin?TR("确认写入","確認寫入","Write"):
         TR("下一步","下一步","Review"),16,pin?DANGER:ACTION,WHITE,la_input,12);

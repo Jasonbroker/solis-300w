@@ -7,7 +7,8 @@ import sys
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_R0
 from unicorn.riscv_const import (UC_RISCV_REG_RA, UC_RISCV_REG_PC, UC_RISCV_REG_A0,
-                                 UC_RISCV_REG_A1, UC_RISCV_REG_A2)
+                                 UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3,
+                                 UC_RISCV_REG_A4, UC_RISCV_REG_A5)
 from test_arm_start import trace
 from test_bms_link import REGS, REPORT
 from test_panel import execute, put, EXIT
@@ -18,8 +19,16 @@ from test_boot import prepare, symbols, out, run, ram, stop
 import model as m
 
 
+def clock_packet(sequence):
+    return subprocess.check_output(['node','-e',"""
+        const p = require('./protocol')
+        process.stdout.write(Buffer.from(p.localTime(Number(process.argv[1]),new Date(2026,11,22,21,37,0))))
+    """,str(sequence)],cwd=ROOT.parent/'wechat/miniprogram')
+
+
 def board(slot=1):
     cpu, sym = trace(slot)
+    cpu.mem_map(0x40026000,4096)
     cpu.reg_write(UC_ARM_REG_SP, 0x2005e000)
     put(cpu, sym['uxCriticalNesting'], 0)
     packets = []
@@ -29,12 +38,15 @@ def board(slot=1):
         a,b,c,d = (u.reg_read(r) for r in REGS)
         if what=='flash_sector_erase':
             assert a==flash
-            u.mem_write(a,bytes([255])*92)
+            u.mem_write(a,bytes([255])*(92+32))
         elif what=='flash_word_program':
-            assert flash<=a<flash+92
+            assert flash<=a<flash+92+32
             put(u,a,b)
         elif what in ('flash_lock','flash_unlock'):
             pass
+        elif what=='I2C2_ReadBytes':
+            assert (a,b,d)==(0x58,0xa9,12)
+            u.mem_write(c,clock_packet(packets[0][3]) if len(packets)==1 else b'\xff'*12)
         elif what == 'acquisition_copy':
             # ARM acq_snapshot ABI. Source timestamps advance with the test clock.
             buf = bytearray(168)
@@ -56,7 +68,7 @@ def board(slot=1):
             packets.append(packet)
         u.reg_write(UC_ARM_REG_R0,0)
         u.reg_write(UC_ARM_REG_PC,u.reg_read(UC_ARM_REG_LR))
-    for name in ['acquisition_copy','I2C2_WriteBytes','flash_lock','flash_unlock',
+    for name in ['acquisition_copy','I2C2_WriteBytes','I2C2_ReadBytes','flash_lock','flash_unlock',
                  'flash_sector_erase','flash_word_program']:
         addr=sym[name]&~1
         cpu.hook_add(UC_HOOK_CODE,hook,name,begin=addr,end=addr)
@@ -91,6 +103,11 @@ def board(slot=1):
     now+=1
     call('phone_poll')
     assert len(packets)==2 and packets[1][5]==15
+    # The ARM reader accepts the same local calendar packet as the RV32 test.
+    if packets[0][4]&64:
+        from datetime import datetime
+        stamp = (datetime(2026,12,22,21,37) - datetime(2000,1,1)).total_seconds()
+        assert struct.unpack('<II',cpu.mem_read(sym['inbox'],8))==(stamp,now)
     now=901001
     call('bt_set_mode',0)
     cpu.mem_write(sym['g_bq40z80_online'],b'\1')
@@ -186,10 +203,13 @@ def receiver(slot, packets):
         for v in b'\xa6'+data:
             irq(64,v)
         irq(16)
+    tick_name=next(k for k in sym if k.startswith('_ZN5phoneL4tickE'))
     def tick(t):
         u.reg_write(UC_RISCV_REG_A0,t)
-        u.reg_write(UC_RISCV_REG_A1,frame)
-        run(u,next(v for k,v in sym.items() if k.startswith('_ZN5phoneL4tickE')),stop)
+        # GCC specializes the constant frame pointer out of the call.
+        u.reg_write(UC_RISCV_REG_A1,0xbf if '.constprop.' in tick_name else frame)
+        u.reg_write(UC_RISCV_REG_A2,0xbf)
+        run(u,sym[tick_name],stop)
     write(packets[0][:-1])
     tick(1)
     write(packets[0][:39]+bytes([packets[0][-1]^1]))
@@ -202,6 +222,26 @@ def receiver(slot, packets):
     for i in range(6):
         tick(40+i*30)
     assert len(notices)==5 and adv==[1,0]
+    if slot is None or receiver_version(slot)>=12:
+        callback=next(v for k,v in sym.items() if k.startswith('_ZN5phoneL5writeE'))
+        sample=clock_packet(packets[0][3])
+        def clock_write(data,conn=7):
+            u.mem_write(ram+0x6000,data)
+            for reg,value in zip((UC_RISCV_REG_A0,UC_RISCV_REG_A1,UC_RISCV_REG_A2,
+                                  UC_RISCV_REG_A3,UC_RISCV_REG_A4,UC_RISCV_REG_A5),
+                                 (conn,field('attrs')+5*16,ram+0x6000,len(data),0,0)):
+                u.reg_write(reg,value)
+            run(u,callback,stop)
+            return u.reg_read(UC_RISCV_REG_A0)
+        assert clock_write(sample,8) and clock_write(sample[:-1])
+        assert clock_write(sample[:-1]+bytes([sample[-1]^1]))
+        assert not clock_write(sample) and clock_write(sample)
+        irq(2);irq(64,0xa9)
+        u.mem_write(0x40004818,b'\4\0')
+        irq(2)
+        assert bytes(u.mem_read(sym['_ZN12_GLOBAL__N_12txE'],12))==sample
+        u.mem_write(0x40004818,b'\0\0')
+        print(name,'WeChat local date, subscription, connection, CRC, single write and A9 mailbox OK')
     write(packets[0])
     tick(2600)
     assert not closed
@@ -260,7 +300,7 @@ def receiver(slot, packets):
     return b''.join(notices)
 
 
-def decode(a,rx_version=8):
+def decode(a,rx_version=12):
     subprocess.run(['node','-e',"""
       const assert = require('node:assert/strict')
       const read = require('./protocol').assembler()
@@ -272,10 +312,13 @@ def decode(a,rx_version=8):
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
       assert.equal(packet.rx,Number(process.argv[2]))
-      assert.equal(packet.fw,85)
+      assert.equal(packet.fw,93)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)
+      assert.equal(view.pack.lian.charge,'开启')
+      assert.equal(view.pack.lian.dischargePath,'开启')
+      assert.equal(view.pack.lian.balance,'关闭')
       for(let k=1;k<4;k++){
         for(let i=k*100;i<(k+1)*100;i+=20) packet=read(bytes.subarray(i,i+20))
         if(k===1){

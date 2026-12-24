@@ -1,6 +1,7 @@
 """Exercise the signed PD300 app against CH582 scan and telemetry fixtures."""
 import argparse
 import binascii
+import hashlib
 from pathlib import Path
 import struct
 import subprocess
@@ -39,14 +40,19 @@ def check(slot, report=REPORT):
         if write:
             data = bytes(cpu.mem_read(buf, n))
             if reg == 0xa7:
-                assert n == 30 and packet(data[:28]) == data
+                assert n == (30 if data[15]==255 else 42) and packet(data[:-2]) == data
                 assert data[:10] == ID
                 if data[15]==255:
                     assert data[14]==1 and data[16:28]==bytes(8)+bytes([255])*4
                 else:
-                    assert data[14:28]==struct.pack('>BBII4B',0,6,5,6,1,2,3,4)
+                    expected=(6,4,10000,8000) if data[14]==6 else (0,6,5,6)
+                    assert data[14:24]==struct.pack('>BBII',*expected)
+                    pin=bytes([1,2,3,4])
+                    assert data[24:40]==hashlib.blake2b(b'SolisLA\x01\x03'+ID[7:]+pin,digest_size=16).digest()
                 jobs.append(data)
                 values=bytes(range(32)) if data[15]==255 else bytes(13)+bytes([6])+bytes(18)
+                if data[14]==6:
+                    values=bytes(4)+struct.pack('>II',full,design)+bytes(20)
                 reply = packet(data[:15]+bytes([2])+values)
                 replies.extend([packet(bytes(15)+reply[15:48]), reply[:47]+bytes(3), reply])
             else:
@@ -96,6 +102,11 @@ def check(slot, report=REPORT):
     assert u.mem_read(settings,3)==profile and not u.mem_read(s['g_sw6306_config_dirty'],1)[0]
     call('saved', DATA)
     assert u.mem_read(DATA, 10) == ID
+    # Standby current and measured cell voltages never gate edits.
+    report=packet(report[:19]+struct.pack('>i',-99)+report[23:-2])
+    call('poll')
+    call('copy', DATA)
+    assert struct.unpack('<i',u.mem_read(DATA+88,4))[0]==-99
     if slot is not None:
         def debug():
             call('la_debug',1)
@@ -115,6 +126,13 @@ def check(slot, report=REPORT):
     u.mem_write(sp,struct.pack('<II',6,DATA+12))
     call('la_start',DATA,0,0,4)
     assert not u.reg_read(UC_ARM_REG_R0)  # profile disagrees with live cells
+    u.mem_write(settings,bytes([0,5,4]))
+    u.mem_write(sp,struct.pack('<II',0,DATA+12))
+    call('la_start',DATA,0,1,1)
+    assert u.reg_read(UC_ARM_REG_R0)  # LFP edit even with cells above 3650 mV
+    call('la_cancel')
+    u.mem_write(settings,profile)
+    u.mem_write(sp,struct.pack('<II',6,DATA+12))
     before=len(jobs)
     call('la_start',DATA,0,6,5)
     assert u.reg_read(UC_ARM_REG_R0)
@@ -129,6 +147,39 @@ def check(slot, report=REPORT):
         assert u.reg_read(UC_ARM_REG_R0)==expected
     assert u.mem_read(DATA+44,2)==bytes([0,6])
     assert len(jobs)==before+1 and not replies
+    call('la_saved',DATA)
+    assert u.reg_read(UC_ARM_REG_R0)
+    call('la_store',DATA+96)
+    call('la_clear')
+    call('la_saved',DATA)
+    assert not u.reg_read(UC_ARM_REG_R0)
+    record=bytes(u.mem_read(DATA+96,32))
+    u.mem_write(DATA+96,record[:16]+bytes([record[16]^1])+record[17:])
+    call('la_load',DATA+96)
+    call('la_saved',DATA)
+    assert not u.reg_read(UC_ARM_REG_R0)  # corrupt verifier record
+    u.mem_write(DATA+96,record)
+    call('la_load',DATA+96)
+    call('la_saved',DATA)
+    assert u.reg_read(UC_ARM_REG_R0)
+    u.mem_write(sp,struct.pack('<II',6,0))
+    call('la_start',DATA,0,6,5)
+    assert u.reg_read(UC_ARM_REG_R0)
+    for expected in (1,1,1,2):
+        call('poll')
+        call('la_result',DATA+32)
+        assert u.reg_read(UC_ARM_REG_R0)==expected
+    assert len(jobs)==before+2 and not replies
+    # Reject a nominal OK if only one of the two capacity words changed.
+    for full,design,outcome in [(8000,10000,6),(10000,8000,6),(8000,8000,2)]:
+        u.mem_write(sp,struct.pack('<II',8000,0))
+        call('la_start',DATA,6,4,10000)
+        assert u.reg_read(UC_ARM_REG_R0)
+        for expected in (1,1,1,outcome):
+            call('poll')
+            call('la_result',DATA+32)
+            assert u.reg_read(UC_ARM_REG_R0)==expected
+    assert len(jobs)==before+5 and not replies
     for tick in (1000, 2000, 2400):
         put(u, s['xTickCount'], tick)
         call('poll')
@@ -141,7 +192,17 @@ def check(slot, report=REPORT):
     call('set_mode', 1)
     call('poll')
     assert requested[-1] == ID and len(requested) == count+1
+    u.mem_write(DATA,ID)  # stale copy cleared the caller buffer
     assert u.mem_read(settings,3)==profile and not u.mem_read(s['g_sw6306_config_dirty'],1)[0]
+    call('la_saved',DATA)
+    assert u.reg_read(UC_ARM_REG_R0)
+    u.mem_write(DATA+1,bytes([ID[1]^1]))
+    call('la_saved',DATA)
+    assert not u.reg_read(UC_ARM_REG_R0)  # same number, different radio
+    u.mem_write(DATA,ID)
+    call('forget')
+    call('la_saved',DATA)
+    assert not u.reg_read(UC_ARM_REG_R0)
     print('factory' if slot is None else 'AB'[slot], 'scan, CRC, selection, 49-byte telemetry, stale expiry, wired stop and resume OK')
 
 

@@ -1,4 +1,5 @@
 #include "solis.h"
+#include "wall_clock.h"
 /* Per-cell average voltage by sample index. Sampling continues across screens. */
 #include "voltage_chart.h"
 #include "lvgl.h"
@@ -35,7 +36,16 @@ typedef struct {
     int32_t  cap_accum_uah; /* 累计容量 */
     int16_t  volt_mv[VC_MAX_POINTS]; /* 电压值数组(mV) */
     int32_t  cap_uah[VC_MAX_POINTS]; /* 容量值数组(uAh) */
+#if BMS_LINK
+    // Append only. Older records have no date and keep their original offsets.
+    uint32_t started,inverse;
+#endif
 } vc_flash_data_t;
+_Static_assert(sizeof(vc_flash_data_t)<=VC_FLASH_SECTOR_SIZE*VC_FLASH_SECTORS,"chart storage");
+#if BMS_LINK
+static uint32_t group_start[VC_MAX_GROUPS];
+static lv_obj_t *start_label;
+#endif
 
 static uint8_t g_interval_min = 1;
 /* Flash写入缓冲区,用静态全局变量避免占用任务栈(aux任务栈仅2KB) */
@@ -101,6 +111,9 @@ static void go_home(lv_event_t *e){
 }
 void voltage_chart_init(void){
     memset(&g_vc_state,0,sizeof(g_vc_state));
+#if BMS_LINK
+    memset(group_start,0,sizeof group_start);
+#endif
     load_from_flash();
 }
 void voltage_chart_close(void){
@@ -137,6 +150,11 @@ void voltage_chart_open(void){
     solis_back(chart_screen,go_home,0,0,52,48);
     const lv_font_t *font=solis_menu_font();
     text(chart_screen,solis_tr("充放电记录","充放電記錄","Charge log"),56,13,font,INK);
+#if BMS_LINK
+    start_label=text(chart_screen,"",0,0,&lv_font_montserrat_12,SUB);
+    lv_obj_set_style_text_align(start_label,LV_TEXT_ALIGN_RIGHT,0);
+    lv_obj_align(start_label,LV_ALIGN_TOP_RIGHT,-204,9);
+#endif
     tabs[0]=button(chart_screen,289,4,89,42,solis_tr("曲线","曲線","Curve"),font,GRAPH);
     tabs[1]=button(chart_screen,383,4,89,42,solis_tr("明细","明細","Samples"),font,TABLE);
     lv_obj_t *card=box(chart_screen,8,52,464,205,13,PANEL);
@@ -315,6 +333,15 @@ static void render(void){
     vc_group_t *g=&g_vc_state.groups[g_vc_state.view_group];
     int n=g->valid?LV_MIN(g->count,VC_MAX_POINTS):0;
     bool busy=g_vc_state.recording;
+#if BMS_LINK
+    uint32_t stamp=group_start[g_vc_state.view_group];
+    if(stamp){
+        uint8_t p[6];wall_split(stamp,p);
+        char line[32];
+        snprintf(line,sizeof line,"20%02u-%02u-%02u\n%02u:%02u:%02u",p[0],p[1],p[2],p[3],p[4],p[5]);
+        lv_label_set_text(start_label,line);
+    }else lv_label_set_text(start_label,n || busy?"----/--/--\n--:--:--":"");
+#endif
     solis_recording(busy);
     lv_label_set_text_fmt(group,"G%d",g_vc_state.view_group+1);
     lv_label_set_text_fmt(interval,"%d min",g_interval_min);
@@ -356,6 +383,11 @@ static void save_to_flash(void)
     memset(&g_flash_buf, 0, sizeof(g_flash_buf));
     g_flash_buf.magic = VC_FLASH_MAGIC;
     g_flash_buf.cur_group = g_vc_state.cur_group;
+#if BMS_LINK
+    g_flash_buf.reserved1=0x54;
+    g_flash_buf.started=group_start[g_vc_state.cur_group];
+    g_flash_buf.inverse=~g_flash_buf.started;
+#endif
     vc_group_t * grp = &g_vc_state.groups[g_vc_state.cur_group];
     g_flash_buf.point_count = grp->count;
     g_flash_buf.cap_accum_uah = g_vc_state.cap_accum_uah;
@@ -390,6 +422,10 @@ static void load_from_flash(void)
     if(fdata->point_count > VC_MAX_POINTS || fdata->cap_accum_uah<0) return;
 
     uint8_t g = fdata->cur_group;
+#if BMS_LINK
+    if(fdata->reserved1==0x54 && fdata->inverse==~fdata->started &&
+       fdata->started>=820540800u && fdata->started<3155760000u)group_start[g]=fdata->started;
+#endif
     g_vc_state.cur_group = g;
     g_vc_state.view_group = g;
     g_vc_state.cap_accum_uah = fdata->cap_accum_uah;
@@ -416,6 +452,9 @@ static void record_btn_cb(lv_event_t * e)
             g_vc_state.cur_group = (g_vc_state.cur_group + 1) % VC_MAX_GROUPS;
         g_vc_state.groups[g_vc_state.cur_group].count = 0;
         g_vc_state.groups[g_vc_state.cur_group].valid = 1;
+#if BMS_LINK
+        group_start[g_vc_state.cur_group]=wall_now();
+#endif
         g_vc_state.view_group = g_vc_state.cur_group;
         g_vc_state.cap_accum_uah = 0;
         g_vc_state.last_current_tick = xTaskGetTickCount();
@@ -629,6 +668,12 @@ void check_chart(void){
         g->points[VC_MAX_POINTS-1].volt_mv<3939 || g->points[VC_MAX_POINTS-1].volt_mv>3941)abort();
     tap(24,21);
     voltage_chart_init();
+#if BMS_LINK
+    if(!group_start[2] || group_start[2]!=wall_now() || group_start[1])abort();
+    g_flash_buf.reserved1=0;
+    voltage_chart_init();
+    if(group_start[2])abort();
+#endif
     if(g_vc_state.cur_group!=2 || g_vc_state.groups[2].count!=VC_MAX_POINTS ||
        g_vc_state.groups[1].valid || g_vc_state.recording)abort();
     memset(&g_vc_state,0,sizeof(g_vc_state));

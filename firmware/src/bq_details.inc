@@ -520,7 +520,67 @@ static void bq_go(lv_event_t *e){
 }
 #if BMS_LINK
 static bms_id detail_id;
-static void bt_back(lv_event_t *e){(void)e;close_bq();}
+// Home and battery details share one status read. Release the settings queue
+// before leaving these screens, and never carry a result across packs.
+static struct {
+    bms_id id;
+    uint8_t cells,flags;
+    bool pending;
+    uint32_t request,updated;
+} la_detail;
+static void la_clear_status(void){
+    if(!la_detail.cells)return;
+    if(la_detail.pending)bt_la_cancel();
+    memset(&la_detail,0,sizeof la_detail);
+}
+static void la_leave_home(lv_event_t *e){
+    (void)e;
+    if(!bv.root)la_clear_status();
+}
+static void bt_close_detail(void){
+    la_clear_status();
+    close_bq();
+}
+static void bt_back(lv_event_t *e){(void)e;bt_close_detail();}
+static unsigned la_display_status(const bms_info *s){
+    uint32_t now=lv_tick_get();
+    if(la_detail.cells!=s->cells || memcmp(&la_detail.id,&s->id,sizeof s->id)){
+        la_clear_status();
+        la_detail.id=s->id;la_detail.cells=s->cells;
+        la_detail.request=now-1500;
+    }
+    if(la_detail.pending){
+        uint8_t data[32];
+        unsigned result=bt_la_result(data);
+        if(result!=LA_PENDING){
+            la_detail.pending=false;
+            la_detail.flags=result==LA_OK?la_status(data,s->cells):0;
+            la_detail.updated=now;
+        }
+    }else if(now-la_detail.request>=1500){
+        la_detail.pending=bt_la_start(&s->id,LA_STATE,LA_READ,0,0,NULL);
+        la_detail.request=now;
+    }
+    return now-la_detail.updated<=3000?la_detail.flags:0;
+}
+static bool la_balancing(unsigned flags){
+    return (flags&LA_STATUS_VALID) && !(flags&LA_BALANCE_OFF);
+}
+static void bt_operating(const bms_info *s){
+    unsigned flags=la_display_status(s);
+    for(int i=0;i<4;i++){
+        bool on=flags&(1u<<i);
+        val(21+i,on?GREEN:SUB,"%s",!flags?"--":on?solis_tr("开启","開啟","On"):solis_tr("关闭","關閉","Off"));
+    }
+    bool balancing=la_balancing(flags);
+    val(25,balancing?GREEN:SUB,"%s",!flags?"--":balancing?solis_tr("均衡中","均衡中","Balancing"):solis_tr("关闭","關閉","Off"));
+    const char *chem[]={solis_tr("磷酸铁锂","磷酸鐵鋰","LiFePO4"),solis_tr("三元锂","三元鋰","NMC"),
+                        solis_tr("钛酸锂","鈦酸鋰","LTO"),solis_tr("钠离子","鈉離子","Na-ion")};
+    val(26,SUB,"%s",flags?chem[(flags>>5)&3]:"--");
+    val(27,s->ma?ACCENT:SUB,"%s",s->ma>0?solis_tr("充电中","充電中","Charging"):
+        s->ma<0?solis_tr("放电中","放電中","Discharging"):solis_tr("静置中","靜置中","Idle"));
+    val(28,INK,"%.2f W",s->mv*(double)abs(s->ma)/1000000.);
+}
 static void bt_temperature(int i,unsigned raw){
     if(raw>=1800 && raw<=4200)val(i,INK,"%.1f°C",(raw-2731)/10.);
     else val(i,SUB,"--");
@@ -545,7 +605,7 @@ static void bt_update(const bms_info *s){
     }
     bt_temperature(18,s->temperature);
     if(s->id.brand==3){
-        bt_temperature(19,s->aux[1]);bt_temperature(20,s->aux[0]);
+        bt_operating(s);bt_temperature(19,s->aux[1]);bt_temperature(20,s->aux[0]);
     }else{
         if(s->aux[0]<=100)val(19,INK,"%u%%",s->aux[0]);else val(19,SUB,"--");
         if(s->aux[1]!=UINT16_MAX)val(20,INK,"%u",s->aux[1]);else val(20,SUB,"--");
@@ -555,7 +615,7 @@ static void bt_refresh(lv_timer_t *timer){
     (void)timer;
     bms_info s;bt_copy(&s);
     if(s.state!=BMS_LIVE || memcmp(&s.id,&detail_id,sizeof detail_id) || s.cells!=bv.count){
-        close_bq();offline_hint();return;
+        bt_close_detail();offline_hint();return;
     }
     bt_update(&s);
 }
@@ -569,36 +629,67 @@ static void bt_details(const bms_info *s){
     char name[48];
     snprintf(name,sizeof name,"%s  %05u   %uS",la?solis_tr("锂安","鋰安","LiAn"):"BQ40Z80",bt_suffix(s->id),s->cells);
     caption(p,209,10,250,16,ACCENT,name,2);
-    p=box(bv.root,8,42,464,99,13,PANEL);
-    field(0,p,15,9,100,20,0);field(1,p,120,9,190,20,1);field(2,p,310,9,139,20,2);
-    box(p,15,43,434,7,4,INSET);bv.progress=box(p,15,43,1,7,4,WATER);
-    caption(p,15,66,80,14,SUB,solis_tr("剩余容量","剩餘容量","Remaining"),0);
-    field(3,p,93,64,119,-16,2);
-    box(p,231,62,1,23,0,LINE);
-    caption(p,250,66,76,14,SUB,solis_tr("满充容量","滿充容量","Full"),0);
-    field(4,p,326,64,123,-16,2);
-    p=box(bv.root,8,148,264,165,13,PANEL);
-    caption(p,13,10,90,16,INK,solis_tr("电芯电压","電芯電壓","Cells"),0);
-    caption(p,106,12,60,14,SUB,solis_tr("压差","壓差","Spread"),2);
-    field(5,p,168,11,82,-16,2);
-    box(p,13,37,238,1,0,LINE);
-    int pitch=120/bv.count;
+    p=box(bv.root,8,42,464,la?77:99,13,PANEL);
+    if(la){
+        field(26,bv.root,197,11,106,14,1);
+        field(0,p,15,7,68,20,0);field(1,p,87,7,125,20,1);
+        field(2,p,214,7,117,20,1);field(28,p,331,7,118,20,2);
+        box(p,15,35,434,4,2,INSET);bv.progress=box(p,15,35,1,4,2,WATER);
+    }else{
+        field(0,p,15,9,100,20,0);field(1,p,120,9,190,20,1);field(2,p,310,9,139,20,2);
+        box(p,15,43,434,7,4,INSET);bv.progress=box(p,15,43,1,7,4,WATER);
+    }
+    int cy=la?49:66;
+    caption(p,15,cy,80,14,SUB,solis_tr("剩余容量","剩餘容量","Remaining"),0);
+    field(3,p,93,cy-2,119,-16,2);
+    box(p,231,cy-4,1,23,0,LINE);
+    caption(p,250,cy,76,14,SUB,solis_tr("满充容量","滿充容量","Full"),0);
+    field(4,p,326,cy-2,123,-16,2);
+    if(la){
+        p=box(bv.root,8,124,464,54,12,PANEL);
+        const char *labels[]={solis_tr("充电开关","充電開關","Charge SW"),solis_tr("放电开关","放電開關","Disch. SW"),
+                              solis_tr("均衡状态","均衡狀態","Balance"),solis_tr("运行状态","運行狀態","Activity")};
+        for(int i=0;i<4;i++){
+            if(i)box(p,116*i,10,1,34,0,LINE);
+            caption(p,116*i+2,5,112,14,SUB,labels[i],1);
+            field(i<2?21+i:i==2?25:27,p,116*i+2,27,112,16,1);
+        }
+    }
+    int top=la?183:148;
+    p=box(bv.root,8,top,264,313-top,13,PANEL);
+    caption(p,13,la?5:10,90,16,INK,solis_tr("电芯电压","電芯電壓","Cells"),0);
+    caption(p,106,la?6:12,60,14,SUB,solis_tr("压差","壓差","Spread"),2);
+    field(5,p,168,la?5:11,82,-16,2);
+    box(p,13,la?28:37,238,1,0,LINE);
+    int pitch=(la?100:120)/bv.count;
     for(int i=0;i<bv.count;i++){
-        int y=40+i*pitch+(pitch-18)/2;
+        int y=(la?29:40)+i*pitch+(pitch-18)/2;
         snprintf(name,sizeof name,"C%d",i+1);
         caption(p,13,y,34,14,SUB,name,0);
         field(6+i,p,48,y,94,-16,2);field(12+i,p,150,y,100,-14,2);
     }
-    p=box(bv.root,279,148,193,165,13,PANEL);
-    caption(p,13,10,170,16,INK,la?solis_tr("电池温度","電池溫度","Temperature"):
-                                  solis_tr("电池状态","電池狀態","Battery status"),0);
-    box(p,13,37,167,1,0,LINE);
-    const char *labs[]={la?solis_tr("探头 1","探頭 1","Sensor 1"):solis_tr("温度","溫度","Temp"),
-                        la?solis_tr("探头 2","探頭 2","Sensor 2"):solis_tr("健康度","健康度","Health"),
-                        la?"MOS":solis_tr("循环次数","循環次數","Cycles")};
-    for(int i=0;i<3;i++){
-        caption(p,13,54+i*37,80,14,SUB,labs[i],0);
-        field(18+i,p,92,53+i*37,88,-16,2);
+    if(la){
+        p=box(bv.root,279,top,193,130,13,PANEL);
+        const char *rows[]={solis_tr("充电回路","充電迴路","Charge"),solis_tr("放电回路","放電迴路","Discharge"),
+                            "MOS", "T1", "T2"};
+        const int idx[]={23,24,20,18,19};
+        for(int i=0;i<5;i++){
+            int y=6+i*24+(i>=2?4:0);
+            caption(p,13,y,87,14,SUB,rows[i],0);
+            field(idx[i],p,100,y-1,80,i<2?16:-16,2);
+        }
+        box(p,13,52,167,1,0,LINE);
+    }else{
+        p=box(bv.root,279,148,193,165,13,PANEL);
+        caption(p,13,10,170,16,INK,solis_tr("电池状态","電池狀態","Battery status"),0);
+        box(p,13,37,167,1,0,LINE);
+        const char *labs[]={solis_tr("温度","溫度","Temp"),
+                            solis_tr("健康度","健康度","Health"),
+                            solis_tr("循环次数","循環次數","Cycles")};
+        for(int i=0;i<3;i++){
+            caption(p,13,54+i*37,80,14,SUB,labs[i],0);
+            field(18+i,p,92,53+i*37,88,-16,2);
+        }
     }
     bt_update(s);lv_scr_load(bv.root);
     bv.timer=lv_timer_create(bt_refresh,300,NULL);

@@ -1,6 +1,15 @@
 // All integers are big endian. Notifications always fit the default BLE MTU.
 const SERVICE = '50153041-CDF7-4591-A245-F83A32F89212'
 const STREAM = '50153042-CDF7-4591-A245-F83A32F89212'
+const CLOCK = '50153044-CDF7-4591-A245-F83A32F89212'
+function localTime(sequence,date=new Date()) {
+  const y=date.getFullYear()
+  if (!(y>=2026 && y<=2099)) return null
+  const b=new Uint8Array([83,84,1,sequence,y-2000,date.getMonth()+1,date.getDate(),
+    date.getHours(),date.getMinutes(),date.getSeconds(),0,0])
+  new DataView(b.buffer).setUint16(10,crc(b,10))
+  return b.buffer
+}
 const protocols = ['','QC2','QC3','QC3+','FCP','SCP','PD FIX','PD PPS','PE 1.1','PE 2.0','','','','SFCP','AFC','UFCS']
 function crc(bytes, n) {
   let c = 0
@@ -38,8 +47,16 @@ function decode(bytes) {
     if (!mv || cells.some(x => !x || x > 5500) || Math.abs(cells.reduce((a,b)=>a+b,0)-mv)>300) return null
     pack = {wired:bytes[36]===1,brand:brand===3?'锂安':'BQ40Z80',number:bytes[39]*65536+u(40),cells,soc,mv,
       ma:d.getInt32(46),left:d.getUint32(50),full:u(54)*10,temp:u(56)}
+    if (brand===3 && !pack.wired) {
+      pack.mos=u(70)
+      pack.t2=u(72)
+      if (bytes[37]&128) {
+        pack.status=bytes[37]
+        if (flags&32) pack.balancing=true
+      }
+    }
   }
-  return {seq:bytes[3],fw:u(6),rx:d.getUint32(74),internal:!!(flags&2),dc:flags&4?'输出':flags&8?'输入':'关闭',
+  return {seq:bytes[3],fw:u(6),rx:d.getUint32(74),clock:!!(flags&64),internal:!!(flags&2),dc:flags&4?'输出':flags&8?'输入':'关闭',
     mppt:flags&16?'开启':'关闭',ports,pack}
 }
 function assembler() {
@@ -64,4 +81,4 @@ function assembler() {
     return data
   }
 }
-module.exports = {SERVICE,STREAM,assembler,decode,crc}
+module.exports = {SERVICE,STREAM,CLOCK,localTime,assembler,decode,crc}

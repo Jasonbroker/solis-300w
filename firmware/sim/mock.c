@@ -25,8 +25,12 @@ int dc_ctrl_set_output(void){return 0;}
 int dc_ctrl_set_volt(void){return 0;}
 int dc_ctrl_volt_dec(void){return 0;}
 int dc_ctrl_volt_inc(void){return 0;}
-int ertc_set_datetime(void){return 0;}
-int ertc_update_time(void){return 0;}
+#include "ertc.h"
+uint8_t ertc_set_datetime(const ertc_datetime_setting_t *s){
+    g_ertc_datetime=(ertc_datetime_t){s->year,s->month,s->day,0,0,s->hour,s->min,s->sec};
+    return 1;
+}
+void ertc_update_time(void){}
 int f_close(void){return 0;}
 int f_closedir(void){return 0;}
 int f_lseek(void){return 0;}
@@ -55,8 +59,10 @@ int sleep_ctrl_on_activity(void){return 0;}
 int sleep_ctrl_set_screen_timeout(void){return 0;}
 int sleep_ctrl_set_sleep_timeout(void){return 0;}
 int soc_reset_for_mode_switch(void){return 0;}
+#ifndef SOLIS_DEV_SLOT
 int spi_flash_sector_erase(void){return 0;}
 int spi_flash_write(void){return 0;}
+#endif
 int sys_config_flush_now(void){return 0;}
 unsigned sim_config_saves;
 void sys_config_save(void){sim_config_saves++;}

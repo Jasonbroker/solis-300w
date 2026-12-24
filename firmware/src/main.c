@@ -57,6 +57,10 @@ extern void trace_boot(unsigned stage);
 #include "screen_C_ui.h"
 #include "language.h"
 #include "sleep_ctrl.h"
+#ifdef SOLIS_SERVICES
+#include "wall_clock.h"
+#include "xt30_counter.h"
+#endif
 #include "ui_interact.h"
 #include "at32f435_437_flash.h"  /* Flash 操作接口：解锁/擦除/加锁 */
 #include "sys_config.h"
@@ -921,6 +925,14 @@ void task_lvgl_gui_func(void *pvParameters)
         if((now_sleep_tick - last_sleep_tick) >= pdMS_TO_TICKS(1000))
         {
             last_sleep_tick = now_sleep_tick;
+#ifdef SOLIS_SERVICES
+            wall_service();
+#ifdef SOLIS_DEV_SLOT
+            if(solis_dev_ready)xt_counter_poll(now_sleep_tick);
+#else
+            xt_counter_poll(now_sleep_tick);
+#endif
+#endif
             lv_obj_t *act_scr = lv_scr_act();
             uint8_t on_home = (act_scr == guider_ui.screen_C);
             sleep_ctrl_set_enabled(on_home);
@@ -1103,10 +1115,20 @@ static __attribute__((noinline)) void phone_poll(void){
     uint32_t now=xTaskGetTickCount();
     bool on=bt_sharing();
     if(on==was_on && (!on || now-sent<1000))return;
+    // Read the time for the preceding snapshot before advancing its sequence.
+    if(on && was_on && now-sent<=2000){
+        static uint8_t stamp[PHONE_TIME_SIZE],previous[PHONE_TIME_SIZE];
+        memset(stamp,0,sizeof stamp);
+        if(!I2C2_ReadBytes(0x58,PHONE_TIME_REG,stamp,sizeof stamp) &&
+           !DMA1_CHANNEL5->dtcnt_bit.cnt && memcmp(previous,stamp,sizeof stamp)){
+            wall_offer(stamp,sequence);
+            memcpy(previous,stamp,sizeof stamp);
+        }
+    }
     memset(packet,0,sizeof packet);
     packet[0]='S';packet[1]='P';packet[2]=1;packet[3]=++sequence;
     if(on){
-        packet[4]=1 | (xt30_internal()?2:0) | (g_dc_output_on?4:0) |
+        packet[4]=1 | PHONE_TIME_CAP | (xt30_internal()?2:0) | (g_dc_output_on?4:0) |
             (g_dc_in_on?8:0) | (g_mppt_in_on?16:0);
         phone_u16(packet+6,SOLIS_BUILD_NUMBER);
         for(unsigned i=0;i<4;i++){

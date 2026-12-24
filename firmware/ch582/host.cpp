@@ -35,10 +35,11 @@ uint32_t monitorStart;
 bool surveying;
 bool sending;
 unsigned pos,rx;
-uint8_t seq,status;
+uint8_t seq,status,phoneStatus;
 void publish(uint8_t state,const uint8_t *sample=nullptr) {
     uint8_t pkt[la::report];
     la::packet(pkt,target,state,seq,sample);
+    phoneStatus=state==3 && target[0]==3?sample[0]:0;
     PFIC_DisableIRQ(I2C_IRQn);
     asm volatile("" ::: "memory");
     memcpy(frame,pkt,sizeof pkt);
@@ -75,7 +76,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
 #ifdef SOLIS_RX_APP
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
-        if(reg==0xa7 && rx==1+LA_CMD && !configPending && status==3){
+        if(reg==0xa7 && rx==1+(control[15]==LA_READ?LA_SHORT:LA_CMD) && !configPending && status==3){
             memcpy(configCommand,control,LA_CMD);
             asm volatile("" ::: "memory");
             configPending=true;
@@ -94,6 +95,9 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
         else {
             ++reads;pos=0;
             memset(tx,0xff,sizeof tx);
+#ifdef SOLIS_RX_PHONE
+            if(reg==PHONE_TIME_REG && rx==1)memcpy(tx,phone::calendar,PHONE_TIME_SIZE);
+#endif
 #ifdef SOLIS_RX_APP
             if(reg==0xa5 && rx==1) memcpy(tx,&update::output,sizeof update::output);
 #endif
@@ -276,7 +280,7 @@ void message(gattMsgEvent_t *m) {
             if(!config.active){
                 configPublish();
                 if(good)enter(Send,100);else drop();
-            }else if(!config.used)enter(Send,55);
+            }else if(!config.used)enter(Send,config.delay());
             return;
         }
         switch(pair.append(r.pValue,r.len)) {
@@ -316,20 +320,22 @@ void tick() {
         return;
     }
     if(status==3 && now-captured>1800) publish(2);
+    if(phase==Await && int32_t(now-deadline)>=0 && config.readAfterSilence())enter(Send);
     if(phase!=Idle && int32_t(now-deadline)>=0) { drop();return; }
     if(configPending && status!=3){memset(configCommand,0,LA_CMD);configPending=false;}
     if(configPending && phase==Send && !pair.cells && !config.active && status==3 && enabled){
         asm volatile("" ::: "memory");
-        bool idle=la::wide(pair.data+14)==0 && now-captured<=1200;
-        // Only reconcile a stale series setting with a validated live cell block.
-        if(configCommand[14]==LA_SYSTEM && configCommand[15]==0)
-            idle=idle && la::wide(configCommand+20)==pair.data[10];
-        bool accepted=config.begin(configCommand,target,now,idle);
-        memset(configCommand,0,LA_CMD);
-        configPending=false;
-        if(accepted){
-            if(config.active)due=now+60;
-            else configPublish();
+        // Charging, discharging and PD300's own consumption do not gate settings.
+        if(la::Settings::refreshFirst(configCommand,now-captured)){
+            due=now;
+        }else{
+            bool accepted=config.begin(configCommand,target,now,pair.data[10],now-captured);
+            memset(configCommand,0,LA_CMD);
+            configPending=false;
+            if(accepted){
+                if(config.active)due=now+60;
+                else configPublish();
+            }
         }
     }
     if(issued || int32_t(now-due)<0) return;
@@ -364,7 +370,7 @@ void tick() {
         if(config.active && config.writing() && (now-captured>1450 || !enabled || now-lease>1800)){
             config.finish(LA_FAILED);configPublish();drop();break;
         }
-        if(write(false)){enter(Await);deadline=now+1200;}
+        if(write(false)){enter(Await);deadline=now+config.timeout();}
         else if(config.active && config.writing()){config.finish(LA_FAILED);configPublish();drop();}
         break;
     default:break;
@@ -417,7 +423,7 @@ uint16_t events(uint8_t id,uint16_t ev) {
 #endif
         tick();snapshot();
 #ifdef SOLIS_RX_PHONE
-        phone::tick(millisNow(),frame);
+        phone::tick(millisNow(),frame,phoneStatus);
 #endif
 #ifdef SOLIS_RX_APP
         phone::diagnose(millisNow(),frame);

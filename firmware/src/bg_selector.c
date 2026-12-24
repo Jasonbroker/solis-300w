@@ -121,6 +121,7 @@ static lv_obj_t *key(lv_obj_t *p,int x,int y,int w,int h,const char *s,
 #endif
 /* Keep confirmations on the invoking screen, with cancel on the left. */
 static lv_obj_t *modal;
+bool solis_modal_active(void){return modal!=NULL;}
 static void (*on_confirm)(void);
 static void modal_answer(lv_event_t *e){
     void (*submit)(void)=on_confirm;
@@ -1100,6 +1101,12 @@ static void save_cb(lv_event_t *e){
     if(page==ADVANCED){
         if(g_vc_state.recording)return;
         xt30_set_internal(xt30_draft);
+#if BMS_LINK
+        xt_totals totals;
+        if(!xt30_draft && xt_counter_read(&totals)==XT_READY && totals.enabled)
+            xt_counter_change(false,false);
+        counter_labels(NULL);
+#endif
         sys_config_save();
     }
     initial=values();
@@ -1604,6 +1611,25 @@ void check_settings(void){
     if(!xt30_internal() || changed() || g_sys_config.reserved_future[16]!=saved_theme)abort();
     nav_tap(GENERAL);nav_tap(ADVANCED);
     if(!xt30_draft)abort();
+#if BMS_LINK
+    xt_counter_poll(1000);counter_labels(NULL);
+    tap_at(402,168);
+    xt_totals check;
+    assert(xt_counter_read(&check)==XT_READY && check.enabled);
+    for(unsigned t=0;t<=3600;t++)xt_counter_sample(1000+t*1000,true,15000000,1000000);
+    for(unsigned t=3600;t<=7200;t++)xt_counter_sample(1000+t*1000,true,15000000,-40000);
+    xt_counter_read(&check);
+    assert(check.in_ua_ms==3600000000000ull && check.out_ua_ms==144000000000ull);
+    assert(check.in_uw_ms==54000000000000ull && check.out_uw_ms==2160000000000ull);
+    counter_labels(NULL);
+    lv_obj_scroll_to_y(pane,116,LV_ANIM_OFF);
+    assert(!strcmp(lv_label_get_text(counter_data[2]),"+960.0 mAh   +14.40 Wh"));
+    snap("xt30-integral");
+    lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
+    tap_at(402,168);
+    assert(xt_counter_read(&check)==XT_READY && !check.enabled);
+    counter_reset();
+#endif
     tap_at(210,75);tap_at(350,290);saves++;
     if(xt30_internal() || sim_config_saves!=saves)abort();
     g_vc_state.recording=true;

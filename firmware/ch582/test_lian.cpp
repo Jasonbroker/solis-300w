@@ -26,11 +26,26 @@ int main(){
     la::query(q,4);assert(la::be(q+6)==0xf5bf);
     assert(unpack("160300003e0be00be10bdd0ba500003dc600000000000025950000000000030000000000031ee800000bb904046461040c1517293b04010300000103e803e800480000d070",b)==69);
     assert(unpack("16030020080f6e0f6d0f7e0f6d9593",v)==15);
+    uint8_t state[32];
+    memcpy(state,b+25,sizeof state);
+    la::put(state+10,0x1103);
+    for(unsigned sw=0;sw<4;sw++){
+        la::put(state+4,sw|0x80);
+        assert(la_status(state,4)==(0xac|sw));
+        la::put(state+4,sw);
+        assert(la_status(state,4)==(0xbc|sw));
+    }
+    la::put(state+4,0xffff);
+    assert(!la_status(state,4));
+    la::put(state+4,0x83);
+    la::put(state+10,0xffff);
+    assert(!la_status(state,4));
     for(int split=1;split<69;split++) {
         la::Pair r;
         assert(r.append(b,split)==la::Pair::More);
         assert(r.append(b+split,69-split)==la::Pair::Summary);
-        assert(r.cells==4);
+        assert(r.cells==4 && r.data[0]==0xbf);
+        assert(!la_status(b+25,6));
         assert(r.append(v,15)==la::Pair::Complete);
         uint8_t p[la::report];
         la::packet(p,id,3,5,r.data);

@@ -9,6 +9,7 @@
 screen_C_ui_t g_scui;
 #include "solis.h"
 #include "bms_link.h"
+#include "wall_clock.h"
 #include "xt30.h"
 #include "usb_upgrade.h"
 #include "home_icons.h"
@@ -311,7 +312,10 @@ static void sync_cells(void)
 #include "soc.h"
 #include "bq_details.inc"
 static lv_obj_t *id_label[6];
-static void home_battery(bool online,int valid,int min,int max,int wireless){
+static void home_balance(bool on){
+    bq_text(bal_text,on?GREEN:SUB,on?"BL ON":"BL OFF");
+}
+static void home_battery(bool online,int valid,int min,int max,int wireless,unsigned flags){
     char buf[24];
     bool in=pack_ma>50, out=pack_ma< -50;
     unsigned a=pack_ma<0?-pack_ma:pack_ma;
@@ -343,8 +347,15 @@ static void home_battery(bool online,int valid,int min,int max,int wireless){
         else strcpy(buf,"--");
     }else{
         int n=wireless?valid:bq_count();
-        if(wireless)bq_text(bal_text,GREEN,wireless==3?"LABMS":"BQ BLE");
-        else bq_text(bal_text,g_bq_cb_active?GREEN:SUB,g_bq_cb_active?"BAL ON":"BAL OFF");
+        if(!wireless)home_balance(g_bq_cb_active);
+#if BMS_LINK
+        else if(wireless==3){
+            if(flags)home_balance(la_balancing(flags));
+            else bq_text(bal_text,SUB,"--");
+        }else bq_text(bal_text,GREEN,"BQ BLE");
+#else
+        (void)flags;
+#endif
         if(valid==n)snprintf(buf,sizeof buf,"%dmV",max-min);else strcpy(buf,"--");
         for(int i=0;i<6;i++){
             visibility(id_label[i],i<n);visibility(cell_value[i],i<n);
@@ -374,6 +385,7 @@ static void show_cells(lv_obj_t *const value[6],
     bool online = bq40z80_is_online();
 #if BQ_DETAILS
     int wireless=0;
+    unsigned flags=0;
 #endif
 #if BMS_LINK
     bms_info remote;
@@ -381,6 +393,10 @@ static void show_cells(lv_obj_t *const value[6],
         bt_copy(&remote);
         online=remote.state==BMS_LIVE;
         wireless=online?remote.id.brand:-1;
+    }
+    if(compact && lv_scr_act()==home){
+        if(wireless==3)flags=la_display_status(&remote);
+        else la_clear_status();
     }
 #endif
     int mv[6], min = 65535, max = 0, valid = 0;
@@ -396,7 +412,7 @@ static void show_cells(lv_obj_t *const value[6],
         valid++;
     }
 #if BQ_DETAILS
-    if(compact)home_battery(online,valid,min,max,wireless);
+    if(compact)home_battery(online,valid,min,max,wireless,flags);
     else
 #endif
     {
@@ -512,6 +528,11 @@ static void cell_grid(lv_obj_t *battery)
 
 #ifdef SOLIS_SIM
 #include <assert.h>
+#if BMS_LINK
+void verify_balance(const char *expected){
+    assert(!strcmp(lv_label_get_text(bal_text),expected));
+}
+#endif
 void verify_cells(unsigned high_mask,unsigned low_mask,const char *summary){
     assert(strcmp(lv_label_get_text(bq_status),summary)==0);
     bool connected=bq40z80_is_online();
@@ -820,6 +841,15 @@ xt30_sample_t solis_xt30_card(void){
 }
 static bool fan_running;
 static lv_obj_t *battery_watts,*net_dir,*net_source,*eta_clock,*fan_label,*fan_mark;
+#if BMS_LINK
+static void refresh_clock(lv_timer_t *timer){
+    if(lv_scr_act()!=home)return;
+    uint32_t now=wall_now();
+    char label[12]="--:--";
+    if(now)snprintf(label,sizeof label,"%02u:%02u",(unsigned)(now/3600%24),(unsigned)(now/60%60));
+    home_text(timer->user_data,label);
+}
+#endif
 static int net_role=SUB;
 
 // Large digits and a smaller unit share one baseline and a single centered label.
@@ -1131,6 +1161,9 @@ void screen_C_ui_build(lv_ui*ui){
  layout=home_pages[style_id];
  refresh_palette();
  lv_obj_t*root=home=ui->screen_C;
+#if BMS_LINK
+ lv_obj_add_event_cb(root,la_leave_home,LV_EVENT_SCREEN_UNLOAD_START,NULL);
+#endif
  lv_obj_remove_style_all(root);
  lv_obj_set_size(root,480,320);
  lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);
@@ -1192,6 +1225,10 @@ void screen_C_ui_build(lv_ui*ui){
  net_source=txt(power,10,119,42,12,INK,"",1);
  lv_obj_set_style_text_font(net_source,&home_montserrat_12,0);
  net_dir=txt(power,60,119,39,12,SUB,"",0);
+#if BMS_LINK
+ lv_obj_t *clock_label=txt(power,99,119,50,12,INK,"--:--",1);
+ lv_timer_ready(lv_timer_create(refresh_clock,500,clock_label));
+#endif
 
  eta_clock=glyph(power,157,118,&clock_icon,SUB);
  lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);

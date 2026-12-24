@@ -1,4 +1,5 @@
 #include "channel_limits.h"
+#include "../src/bms_link.h"
 #include "sys_config.h"
 #include "dc_ctrl.h"
 #include "input_ctrl.h"
@@ -18,6 +19,8 @@ static volatile enum limit_state result[3];
 typedef struct { uint32_t tag; port_limits port[3]; uint16_t crc; } limit_record;
 _Static_assert(sizeof(sys_config_t)==68 && sizeof(limit_record)==24,"V7 layout");
 #define LIMIT_ADDRESS (SYS_CONFIG_FLASH_ADDR+sizeof(sys_config_t))
+#define BINDING_ADDRESS (LIMIT_ADDRESS+sizeof(limit_record))
+_Static_assert(sizeof(sys_config_t)+sizeof(limit_record)+LA_RECORD<=2048,"settings sector");
 #define LIMIT_TAG 0x314d4c53u
 static uint16_t checksum(const limit_record *record){
     const uint8_t *s=(const uint8_t *)record;
@@ -29,6 +32,7 @@ static uint16_t checksum(const limit_record *record){
     return crc;
 }
 void limits_load(void){
+    bt_la_load((const void *)BINDING_ADDRESS);
     limit_record rec;
     memcpy(&rec,(const void *)LIMIT_ADDRESS,sizeof rec);
     if(rec.tag==LIMIT_TAG && rec.crc==checksum(&rec)){
@@ -47,6 +51,13 @@ void limits_store(void){
         memcpy(&word,(uint8_t *)&rec+i,4);
         flash_word_program(LIMIT_ADDRESS+i,word);
     }
+    // Same erase cycle, separate validity check. A cleared binding is an
+    // explicit empty record, not an unprovisioned (erased) sector.
+    uint32_t record[LA_RECORD/4];
+    bt_la_store(record);
+    for(unsigned i=0;i<LA_RECORD/4;i++)
+        flash_word_program(BINDING_ADDRESS+4*i,record[i]);
+    memset(record,0,sizeof record);
 }
 #endif
 

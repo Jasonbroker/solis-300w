@@ -17,6 +17,14 @@ int main(){
     p.direction=2;p.amps=0;p.volts=5;
     phone_port(pd,2,&sample,100);
     sample.valid=METER_VI;
+    const int cases[]={-301,-300,-51,-50,-40,40,50,51,300,301};
+    for(int ma:cases){
+        uint8_t tmp[40]={};
+        sample.value.meter={16000000,ma*1000,ma*16000};
+        phone_port(tmp,3,&sample,100);
+        assert((tmp[29]>>4)==(ma>300?0:ma< -300?1:2));
+        assert(la::be(tmp+32)==(ma<0?-ma:ma));
+    }
     sample.value.meter={15814000,1140000,18027960};
     phone_port(pd,3,&sample,100);
     assert(pd[5]==15);
@@ -32,9 +40,10 @@ int main(){
         0x0b,0xe0,0x0b,0xdd,0,0x2f};
     assert(sizeof captured==49 && la::crc(captured,47)==0x2f);
     uint8_t bms[49];memcpy(bms,captured,49);
-    auto emit=[&](){
+    auto emit=[&](uint8_t status=0xbf){
         uint8_t body[80];
-        phone::compose(body,pd,bms,4);
+        phone::compose(body,pd,bms,4,status);
+        assert(body[37]==(bms[3]==3 && bms[4]==3?status:0));
         for(int i=0;i<5;i++){
             uint8_t part[20];
             phone::fragment(part,body,i);
@@ -47,4 +56,13 @@ int main(){
     pd[3]=1;phone_seal(pd);bms[3]=3;bms[4]=1;
     la::put(bms+19,0xffff);la::put(bms+21,65536-3780);
     emit();
+    // Keep R15 and all voltages fixed during a replay of the 20/110/20 mV test.
+    memcpy(bms,captured,49);
+    uint8_t state[32]={};
+    la::put(state+10,0x1103);la::put(state+28,0x0401);
+    for(int i=0;i<3;i++){
+        la::put(state+4,i==1?0x03:0x83);
+        pd[3]++;phone_seal(pd);
+        emit(la_status(state,4));
+    }
 }

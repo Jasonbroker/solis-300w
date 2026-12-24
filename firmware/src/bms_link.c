@@ -29,6 +29,15 @@ bms_id bt_saved(void){
     }
     return (bms_id){0};
 }
+#include "../ch582/lian_auth.h"
+typedef struct {
+    uint32_t tag;
+    bms_id id;
+    uint8_t token[LA_TOKEN];
+    uint16_t crc;
+} la_binding;
+_Static_assert(sizeof(la_binding)==LA_RECORD && offsetof(la_binding,crc)==LA_RECORD-2,"LiAn record");
+static la_binding binding;
 static bms_info latest;
 static uint32_t received,changed,epoch;
 static bool browsing,choosing;
@@ -76,6 +85,7 @@ void bt_select(bms_id id){
 }
 void bt_forget(void){
     taskENTER_CRITICAL();
+    crypto_wipe(&binding,sizeof binding);
     memset(slot(),0,sizeof(bms_id));slot()[0]=0xb0;
     choosing=false;browsing=true;invalidate();
     taskEXIT_CRITICAL();
@@ -103,6 +113,7 @@ void bt_remember(void){
     bms_id old=bt_saved();
     bool save=memcmp(&old,&choice,sizeof old)!=0;
     if(save){
+        crypto_wipe(&binding,sizeof binding);
         bms_id rec=choice;rec.brand|=0xb0;
         memcpy(slot(),&rec,sizeof rec);
     }
@@ -163,7 +174,6 @@ bool bt_la_mock(unsigned page,const uint16_t *values,unsigned result){
         job.data[2*i]=values[i]>>8;job.data[2*i+1]=values[i];
     }
     job.state=result;
-    memset(job.command+24,0,4);
     return true;
 }
 void bt_fake(const bms_info *s){publish(s,epoch);}

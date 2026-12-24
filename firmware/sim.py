@@ -31,7 +31,11 @@ flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(
 for d in ['api','inc','LVGL/src/generated','Component/BQ40Z80','Component/BatterySOC','../middlewares/3rd_party/fatfs/source']:flags.append('-I'+str(root/d))
 files=[f for f in (v/'src').glob('*.c') if f.name not in {'main.c','port_sample.c','bus_profile.c','sw1_probe.c','sw1_trace.c','sw1_sample.c'}]+[root/'src/custom_icons.c',root/'src/language.c',root/'Component/BQ40Z80/bq_cat_icons.c',fonts/'lv_font_SourceHanSerifSC_Regular_20.c',*list((v/'sim').glob('*.c'))]
 if slot:
- files.append(v/'service/channel_limits.c')
+ from mono_source import crypto
+ mono=crypto()
+ objs.append(compile(mono/'monocypher.c'))
+ flags.append('-I'+str(mono))
+ files.extend([v/'service/channel_limits.c',v/'service/xt30_counter.c'])
  flags+=['-I'+str(v/'service'),'-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
 for dev in ((0,) if slot else (0,1)):
  work=v if dev else out/'release'
