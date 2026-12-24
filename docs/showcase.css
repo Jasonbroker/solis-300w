@@ -47,7 +47,7 @@ h1 span { color:#ff7637 }
 .primary { display:inline-flex; align-items:center; gap:12px; padding:11px 21px; border-radius:9px; background:#fcfcfa; color:#171614; font-weight:670 }
 .primary:hover { background:#ffdcc1; color:#301500 }
 .block { padding:clamp(34px,4.4vw,64px) 0; border-bottom:1px solid var(--hair); scroll-margin-top:12px }
-.heading { gap:12px; margin-bottom:24px; align-items:baseline }
+.heading { flex-wrap:wrap; gap:8px 12px; margin-bottom:24px; align-items:baseline }
 .heading span, footer { color:var(--secondary-ink); font-size:14px }
 .heading>a, aside a { color:var(--accent); font-weight:640; font-size:15px; white-space:nowrap }
 .heading>a:hover, aside a:hover, footer a:hover { text-decoration:underline; text-underline-offset:4px }
