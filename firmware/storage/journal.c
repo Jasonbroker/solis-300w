@@ -58,13 +58,19 @@ static bool read_exact(uint32_t addr,uint8_t *buf,unsigned n){
     return true;
 }
 static uint32_t at(const lane *p,unsigned pos){return p->origin+p->stride*pos;}
+static unsigned payload_size(enum stream_id id){
+    return id>=TRACE0?CURVE_TIMED:id==TRIPS?TRIP_BYTES:FLOW_BYTES;
+}
+static bool compatible(enum stream_id id,unsigned n){
+    return n==payload_size(id) || (id>=TRACE0 && (n==CURVE_V1 || n==CURVE_DATED));
+}
 static bool valid(enum stream_id id){
     const header *h=&work.head;
     unsigned n=disk.banks[id].stride;
     uint32_t footer[2];
     memcpy(footer,work.bytes+n-sizeof footer,sizeof footer);
     return h->tag==TAG && h->version==1 && h->stream==id && h->sequence &&
-           h->inverse==~h->sequence && h->size && h->size<=n-sizeof(*h)-8 &&
+           h->inverse==~h->sequence && compatible(id,h->size) &&
            footer[1]==COMMIT && footer[0]==checksum(work.bytes,n-8);
 }
 // A partially programmed page has no commit word. Only recognize our
@@ -73,7 +79,7 @@ static bool owned(enum stream_id id){
     const header *h=&work.head;
     if(blank(work.bytes,disk.banks[id].stride))return true;
     if(h->tag==TAG && h->stream==id && h->version==1 && h->sequence &&
-       h->inverse==~h->sequence && h->size<=disk.banks[id].stride-24)return true;
+       h->inverse==~h->sequence && compatible(id,h->size))return true;
     return fail(STORE_OCCUPIED);
 }
 void journal_start(bool next_bl){
@@ -158,7 +164,7 @@ static bool reclaim(enum stream_id id,unsigned pos){
 bool journal_append(enum stream_id id,const void *payload,unsigned size){
     if(disk.state!=STORE_READY || (unsigned)id>=STREAMS || !payload || !size)return false;
     lane *b=&disk.banks[id];
-    if(size>b->stride-24)return false;
+    if(size!=payload_size(id) || size>b->stride-24)return false;
     if(!geometry() || disk.max_seq==UINT32_MAX)return fail(STORE_IO);
     unsigned next=b->latest?(b->index+1)%b->count:0;
     // A torn append in the current sector consumes a page, never the entire bank.
@@ -193,9 +199,11 @@ bool journal_append(enum stream_id id,const void *payload,unsigned size){
 bool journal_back(enum stream_id id,unsigned back,void *payload,unsigned size){
     if(disk.state!=STORE_READY || (unsigned)id>=STREAMS || !payload)return false;
     const lane *b=&disk.banks[id];
-    if(!b->latest || back>=b->count || !size || size>b->stride-24)return false;
+    if(!b->latest || back>=b->count || size!=payload_size(id) || size>b->stride-24)return false;
     unsigned i=(b->index+b->count-back)%b->count;
-    if(!read_exact(at(b,i),work.bytes,b->stride) || !valid(id) || work.head.size!=size)return false;
-    memcpy(payload,work.bytes+sizeof(header),size);
+    if(!read_exact(at(b,i),work.bytes,b->stride) || !valid(id) || work.head.size>size)return false;
+    memcpy(payload,work.bytes+sizeof(header),work.head.size);
+    // A missing date or time axis stays unknown, even when reusing a buffer.
+    if(work.head.size<size)memset((uint8_t*)payload+work.head.size,0,size-work.head.size);
     return true;
 }

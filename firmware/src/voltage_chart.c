@@ -14,6 +14,7 @@
 #include "task.h"
 #include "../storage/worker.h"
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -38,15 +39,18 @@ typedef struct {
     int32_t  cap_accum_uah; /* 累计容量 */
     int16_t  volt_mv[VC_MAX_POINTS]; /* 电压值数组(mV) */
     int32_t  cap_uah[VC_MAX_POINTS]; /* 容量值数组(uAh) */
-#if BMS_LINK
-    // Append only. Older records have no date and keep their original offsets.
+    // Use the same SPI format even when this build does not show timestamps.
     uint32_t started,inverse;
-#endif
 #ifdef SOLIS_PANEL
     log_timing timing;
+#else
+    uint8_t reserved_timing[CURVE_TIMED-CURVE_DATED];
 #endif
 } vc_flash_data_t;
-_Static_assert(sizeof(vc_flash_data_t)<=TRACE_PAYLOAD,"chart storage");
+_Static_assert(offsetof(vc_flash_data_t,started)==CURVE_V1 &&
+               offsetof(vc_flash_data_t,inverse)+4==CURVE_DATED &&
+               sizeof(vc_flash_data_t)==CURVE_TIMED && sizeof(vc_flash_data_t)<=TRACE_PAYLOAD,
+               "SPI chart ABI");
 #if BMS_LINK
 static uint32_t group_start[VC_MAX_GROUPS];
 static lv_obj_t *start_label;

@@ -6,6 +6,7 @@
 #if defined(SOLIS_SERVICES) || defined(ARCHIVE_TEST)
 #include "energy_log.h"
 #include "incidents.h"
+_Static_assert(sizeof(energy_frame)==FLOW_BYTES && sizeof(incident)==TRIP_BYTES,"SPI log ABI");
 #endif
 static _Atomic bool busy,flush;
 static _Atomic unsigned visible;
@@ -142,11 +143,11 @@ void log_worker(uint32_t now){
     atomic_store(&flush,false);
 #endif
 done:
-    if(journal_state()>=STORE_OCCUPIED){
+    if(journal_state()>=STORE_OCCUPIED || log_device_state()>=STORE_OCCUPIED){
 #if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
         xt_counter_storage_failed();
 #endif
-        atomic_store(&visible,journal_state());
+        if(journal_state()>=STORE_OCCUPIED)atomic_store(&visible,journal_state());
     }
     atomic_store(&busy,false);
 }

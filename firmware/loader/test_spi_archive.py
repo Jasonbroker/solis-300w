@@ -129,6 +129,29 @@ def check(slot):
     assert call('energy_events', 0, BUF, 1) == 1
     assert struct.unpack_from('<QQ', cpu.mem_read(BUF, 16)) == (3000000, 27000000)
     assert call('incident_count') == 1 and call('energy_pack_at', 1, 0, BUF)
+    # Create committed older curve variants with a real CRC. The tail after
+    # the declared record is erased, and our reused destination is not.
+    at = SIZE - 12*4096
+    old = bytes(disk[at:at+4096])
+    assert struct.unpack_from('<H', old, 8)[0] == 3620
+    previous = len(writes)
+    for length in (3084, 3092, 3621):
+        curve = bytearray(old)
+        struct.pack_into('<H', curve, 8, length)
+        curve[16+length:-8] = b'\xff'*(4096-24-length)
+        struct.pack_into('<I', curve, 4088, zlib.crc32(curve[:-8]))
+        disk[at:at+4096] = curve
+        if length > 3620:
+            boot(2)
+            continue
+        boot()
+        assert word(cpu, chart) >> 16 == 1
+        cpu.mem_write(BUF, b'\xa5'*3620)
+        assert call('journal_back', 3, 0, BUF, 3620) == 1
+        assert bytes(cpu.mem_read(BUF, 3620)) == old[16:16+length].ljust(3620, b'\x00')
+    disk[at:at+4096] = old
+    boot()
+    assert len(writes) == previous
     # Editing the independent counter only mutates RAM until the storage task
     # gets CPU time. Exercise the actual linked worker and ERTC-free save path.
     cpu.mem_write(app['g_sys_config']+65, b'X0')
@@ -160,7 +183,7 @@ def check(slot):
     call('log_worker', 21000)
     assert len(writes) == saved
     print('ordinary' if slot is None else 'AB'[slot],
-          f'worker observed stack {stack_peak}/2048 bytes, SPI only: curve, alert, live ports, pack, XT30, reboot, foreign data. MCU flash read-only OK')
+          f'worker observed stack {stack_peak}/2048 bytes, SPI only: 3 curve formats, alert, live ports, pack, XT30, reboot, foreign data. MCU flash read-only OK')
 
 
 if __name__ == '__main__':

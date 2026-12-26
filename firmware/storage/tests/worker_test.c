@@ -5,7 +5,7 @@
 void worker_reboot(void);
 void incident_reboot(void);
 static unsigned next_curve,latest,restored;
-static uint8_t data[3632];
+static uint8_t data[CURVE_TIMED];
 bool chart_read_slot(unsigned slot,bool choose){
     assert(log_device_busy());
     if(!journal_back(TRACE0+slot,0,data,sizeof data))return false;
@@ -75,10 +75,20 @@ int main(void){
     }
     log_checkpoint();log_worker(28001);power_on();
     assert(energy_events(0,rows,36)==2 && rows[0].seconds==8 && rows[0].ma_ms==8000000);
-    assert(journal_append(FLOWS,"?",1));
-    int stopped=writes;
-    worker_reboot();
-    for(unsigned t=0;t<20000;t+=10)log_worker(t);
-    assert(log_device_state()==STORE_OCCUPIED && !log_device_busy() && stopped==writes);
+    // Even a foreign record behind a newer valid one must block the worker
+    // before it writes the end-of-boot marker, another stream or a new curve.
+    assert(!journal_append(FLOWS,"?",1));
+    const unsigned offsets[]={0,FLOW_SLOTS*PAGE,(FLOW_SLOTS+LIVE_SLOTS)*PAGE,
+        (FLOW_SLOTS+LIVE_SLOTS+TRIP_SLOTS)*PAGE};
+    for(unsigned i=0;i<sizeof offsets/sizeof offsets[0];i++){
+        uint8_t *h=chip+start()+offsets[i];
+        assert(h[0]!=255);
+        h[8]^=1;
+        int stopped=writes;
+        worker_reboot();
+        for(unsigned t=0;t<20000;t+=10)log_worker(t);
+        assert(log_device_state()==STORE_OCCUPIED && !log_device_busy() && stopped==writes);
+        h[8]^=1;
+    }
     puts("Storage worker: all four charts, 12 h live traffic, 3 rounds, 6 reboots and archived trip OK");
 }

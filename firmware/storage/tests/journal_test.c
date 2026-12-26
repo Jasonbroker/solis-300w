@@ -6,7 +6,7 @@ static int boot(int next){
     return journal_state();
 }
 int main(void){
-    uint8_t a[TRACE_PAYLOAD],b[TRACE_PAYLOAD],copy[TRACE_PAYLOAD];
+    uint8_t a[CURVE_TIMED],b[CURVE_TIMED],copy[CURVE_TIMED];
     memset(a,0x5a,sizeof a);memset(b,0x22,sizeof b);
     for(unsigned cap=8;cap<=16;cap+=8){
         g_spi_flash_size=cap<<20;memset(chip,255,g_spi_flash_size);
@@ -36,22 +36,23 @@ int main(void){
             assert(boot(1)==STORE_READY);
             assert(journal_back(k,0,copy,sizeof b) && !memcmp(b,copy,sizeof b));
         }
+        uint32_t val[FLOW_BYTES/4]={0};
         for(unsigned v=1;v<=FLOW_SLOTS*3;v++){
-            assert(journal_append(FLOWS,&v,sizeof v));
-            if(v%5==0)assert(journal_append(TRIPS,&v,sizeof v));
+            val[0]=v;
+            assert(journal_append(FLOWS,val,sizeof val));
+            if(v%5==0)assert(journal_append(TRIPS,val,TRIP_BYTES));
         }
         assert(boot(0)==STORE_READY);
-        unsigned val;
         for(unsigned back=0;back<FLOW_SLOTS;back++)
-            assert(journal_back(FLOWS,back,&val,sizeof val) && val==FLOW_SLOTS*3-back);
+            assert(journal_back(FLOWS,back,val,sizeof val) && val[0]==FLOW_SLOTS*3-back);
         remaining=1;assert(!journal_append(FLOWS,a,SMALL_PAYLOAD));remaining=-1;
         assert(boot(1)==STORE_READY);
-        assert(journal_back(FLOWS,0,&val,sizeof val) && val==FLOW_SLOTS*3);
+        assert(journal_back(FLOWS,0,val,sizeof val) && val[0]==FLOW_SLOTS*3);
         assert(journal_append(FLOWS,b,SMALL_PAYLOAD));
         assert(journal_back(FLOWS,0,copy,SMALL_PAYLOAD) && !memcmp(b,copy,SMALL_PAYLOAD));
         chip[start()+32]^=1;
         assert(boot(1)==STORE_READY);
-        assert(journal_back(FLOWS,0,&val,sizeof val) && val==FLOW_SLOTS*3);
+        assert(journal_back(FLOWS,0,val,sizeof val) && val[0]==FLOW_SLOTS*3);
         for(unsigned i=0;i<4*SEGMENT;i++)assert(chip[g_spi_flash_size-1-i]==255);
         writes=0;foreign_id=1;
         assert(!journal_append(FLOWS,b,SMALL_PAYLOAD) && !writes);
