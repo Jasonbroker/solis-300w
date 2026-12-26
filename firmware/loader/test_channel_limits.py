@@ -259,24 +259,30 @@ def check(slot, startup=None):
     assert bus[2][0x43]==60 and bus[2][0x40]==0xe5
     dc(24000)
     assert bus[2][0x43]==54
-    # Run actual linked DC setters and the service task against simulated I2C.
-    def adjust(sign,step,mv):
-        call('dc_ctrl_volt_'+sign,step)
+    # Exercise the confirmed setpoint path, including a carry between REG41/42.
+    def apply(mv,ma,live=1):
+        assert call('limits_dc_apply',live,mv,ma)
         assert struct.unpack('<H',u.mem_read(s['g_dc_volt_mv'],2))[0]==mv
         call('dc_ctrl_poll')
         assert int.from_bytes(bus[2][0x41:0x43],'little')==mv//10
-        assert bus[2][0x43]==min(60,65000000//mv//50)
-    adjust('inc',10,24010)
-    adjust('dec',10,24000)
-    dc(12790)
-    adjust('inc',10,12800)  # carry between REG41 and REG42
-    adjust('inc',100,12900)
-    dc(27290)
-    adjust('inc',100,27300)
-    adjust('inc',10,27300)
-    dc(5010)
-    adjust('dec',100,5000)
-    adjust('dec',10,5000)
+        assert bus[2][0x43]==ma//50
+    apply(24010,2700)
+    apply(12790,3000)
+    apply(12800,3000)
+    apply(12340,2550)
+    apply(27300,2350)
+    for mv,ma in [(4990,500),(27310,500),(12001,500),(12000,220),
+                  (12000,150),(12000,3050),(24000,2750)]:
+        assert not call('limits_dc_apply',1,mv,ma)
+    assert not call('limits_dc_apply',0,5000,200)
+    call('dc_ctrl_set_output',0)
+    assert not call('limits_dc_apply',1,5000,200)
+    assert not call('limits_dc_apply',0,5000,200)
+    u.mem_write(s['g_dc_apply_req'],bytes(1)) # shutdown completed
+    u.mem_write(s['g_dc_in_on'],bytes([1]))
+    assert not call('limits_dc_apply',0,5000,200)
+    u.mem_write(s['g_dc_in_on'],bytes(1))
+    apply(5000,200,0)
     print('factory' if slot is None else 'AB'[slot],'limits: USB1 45 W, split RX, partial DMA, mismatch, diagnostics, three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
 
 if __name__=='__main__':

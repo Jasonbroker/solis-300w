@@ -99,3 +99,29 @@ void limits_poll(unsigned i){
     taskEXIT_CRITICAL();
 #endif
 }
+
+bool limits_dc_apply(bool was_on,unsigned mv,unsigned ma){
+    if(mv<DC_VOLT_MIN_MV || mv>DC_VOLT_MAX_MV || mv%10 ||
+       ma<DC_CURR_MIN_MA || ma>DC_CURR_MAX_MA || ma%50)return false;
+    bool accepted=false;
+#ifndef SOLIS_SIM
+    taskENTER_CRITICAL();
+#endif
+    // Recheck the state at confirmation. If hardware shut down while editing,
+    // an edit must never turn the output back on. Publish both values together.
+    enum limit_state state=limits_state(USB_3);
+    if(state!=LIMIT_UNKNOWN && state!=LIMIT_WAIT &&
+       !g_dc_in_on && !g_mppt_in_on && !g_input_apply_req && !g_dc_apply_req &&
+       g_dc_output_on==was_on && port_dc_ma(saved[USB_3],mv,ma)==ma){
+        if(!was_on)dc_ctrl_set_output(1); // Driver arbitrates USB3 occupancy.
+        if(g_dc_output_on){
+            dc_ctrl_set_volt(mv);
+            dc_ctrl_set_curr(ma);
+            accepted=true;
+        }
+    }
+#ifndef SOLIS_SIM
+    taskEXIT_CRITICAL();
+#endif
+    return accepted;
+}

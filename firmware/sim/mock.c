@@ -20,6 +20,8 @@ int battery_soc_ui_pause(void){return 0;}
 int battery_soc_ui_resume(void){return 0;}
 int bq40z80_charger_present(void){return 0;}
 #include "dc_ctrl.h"
+volatile uint8_t g_dc_apply_req,g_input_apply_req;
+void dc_ctrl_set_curr(uint16_t ma){g_dc_curr_ma=ma;}
 void dc_ctrl_curr_dec(uint16_t step){g_dc_curr_ma-=step;}
 void dc_ctrl_curr_inc(uint16_t step){g_dc_curr_ma+=step;}
 void dc_ctrl_set_output(uint8_t on){g_dc_output_on=on;}
@@ -52,8 +54,8 @@ int flash_unlock(void){return 0;}
 int flash_word_program(void){return 0;}
 volatile uint8_t g_bq_detect_req;
 unsigned char g_spi_flash_ready[512];
-void input_ctrl_set_dc_in(uint8_t n){}
-void input_ctrl_set_mppt(uint8_t n){}
+void input_ctrl_set_dc_in(uint8_t n){g_dc_in_on=n;}
+void input_ctrl_set_mppt(uint8_t n){g_mppt_in_on=n;}
 int pvPortMalloc(void){return 0;}
 int refresh_label_vin_tishi_lang(void){return 0;}
 int sleep_ctrl_get_screen_timeout(void){return 0;}

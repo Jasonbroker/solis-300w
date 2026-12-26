@@ -59,7 +59,7 @@ static void limit_header(const char *s,lv_event_cb_t cb){
     limit_label(limits_layer,s,53,13,INK);
 }
 // Parse fixed point without floats or rounding off-grid values up.
-static unsigned limit_code(void){
+static unsigned keypad_units(unsigned steps){
     unsigned v=0,scale=0;
     for(const char *p=digits;*p;p++){
         if(*p=='.'){scale=1;continue;}
@@ -67,9 +67,12 @@ static unsigned limit_code(void){
         if(scale)scale*=10;
     }
     if(!scale)scale=1;
-    unsigned steps=focus_limit<2?1:focus_limit<4?20:10;
     if((v*steps)%scale)return 0;
-    unsigned code=v*steps/scale;
+    return v*steps/scale;
+}
+static unsigned limit_code(void){
+    unsigned steps=focus_limit<2?1:focus_limit<4?20:10;
+    unsigned code=keypad_units(steps);
     const unsigned ceiling[]={100,100,100,140,90,90};
     if(code>ceiling[focus_limit] || (steps==20 && code<4))return 0;
     return code;
@@ -83,6 +86,34 @@ static void limit_key_refresh(void){
     lv_label_set_text(l,valid?LT("确定","確定","OK"):LT("检查范围和步进","檢查範圍和步進","Check range & step"));
 }
 enum { L_POINT=10,L_DEL,L_MINUS,L_PLUS,L_AUTO,L_OK };
+static void keypad_edit(int k,int whole,int decimals){
+    if(k==L_POINT && !decimals)return;
+    if(replace_digits)digits[0]=0;
+    replace_digits=false;
+    int n=strlen(digits);
+    char *dot=strchr(digits,'.');
+    if(k==L_DEL){if(n)digits[n-1]=0;}
+    else if(k==L_POINT){
+        if(dot)return;
+        if(!n)digits[n++]='0';
+        digits[n++]='.';digits[n]=0;
+    }else{
+        if(dot && digits+n-dot>decimals)return;
+        if(!dot && n>=whole)return;
+        digits[n++]='0'+k;digits[n]=0;
+    }
+}
+
+static void keypad_buttons(bool decimal,lv_event_cb_t handler){
+    for(int j=0;j<12;j++){
+        const int codes[]={1,2,3,4,5,6,7,8,9,L_POINT,0,L_DEL};
+        const char *keys[]={"1","2","3","4","5","6","7","8","9",".","0",LV_SYMBOL_BACKSPACE};
+        if(!decimal && j==9)continue;
+        lv_obj_t *b=limit_button(limits_layer,keys[j],200+j%3*92,48+j/3*54,87,49,PANEL,INK,handler,codes[j]);
+        lv_obj_set_style_text_font(lv_obj_get_child(b,0),&lv_font_montserrat_24,0);
+    }
+}
+
 static void limit_input(lv_event_t *e){
     int k=(intptr_t)lv_event_get_user_data(e),row=focus_limit/2;
     unsigned v=limit_code();
@@ -101,21 +132,7 @@ static void limit_input(lv_event_t *e){
         limit_format(digits,sizeof digits,row,v);
         replace_digits=true;
     }else{
-        if(k==L_POINT && !row)return;
-        if(replace_digits)digits[0]=0;
-        replace_digits=false;
-        int n=strlen(digits);
-        char *dot=strchr(digits,'.');
-        if(k==L_DEL){if(n)digits[n-1]=0;}
-        else if(k==L_POINT){
-            if(dot)return;
-            if(!n)digits[n++]='0';
-            digits[n++]='.';digits[n]=0;
-        }else{
-            if(dot && digits+n-dot>(row==1?2:1))return;
-            if(!dot && n>=(row?1:3))return;
-            digits[n++]='0'+k;digits[n]=0;
-        }
+        keypad_edit(k,row?1:3,row==1?2:row?1:0);
     }
     limit_key_refresh();
 }
@@ -141,13 +158,7 @@ static void limit_pad(lv_event_t *e){
     }
     if(row==1)limit_button(info,LT("双向恢复自动","雙向恢復自動","Auto IN + OUT"),6,210,173,46,PANEL,ACCENT,limit_input,L_AUTO);
     else lv_obj_align(limit_label(info,row?LT("本路电池侧","本路電池側","Battery side"):LT("本通道","本通道","This channel"),0,0,SUB),LV_ALIGN_TOP_MID,0,223);
-    for(int j=0;j<12;j++){
-        const int codes[]={1,2,3,4,5,6,7,8,9,L_POINT,0,L_DEL};
-        const char *keys[]={"1","2","3","4","5","6","7","8","9",".","0",LV_SYMBOL_BACKSPACE};
-        if(!row && j==9)continue;
-        lv_obj_t *b=limit_button(limits_layer,keys[j],200+j%3*92,48+j/3*54,87,49,PANEL,INK,limit_input,codes[j]);
-        lv_obj_set_style_text_font(lv_obj_get_child(b,0),&lv_font_montserrat_24,0);
-    }
+    keypad_buttons(row!=0,limit_input);
     limits_ok=limit_button(limits_layer,"",200,264,271,48,ACTION,WHITE,limit_input,L_OK);
     limit_key_refresh();
 }
@@ -202,13 +213,16 @@ static void limit_grid(void){
     limits_save=limit_button(limits_layer,port_limits_valid(draft_limits)?LT("保存","儲存","Save"):
         LT("补全端口限流","補全連接埠限流","Set both limits"),205,259,267,53,ACTION,WHITE,limit_commit,0);
 }
+static void limit_begin(void){
+    limits_layer=panel(detail,0,0,480,320);
+    lv_obj_set_style_radius(limits_layer,0,0);
+    lv_obj_set_style_bg_color(limits_layer,sol(PAPER),0);
+}
 static void limit_open(lv_event_t *e){
     (void)e;
     if(limits_layer)return;
     draft_limits=limits_get(current);
-    limits_layer=panel(detail,0,0,480,320);
-    lv_obj_set_style_radius(limits_layer,0,0);
-    lv_obj_set_style_bg_color(limits_layer,sol(PAPER),0);
+    limit_begin();
     limit_grid();
 }
 static void limit_card(void){
@@ -225,63 +239,5 @@ static void limit_card(void){
     }
     limit_summary();
 }
+#include "dc_ui.inc"
 #undef LT
-
-// USB3 and the barrel jack share one converter. Tabs only change visibility.
-static lv_obj_t *dc_tabs[2],*usb_hint,*dc_hint,*usb_dc_key;
-static bool on_dc;
-static lv_obj_t *dc_step_panel,*dc_steps[2];
-
-static void choose_dc_step(lv_event_t *e){
-    dc_step_mv=e?(uintptr_t)lv_event_get_user_data(e):DC_FINE_MV;
-    for(int i=0;i<2;i++){
-        bool selected=dc_step_mv==(i?DC_VOLT_STEP_MV:DC_FINE_MV);
-        lv_obj_set_style_bg_color(dc_steps[i],sol(selected?ACTION:SOFT),0);
-        lv_obj_set_style_text_color(lv_obj_get_child(dc_steps[i],0),sol(selected?WHITE:INK),0);
-    }
-}
-static void limit_show(lv_obj_t *o,bool show){
-    if(show)lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
-}
-static void dc_visibility(void){
-    for(unsigned i=0;i<2;i++)lv_obj_set_style_bg_color(dc_tabs[i],sol(i==on_dc?PANEL:PAPER),0);
-    limit_show(lv_obj_get_parent(UI(sw_CH3_LCM)),!on_dc);
-    limit_show(usb_dc_key,!on_dc);
-    limit_show(usb_hint,!on_dc);
-    limit_show(lv_obj_get_parent(UI(sw_DC_OUT)),on_dc);
-    limit_show(lv_obj_get_parent(UI(sw_DC_IN)),on_dc && !g_dc_output_on);
-    limit_show(lv_obj_get_parent(UI(sw_MPPT)),on_dc && !g_dc_output_on);
-    limit_show(dc_hint,on_dc && !g_dc_output_on);
-    limit_show(UI(cont__CH3_FRC),on_dc && g_dc_output_on);
-    limit_show(dc_step_panel,on_dc && g_dc_output_on);
-}
-static void dc_switch_page(lv_event_t *e){
-    on_dc=(intptr_t)lv_event_get_user_data(e)!=0;
-    dc_visibility();
-}
-static void channel_three(void){
-    on_dc=g_dc_output_on || g_dc_in_on || g_mppt_in_on;
-    live_card(2);
-    dc_tabs[0]=limit_button(detail,"USB3",55,4,83,39,PANEL,INK,dc_switch_page,0);
-    dc_tabs[1]=limit_button(detail,"DC 5.5",141,4,91,39,PAPER,INK,dc_switch_page,1);
-    UI(sw_CH3_LCM)=choice("Low current",8,140,229,54,0,sw_ch3_lcm_value_cb);
-    usb_dc_key=limit_button(detail,"DC 5.5   >",243,140,229,54,PANEL,ACCENT,dc_switch_page,1);
-    usb_hint=panel(detail,8,201,464,110);
-    lv_obj_align(limit_label(usb_hint,solis_tr("第三路共用功率和电流上限","第三路共用功率和電流上限",
-        "USB3 and DC share the same limits"),0,0,SUB),LV_ALIGN_CENTER,0,0);
-    UI(sw_DC_OUT)=choice("DC OUT",8,138,150,45,g_dc_output_on,sw_dc_out_value_cb);
-    UI(sw_DC_IN)=choice("DC IN",165,138,150,45,g_dc_in_on,sw_dc_in_value_cb);
-    UI(sw_MPPT)=choice("MPPT",322,138,150,45,g_mppt_in_on,sw_mppt_value_cb);
-    dc_step_panel=panel(detail,165,138,307,45);
-    limit_label(dc_step_panel,solis_tr("电压步进","電壓步進","V step"),12,12,SUB);
-    for(int i=0;i<2;i++)
-        dc_steps[i]=limit_button(dc_step_panel,i?"0.10 V":"0.01 V",102+101*i,3,98,39,
-                                 SOFT,INK,choose_dc_step,i?DC_VOLT_STEP_MV:DC_FINE_MV);
-    choose_dc_step(NULL);
-    UI(label_DCIN)=lv_obj_get_parent(UI(sw_DC_IN));
-    dc_hint=panel(detail,8,190,464,122);
-    UI(label_VIN_TISHI)=limit_label(dc_hint,lang_dc_input_warning(),0,0,AMBER);
-    lv_obj_set_width(UI(label_VIN_TISHI),440);
-    lv_obj_set_style_text_align(UI(label_VIN_TISHI),LV_TEXT_ALIGN_CENTER,0);
-    lv_obj_center(UI(label_VIN_TISHI));
-}

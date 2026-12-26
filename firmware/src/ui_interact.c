@@ -158,6 +158,7 @@ static void sw_ch2_pd_cb(lv_event_t * e)
     sys_config_save();
 }
 
+#ifndef CHANNEL_LIMITS
 static void apply_output(bool dc_on)
 {
     /* 步骤1: cont__CH3_FRC随DC_OUT开关显示/隐藏 */
@@ -215,16 +216,7 @@ static void sw_dc_out_value_cb(lv_event_t *e){
     lv_obj_clear_state(sw,LV_STATE_CHECKED);
     pending_mv=g_dc_volt_mv;
     pending_ma=g_dc_curr_ma;
-#ifdef CHANNEL_LIMITS
-    unsigned allowed=port_dc_ma(limits_get(2),pending_mv,pending_ma);
-    if(!allowed || limits_state(2)==LIMIT_UNKNOWN){
-        solis_confirm(solis_tr("检查功率上限","檢查功率上限","Check limits"),
-            solis_tr("无法开启输出","無法開啟輸出","Cannot enable output"),NULL);
-        return;
-    }
-#else
     unsigned allowed=pending_ma;
-#endif
     char msg[48];
     snprintf(msg,sizeof(msg),"%u.%02u V     %u.%02u A",pending_mv/1000,pending_mv/10%100,
              allowed/1000,allowed/10%100);
@@ -274,14 +266,8 @@ static void sw_mppt_value_cb(lv_event_t * e)
 }
 
 /* SW6306 REG41/42 use 10 mV units. The display shows the setpoint. */
-enum { DC_FINE_MV=10 };
-static uint16_t dc_step_mv=DC_VOLT_STEP_MV;
-
 static void dc_setpoints(void){
     unsigned mv=g_dc_volt_mv,ma=g_dc_curr_ma;
-#ifdef CHANNEL_LIMITS
-    ma=port_dc_ma(limits_get(2),mv,ma);
-#endif
     char text[16];
     snprintf(text,sizeof(text),"%u.%02uV",mv/1000,mv/10%100);
     home_text(guider_ui.screen_A_label_DC_SET_U,text);
@@ -292,8 +278,8 @@ static void dc_setpoints(void){
 static void dc_adjust(lv_event_t *e){
     if(!g_dc_output_on)return;
     switch((intptr_t)lv_event_get_user_data(e)){
-        case 0: dc_ctrl_volt_dec(dc_step_mv);break;
-        case 1: dc_ctrl_volt_inc(dc_step_mv);break;
+        case 0: dc_ctrl_volt_dec(DC_VOLT_STEP_MV);break;
+        case 1: dc_ctrl_volt_inc(DC_VOLT_STEP_MV);break;
         case 2: dc_ctrl_curr_dec(DC_CURR_STEP_MA);break;
         case 3: dc_ctrl_curr_inc(DC_CURR_STEP_MA);break;
     }
@@ -305,6 +291,8 @@ static void dc_preset(lv_event_t *e){
     dc_ctrl_set_volt((uintptr_t)lv_event_get_user_data(e));
     dc_setpoints();
 }
+
+#endif
 
 /* CH1小电流模式开关与同步: sw_CH1_LCM只置请求标志,由软件I2C任务写入SW6306,UI不直接碰总线
  * 实际状态以SW6306回读为准,定时器周期校正显示,不做Flash保存 */
@@ -438,6 +426,7 @@ static lv_obj_t *label(lv_obj_t*p,const char*s,int x,int y,int role){
     lv_obj_set_style_text_font(l,&lv_font_OPPO_16,0);
     lv_obj_set_style_text_color(l,sol(role),0);lv_obj_set_pos(l,x,y);return l;
 }
+#ifndef CHANNEL_LIMITS
 static lv_obj_t *key(lv_obj_t*p,const char*s,int x,int y,int w){
     lv_obj_t*o=panel(p,x,y,w,40);
     lv_obj_set_style_bg_color(o,sol(SOFT),0);
@@ -445,6 +434,7 @@ static lv_obj_t *key(lv_obj_t*p,const char*s,int x,int y,int w){
     lv_obj_t*l=label(o,s,0,0,ACCENT);lv_obj_center(l);
     return o;
 }
+#endif
 static void check(lv_obj_t*o,bool on){
     if(on)lv_obj_add_state(o,LV_STATE_CHECKED);else lv_obj_clear_state(o,LV_STATE_CHECKED);
 }
@@ -625,7 +615,6 @@ static void sync_panel(lv_timer_t*t){
         }
         const char *dir=lv_label_get_text(g_scui.ch_dir[2]);
         lv_obj_set_style_text_color(readout,sol(!strcmp(dir,"OUT")?GREEN:!strcmp(dir,"IN")?AMBER:SUB),0);
-#endif
         bool out=g_dc_output_on;
         check(UI(sw_DC_OUT),out);
         if(out){
@@ -645,7 +634,7 @@ static void sync_panel(lv_timer_t*t){
         check(UI(sw_DC_IN),g_dc_in_on);
         check(UI(sw_MPPT),g_mppt_in_on);
         if(out)dc_setpoints();
-#ifdef CHANNEL_LIMITS
+#else
         dc_visibility();
 #endif
     }
@@ -706,7 +695,6 @@ static void proto(int ch){
 static void dc_page(void){
 #ifdef CHANNEL_LIMITS
     channel_three();
-    lv_obj_t*f=UI(cont__CH3_FRC)=panel(detail,10,187,460,127);
 #else
     UI(sw_CH3_LCM)=choice("Low current",10,52,226,50,0,sw_ch3_lcm_value_cb);
     UI(sw_DC_OUT)=choice("DC OUT",243,52,226,50,g_dc_output_on,sw_dc_out_value_cb);
@@ -725,7 +713,6 @@ static void dc_page(void){
     lv_obj_set_width(UI(label_VIN_TISHI),440);
     lv_obj_set_style_text_align(UI(label_VIN_TISHI),LV_TEXT_ALIGN_CENTER,0);
     lv_obj_t*f=UI(cont__CH3_FRC)=panel(detail,10,170,460,140);
-#endif
     UI(label_DC_SET_U)=label(f,"--",0,0,INK);
     UI(label_DC_EST_I)=label(f,"--",0,0,INK);
     lv_obj_align(UI(label_DC_SET_U),LV_ALIGN_TOP_MID,-112,25);
@@ -745,6 +732,7 @@ static void dc_page(void){
         lv_obj_t*k=key(f,text,11+i*74,80,68);
         lv_obj_add_event_cb(k,dc_preset,LV_EVENT_CLICKED,(void *)(uintptr_t)(volts[i]*1000));
     }
+#endif
 }
 static void sensors(void){
     live_card(3);
@@ -795,9 +783,10 @@ void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
 static void limit_tap(int x,int y){
     lv_obj_update_layout(lv_scr_act());
     lv_obj_t *target=lv_indev_search_obj(lv_scr_act(),&(lv_point_t){x,y});
-    if(!target)abort();
+    if(!target){fprintf(stderr,"Missing target at %d,%d\n",x,y);abort();}
     lv_event_send(target,LV_EVENT_CLICKED,NULL);
 }
+#include "../sim/dc_panel_test.inc"
 #endif
 void check_ports(void){
  for(int j=0;j<60;j++){
@@ -851,44 +840,18 @@ void check_ports(void){
 #endif
  snap((const char*[]){"port1","port2","dc","temperature"}[i]);
  if(i==2){
+#ifdef CHANNEL_LIMITS
+    check_dc_panel();
+#else
     lv_obj_add_state(UI(sw_DC_OUT),LV_STATE_CHECKED);
     lv_event_send(UI(sw_DC_OUT),LV_EVENT_VALUE_CHANGED,NULL);
     snap("dc-confirm");solis_test_answer(false);
     if(lv_obj_has_state(UI(sw_DC_OUT),LV_STATE_CHECKED) || g_dc_output_on)abort();
     g_dc_output_on=1;sync_panel(NULL);
-#ifdef CHANNEL_LIMITS
-    if(lv_obj_has_flag(dc_step_panel,LV_OBJ_FLAG_HIDDEN) || dc_step_mv!=10)abort();
-    limit_tap(200,285); // 12 V preset
-    lv_obj_t *plus=lv_indev_search_obj(detail,&(lv_point_t){208,220});
-    lv_obj_t *minus=lv_indev_search_obj(detail,&(lv_point_t){47,220});
-    lv_event_send(plus,LV_EVENT_SHORT_CLICKED,NULL);
-    if(g_dc_volt_mv!=12010 || strcmp(lv_label_get_text(UI(label_DC_SET_U)),"12.01V"))abort();
-    // Independent meter sample, not a copy of the requested setpoint.
-    lv_label_set_text(g_scui.ch_pill[2],"DC");
-    lv_label_set_text(g_scui.ch_v[2],"12.00V");
-    lv_label_set_text(g_scui.ch_i[2],"1.50A");
-    sync_panel(NULL);snap("output");
-    lv_label_set_text(g_scui.ch_pill[2],"QC3");
-    lv_label_set_text(g_scui.ch_v[2],"9.00V");
-    lv_label_set_text(g_scui.ch_i[2],"2.00A");
-    limit_tap(417,160);
-    if(dc_step_mv!=100 || g_dc_volt_mv!=12010)abort();
-    lv_event_send(plus,LV_EVENT_LONG_PRESSED,NULL);
-    lv_event_send(plus,LV_EVENT_LONG_PRESSED_REPEAT,NULL);
-    lv_event_send(plus,LV_EVENT_CLICKED,NULL);
-    if(g_dc_volt_mv!=12210)abort();
-    limit_tap(316,160);
-    lv_event_send(minus,LV_EVENT_SHORT_CLICKED,NULL);
-    if(g_dc_volt_mv!=12200 || g_dc_curr_ma!=2000)abort();
-    lv_event_send(dc_tabs[0],LV_EVENT_CLICKED,NULL);
-    if(!lv_obj_has_flag(dc_step_panel,LV_OBJ_FLAG_HIDDEN))abort();
-    lv_event_send(dc_tabs[1],LV_EVENT_CLICKED,NULL);
-    dc_ctrl_set_volt(5000);
-#else
     snap("output");
-#endif
     g_dc_output_on=0;sync_panel(NULL);
     if(lv_obj_has_state(UI(sw_DC_IN),LV_STATE_DISABLED))abort();
+#endif
  }
  lv_event_send(lv_obj_get_child(detail,0),LV_EVENT_CLICKED,NULL);
  if(detail||lv_scr_act()!=guider_ui.screen_C)abort();
