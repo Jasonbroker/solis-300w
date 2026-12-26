@@ -20,6 +20,7 @@
 #include "lian_settings.h"
 #include "cdg.h"
 #include "phone_time.h"
+#include "phone_control.h"
 
 namespace {
 constexpr uint16_t none=BLE_HS_CONN_HANDLE_NONE;
@@ -71,7 +72,23 @@ int syncTime(uint16_t conn,uint16_t,ble_gatt_access_ctxt *ctx,void*){
     bus_publish(PHONE_TIME_REG,calendar);
     return 0;
 }
-ble_gatt_chr_def chars[4]{};
+const ble_uuid128_t controlUUID=BLE_UUID128_INIT(0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,
+    0x91,0x45,0xf7,0xcd,0x45,0x30,0x15,0x50);
+phone::Control commands;
+void resetControl(){
+    commands={};
+    bus_publish(CONTROL_REQUEST,commands.request);
+}
+int control(uint16_t conn,uint16_t,ble_gatt_access_ctxt *ctx,void*){
+    uint8_t v[20];
+    if(conn!=link || !sharing || !subscribed || !(pd[4]&CONTROL_CAP) || ota::busy() ||
+       ctx->op!=BLE_GATT_ACCESS_OP_WRITE_CHR)return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    if(OS_MBUF_PKTLEN(ctx->om)!=sizeof v || os_mbuf_copydata(ctx->om,0,sizeof v,v) ||
+       !commands.input(v,sizeof v,now()))return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if(commands.ready)bus_publish(CONTROL_REQUEST,commands.request);
+    return 0;
+}
+ble_gatt_chr_def chars[5]{};
 ble_gatt_svc_def services[2]{};
 void init(){
     ble_svc_gap_init();
@@ -85,6 +102,9 @@ void init(){
     chars[2].uuid=&clockUUID.u;
     chars[2].flags=BLE_GATT_CHR_F_WRITE;
     chars[2].access_cb=syncTime;
+    chars[3].uuid=&controlUUID.u;
+    chars[3].flags=BLE_GATT_CHR_F_WRITE;
+    chars[3].access_cb=control;
     services[0].type=BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid=&service.u;
     services[0].characteristics=chars;
@@ -106,12 +126,12 @@ int event(ble_gap_event *e,void*){
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         if(link==e->disconnect.conn.conn_handle){
-            ota::stop();link=none;subscribed=false;part=5;
+            resetControl();ota::stop();link=none;subscribed=false;part=5;
         }
         break;
     case BLE_GAP_EVENT_SUBSCRIBE:
         if(link==e->subscribe.conn_handle && handle==e->subscribe.attr_handle){
-            subscribed=e->subscribe.cur_notify;part=5;dirty=true;
+            resetControl();subscribed=e->subscribe.cur_notify;part=5;dirty=true;
         }
         break;
     }
@@ -133,6 +153,7 @@ int advertise(){
 void tick(){
     if(now()-last>2600)sharing=false;
     if(calendar[0] && (!sharing || link==none || uint8_t(pd[3]-calendar[3])>1))clearCalendar();
+    if(commands.expired(now()) || (!sharing && (commands.ready || commands.next)))resetControl();
     if(!sharing){
         if(ble_gap_adv_active())ble_gap_adv_stop();
         if(link!=none)ble_gap_terminate(link,BLE_ERR_REM_USER_CONN_TERM);
@@ -145,6 +166,11 @@ void tick(){
         return;
     }
     if(!subscribed)return;
+    if(commands.notify){
+        auto *msg=ble_hs_mbuf_from_flat(commands.reply,CONTROL_REPLY);
+        if(msg && !ble_gatts_notify_custom(link,handle,msg))resetControl();
+        return;
+    }
     if(part==5 && dirty){
         phone::compose(body,pd,frame,version,phoneStatus);
         dirty=false;part=0;
@@ -531,6 +557,10 @@ void tick(){
 void tick(ble_npl_event*){
     Message m{};
     for(unsigned i=0;i<8 && bus_pop(&m);i++){
+        if(m.reg==CONTROL_RESPONSE && m.len==CONTROL_REPLY){
+            mobile::commands.response(m.data);
+            continue;
+        }
         const auto op=hostBus.accept(m,now());
         if(op==cdg::Command::Select || op==cdg::Command::Phone){
             bench::stop();

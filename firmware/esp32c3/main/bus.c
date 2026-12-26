@@ -4,6 +4,7 @@
 // interval after the register byte. Feed the hardware FIFO in the ISR.
 #include "bus.h"
 #include "phone_time.h"
+#include "phone_control.h"
 #include "driver/i2c.h"
 #include "hal/i2c_ll.h"
 #include "soc/i2c_reg.h"
@@ -12,7 +13,7 @@
 
 #include <string.h>
 static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
-static uint8_t live[49],list[50],result[50],tx[50],rx[77],selector;
+static uint8_t live[49],list[50],result[50],tx[CONTROL_SIZE],command[CONTROL_SIZE],rx[77],selector;
 static uint8_t calendar[PHONE_TIME_SIZE];
 static unsigned used,offset,count,head,tail;
 static Counts stats;
@@ -23,6 +24,7 @@ void bus_publish(uint8_t reg,const uint8_t *data){
     if(reg==0xa1)memcpy(live,data,sizeof live);
     else if(reg==0xa2)memcpy(list,data,sizeof list);
     else if(reg==0xa8)memcpy(result,data,sizeof result);
+    else if(reg==CONTROL_REQUEST)memcpy(command,data,sizeof command);
     else if(reg==PHONE_TIME_REG)memcpy(calendar,data,sizeof calendar);
     taskEXIT_CRITICAL(&lock);
 }
@@ -83,6 +85,7 @@ static void IRAM_ATTR interrupt(void *arg){
         if(selector==0xa1)memcpy(tx,live,49);
         else if(selector==0xa2)memcpy(tx,list,50);
         else if(selector==0xa8)memcpy(tx,result,50);
+        else if(selector==CONTROL_REQUEST){count=CONTROL_SIZE;memcpy(tx,command,count);}
         else if(selector==PHONE_TIME_REG){count=PHONE_TIME_SIZE;memcpy(tx,calendar,count);}
         else memset(tx,0xff,50); // no CH582 bootloader commands
         selector=0;

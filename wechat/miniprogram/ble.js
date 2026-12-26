@@ -1,3 +1,4 @@
+const Control=require('./control')
 const C3 = require('./c3')
 const {SERVICE,STREAM,CLOCK,localTime,assembler} = require('./protocol')
 const upper = s => (s || '').toUpperCase()
@@ -49,6 +50,11 @@ class Monitor {
         return
       }
       if (upper(e.characteristicId)!==STREAM) return
+      const v=new Uint8Array(e.value)
+      if(v[0]===83 && v[1]===67){
+        if(this.control)this.control.response(v)
+        return
+      }
       const snapshot = this.push(e.value)
       if (!snapshot) return
       // Only a complete, valid live frame can replace the remembered PD300.
@@ -60,6 +66,7 @@ class Monitor {
             this.api.setStorageSync(lastDeviceKey,this.id)
         } catch (_) { /* Storage unavailable: keep the live connection. */ }
       }
+      this.supportsControl=!!(snapshot.control && this.control)
       this.emit({stage:'live',snapshot,message:'',c3:!!this.c3})
       if (this.c3 && !this.examined && !this.clockTimer) this.examine(snapshot.rx)
       this.timeout(3600,'数据已过期，请检查 PD300 共享状态')
@@ -186,6 +193,9 @@ class Monitor {
         this.call('getBLEDeviceCharacteristics',{deviceId,serviceId},r=>{
           const attr=r.characteristics.find(c=>upper(c.uuid)===STREAM && c.properties.notify)
           if (!attr) return this.end(messages[10005])
+          const control=r.characteristics.find(c=>upper(c.uuid)===Control.UUID && c.properties.write)
+          if(control)this.control=new Control(this.api,{deviceId,serviceId,characteristicId:control.uuid},
+            ()=>!this.supportsControl || this.updating || this.clockTimer || this.inspecting)
           const clock=r.characteristics.find(c=>upper(c.uuid)===CLOCK && c.properties.write)
           if (clock) this.clock={deviceId,serviceId,characteristicId:clock.uuid}
           const ota=r.characteristics.find(c=>upper(c.uuid)===C3.UUID && c.properties.read && c.properties.write)
@@ -199,7 +209,12 @@ class Monitor {
     })
   }
   async examine(version) {
-    this.examined=true
+    if(this.control && this.control.pending){
+      this.examined=true
+      this.checkTimer=setTimeout(()=>this.examine(version),800)
+      return
+    }
+    this.inspecting=this.examined=true
     const client=this.c3
     try {
       const info=await client.read()
@@ -221,10 +236,10 @@ class Monitor {
       this.emit({otaReady:available && info.armed,otaNote,checked:true})
     } catch (e) {
       if (client===this.c3) this.emit({otaNote:e.message})
-    }
+    } finally {if(client===this.c3)this.inspecting=false}
   }
   async upgrade(version) {
-    if (!this.c3 || this.updating || !this.examined) return
+    if (!this.c3 || (this.control && this.control.pending) || this.updating || !this.examined) return
     const client=this.c3
     this.updating=true
     this.emit({upgrading:true,progress:0,otaNote:''})
@@ -246,6 +261,9 @@ class Monitor {
     this.received=this.subscribed=false
     clearTimeout(this.checkTimer)
     clearTimeout(this.clockTimer)
+    if(this.control)this.control.close()
+    this.control=null
+    this.supportsControl=this.inspecting=false
     this.clock=this.clockTimer=null
     if (this.c3) this.c3.close()
     this.c3=null

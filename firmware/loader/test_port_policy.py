@@ -10,7 +10,8 @@ from test_arm_start import trace
 from test_panel import execute, put, word, EXIT
 from test_channel_limits import REGS
 
-STORE=0x0839c000 + 68 + 24 + 32
+PHONE=0x0839c000 + 68 + 24 + 32
+STORE=PHONE+44
 BUF=0x2005a000
 SP=0x2005e000
 READ,APPLY,PD,UFCS,PROFILE=0,1,2,3,6
@@ -24,7 +25,7 @@ def test_slot(slot):
     put(cpu,names['uxCriticalNesting'],0)
     put(cpu,0x40020010,3)
     put(cpu,0x40020410,(1<<13)|(1<<4))
-    cpu.mem_write(STORE,b'\xff'*44)
+    cpu.mem_write(PHONE,b'\xff'*88)
     low=[bytearray(256) for i in range(3)]
     high=[bytearray(256) for i in range(3)]
     bank=[False]*3
@@ -161,6 +162,18 @@ def test_slot(slot):
     assert flash==[STORE+i for i in range(0,44,4)]
     assert word(cpu,STORE)==0x31505253 and zlib.crc32(record[:-4])==word(cpu,STORE+40)
     assert record[4:-4]==struct.pack('<III',5,0,12)*3
+    assert cpu.mem_read(PHONE,44)==b'\xff'*44
+    # An intact preview record may be imported only into a blank new slot.
+    cpu.mem_write(PHONE,record)
+    cpu.mem_write(STORE,b'\xff'*44)
+    flash.clear()
+    call('limits_load')
+    assert not call('phone_bound') and not flash
+    call('phone_store',BUF)
+    assert not any(cpu.mem_read(BUF,44))
+    call('protocols_store')
+    assert flash==[STORE+i for i in range(0,44,4)]
+    assert cpu.mem_read(PHONE,88)==record*2
     for idx in range(44):
         bad=bytearray(record)
         bad[idx]^=1
@@ -169,12 +182,23 @@ def test_slot(slot):
         call('protocols_load')
         call('protocols_store')
         assert not flash
+        cpu.mem_write(STORE,b'\xff'*44)
+        cpu.mem_write(PHONE,bytes(bad))
+        call('protocols_load')
+        call('protocols_store')
+        assert not flash
+        cpu.mem_write(PHONE,record)
+    # If two records exist the new one wins, even when the older one is valid.
+    alternate=record[:4]+struct.pack('<III',1,1,0)*3
+    alternate+=struct.pack('<I',zlib.crc32(alternate))
+    cpu.mem_write(PHONE,alternate)
     cpu.mem_write(STORE,record)
     call('protocols_load')
     cpu.mem_write(STORE,b'\xff'*44)
     call('protocols_store')
     assert record==bytes(cpu.mem_read(STORE,44))
-    print('AB'[slot],'SW profiles, 19 register groups, mailbox, DMA, collision, rollback, replay and 44-byte CRC OK')
+    assert cpu.mem_read(PHONE,44)==alternate
+    print('AB'[slot],'SW profiles, 19 groups, DMA, rollback, replay, migration and independent 44-byte records OK')
 
 if __name__=='__main__':
     for i in range(2):test_slot(i)

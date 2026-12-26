@@ -11,3 +11,4 @@ c++ "$@" -std=c++17 -Wall -Wextra -Werror -I"$fw/src" -I"$fw/service" -I"$fw/ch5
 node test.js "$tmp/frames"
 node permissions.js
 node c3.js
+node control.js

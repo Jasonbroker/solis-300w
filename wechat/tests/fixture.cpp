@@ -7,6 +7,17 @@
 #include "../sim/ant_frame.h"
 
 int main(){
+    // Signed, scaled wire current, with no firmware configuration dependency.
+    acq_snapshot gauge{};
+    gauge.valid=BQ_AMPS|BQ_VOLTS|BQ_SOC|BQ_LEFT|BQ_CELLS_MV;
+    auto &g=gauge.value.gauge;
+    g.cells[0]=g.cells[1]=4000;g.mv=8000;g.ma=-1123;g.percent=50;g.remaining=3000;
+    uint8_t wired[76]={};
+    phone_wired(wired,&gauge,100,101);
+    assert(!wired[38]);
+    phone_wired(wired,&gauge,100,10);
+    assert(wired[38] && la::be(wired+46)==65535 && la::be(wired+48)==65536-11230);
+    assert(la::be(wired+52)==3000);
     uint8_t pd[40]={'S','P',1,255,3,0,0,75};
     acq_snapshot sample{};
     sample.valid=PORT_DIRECTION|PORT_PROTOCOL|PORT_VI;

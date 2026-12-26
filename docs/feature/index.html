@@ -45,7 +45,7 @@ footer button{font-size:12px}
 // These screens are complete, lossless simulator captures. Coordinates
 // are in LCD pixels. No redraw, hardware I/O or live settings here.
 const pages=new Map()
-const back=['@',0,0,50,46]
+const back=['@',0,0,50,45]
 const row=(ids,x,y,w,h,dx=0,dy=0)=>ids.split(' ').map((id,i)=>[id,x+dx*i,y+dy*i,w,h]).filter(a=>a[0]!=='-')
 let section
 function page(id,title,tip,links=[],alternate='',group=''){
@@ -77,7 +77,7 @@ page('meter-codes','CHGC 解释','CHGC 检查电流相对请求的偏差。调�
 page('use-dual','停充前的两笔输入','两路在同一时刻停止。任选一笔，点底部「同期异常」返回 CHGC 现场。未校时以开机时长显示。',[back,['use-alerts',394,4,78,42],...row('use-linked use-second',8,99,464,40,0,43),['clock-pad',198,270,100,46],['use-live',52,4,70,42],['use-battery',219,4,78,42],['use-learn',301,4,89,42]],'use-flows')
 for(const [i,id] of ['use-linked','use-second'].entries())page(id,'USB'+(2-i)+' · 停充流水','这里统计本口的流入。结束前后 5 秒且涉及本口的异常会在下方出现，时间相关只能作为线索。',[back,['meter-reason',8,266,464,46]],'use-dual')
 page('use-new-alert','查记录时收到告警','红点提示有未读告警。当前列表保持原位，点「异常」可去查看。',[back,['use-alerts',394,4,78,42]],'meter-trip')
-page('use-alerts','异常记录','点每条记录看原因与建议。未校时显示开机时长，带星号的是之前开机的记录。',[back,...row('meter-wrong-pack meter-port-trip meter-bq-lost meter-reason',8,48,456,49,0,54)],'use-dual')
+page('use-alerts','异常记录','点每条记录看原因与建议。未校时显示开机时长，带星号的是之前开机的记录。',[back,...row('meter-wrong-pack meter-port-trip meter-bq-lost meter-reason',8,48,456,49,0,54)],'use-new-alert')
 for(const [id,title,tip,to] of [
  ['meter-wrong-pack','电池串数不符','模块设置和电芯读数冲突时提醒核对，避免自动切换到错误的充电电压。','fault'],
  ['meter-port-trip','端口保护关断','端口的历史标志有可能早于本次停充，请结合当时的电流和线缆状态判断。','port1'],
@@ -203,17 +203,38 @@ page('meter-cap-pad','标称容量键盘','先填草稿，保存前可以放弃�
 page('meter-chemistry','选择电池类型','先核实电池包的真实材料与串数。缺少匹配组合会要求重新选择。',[['@',250,68,211,90],['meter-incompatible',250,160,211,124],back],'meter-confirm')
 setting('meter-incompatible','需要重新选择','与电池类型不相容的串数不会自动沿用。',0,[['meter-mismatch',251,131,210,57]],'meter-pack')
 setting('meter-desk','桌充模式','隐藏当前用不到的电池参数。切换回电池模式时仍需核对电池包。',0,[['meter-pack',248,8,216,54]],'meter-pack')
-for(const [id,title] of [['meter-mismatch','核对串数'],['meter-confirm','核对满充参考']])
- page(id,title,'真实电芯数或类型与设定不一致时，应先暂停使用并核实。预览只允许取消。',[['@',52,188,184,55]],'meter-wrong-pack')
+const notice=(to='@')=>[[to,52,191,376,48]]
+page('meter-mismatch','核对串数','电芯数或类型与设定不一致。先核实电池包，此处只会关闭提醒。',notice(),'meter-wrong-pack')
+page('meter-confirm','核对满充参考','按电池规格核对。预览只允许取消。',[['@',52,188,184,55]],'meter-wrong-pack')
 setting('meter-bms','保护板','进入只读菜单，点充电请求看未解锁状态。点解锁可跳到示例数据，无需输入密码。',2,[['bms-scan',304,7,166,40],['unlock',343,99,127,37],['bq-readonly',302,141,168,54]],'bq-more',55)
 setting('bms-scan','附近的保护板','蓝牙和有线是两条独立的数据通路。设备清单是仿真数据。',2,[['meter-bms',136,7,163,39]],'meter-bms',55)
-setting('meter-advanced','高级 · XT30','选择前置端口的用途。将 XT30 作为内置电源后，整包与外部输入分开计算。',2,[],'meter-dev',60)
+const totals=['meter-counter',326,12,134,40]
+const sharing=(to,pair)=>[[to,316,145,142,48],[pair,316,207,142,48]]
+const decision=(to='@')=>[['@',52,191,184,48],[to,244,191,184,48]]
+setting('meter-advanced','高级 · XT30 与手机','右上角查看 XT30 积分。手机查看和参数控制是两项权限，开启共享后仍需在机身确认绑定。',2,[totals,['meter-role',306,56,154,44],...sharing('meter-share','meter-pair-help')],'meter-dev',60)
+setting('meter-role','XT30 · 用途草稿','此时仍是草稿。取消后恢复外部端口。演示不写入设备。',2,[['meter-advanced',146,56,154,44],['meter-advanced',136,268,132,44]],'use-internal',60)
+setting('meter-counter','XT30 · 独立积分','只有 XT30 作为内置电池并已保存时，才能开启独立积分。端口流水另行统计。',2,[],'meter-advanced',60)
+page('meter-pair-help','绑定前的准备','先开启共享，再在微信端发起绑定。这里展示本机操作。',notice(),'meter-share')
+page('meter-share','共享确认','确认后模拟附近手机可以查看数据的状态，演示不会开启蓝牙。',decision('meter-sharing'))
+setting('meter-sharing','已共享 · 未绑定','假设已在小程序申请绑定。点「管理绑定」查看机身核对界面。',2,[totals,...sharing('meter-advanced','meter-pair')],'meter-pair',60)
+page('meter-pair','核对配对码','这里使用虚构的配对码。真机只在自己发起配对且两端完全一致时确认。',decision('meter-bound'),'meter-expired')
+page('meter-expired','配对过期','旧码已作废。请重新申请绑定，核对新码。',notice('meter-sharing'))
+setting('meter-bound','已共享 · 已绑定','点「停止共享」后，机身保留绑定记录。点「管理绑定」可以只撤销改参数的权限。',2,[totals,...sharing('meter-private','meter-remove-shared')],'meter-private',60)
+setting('meter-private','停止共享 · 保持绑定','仍有原手机的绑定。可点「管理绑定」解除。',2,[totals,...sharing('meter-share-bound','meter-remove')],'meter-remove',60)
+page('meter-share-bound','恢复共享','重新开启后，已绑定的手机仍有参数权限。',decision('meter-bound'))
+page('meter-remove-shared','解除绑定 · 保持共享','解除后原手机无法再改参数，附近手机仍能查看数据。',decision('meter-sharing'))
+page('meter-remove','解除手机绑定','这是停止共享后的解绑演示。确认后回到未绑定状态。',decision('meter-advanced'),'meter-pair-error')
+page('meter-pair-error','解绑保存失败','模拟写入未能核实。当前开机停用手机控制，重新保存后还要在重启时核对。',notice('meter-pair-retry'))
+setting('meter-pair-retry','解绑未确认','点「管理绑定」重新保存解绑状态。',2,[['meter-revoke-retry',316,207,142,48]],'meter-advanced',60)
+page('meter-revoke-retry','重新保存解绑','这里模拟重新保存成功。',decision('meter-advanced'))
 setting('meter-colors','深浅模式','选择浅色或深色，返回仪表盘预览。',1,[['meter-light',136,10,335,142],['meter-home',136,159,335,145]],'meter-styles',61)
 setting('meter-styles','界面样式','仪表盘与原来的两种风格并存。点底部仪表盘卡片返回首页。',2,[['meter-home',136,215,335,92]],'meter-language',56)
 setting('meter-language','语言','支持简体中文、繁体中文与英文。点右侧语言看对应的记录页示例。',3,[['use-flows',136,7,335,58],['use-tw',136,71,335,58],['use-en',136,133,335,57]],'meter-dev',61)
 setting('meter-dev','开发者选项','开发者选项集中放置版本、调试和启动入口。这里只展示界面。',4,[],'meter-language',60)
-for(const [id,title] of [['use-tw','用電記錄'],['use-en','Energy log']])
- page(id,title,'模拟器多语言布局检查，保留同一组样本。',[back],'use-flows')
+for(const [id,title,flow] of [['use-tw','用電記錄','use-live-tw'],['use-en','Energy log','use-live-en']]){
+ page(id,title,'点左上角的流向标签查看相同语言的实时页。',[back,[flow,52,4,70,42]],'use-flows')
+ pages.get(flow).links.push([id,126,4,89,42])
+}
 page('meter-port-view','芯片保护快照','没有同期读数的端口显示缺失，不补零。',[back],'port-events')
 page('meter-lost-view','中断前最后读数','读取中断时只能保留最近一次有效值，不能证明电池已经停止工作。',[back],'meter-bms')
 pages.get('meter-port-trip').links.push(['meter-port-view',8,47,464,99])
@@ -241,12 +262,22 @@ for(const [id,name] of [['bq6','实测校准'],['bq5','增益与偏移']])
 page('bq4','维护','倍率和重读入口放在一起。这里只展示维护菜单。',[back])
 // End of the scene catalogue
 function validate(){
+ const seen=new Set(['meter-home'])
+ for(const id of seen){
+  const p=pages.get(id)
+  if(p.alternate)seen.add(p.alternate)
+  for(const [target] of p.links)if(target!=='@')seen.add(target)
+ }
  for(const p of pages.values()){
+  if(!seen.has(p.id))throw Error('Unreachable '+p.id)
   const check=(q)=>{if(!pages.has(q))throw Error(p.id+' → '+q)}
   if(p.alternate)check(p.alternate)
-  for(const [target,x,y,w,h] of p.links){
+  for(const [index,[target,x,y,w,h]] of p.links.entries()){
    if(target!=='@')check(target)
    if(x<0||y<0||w<1||h<1||x+w>480||y+h>320)throw Error('Bounds '+p.id)
+   for(const [other,u,v,s,t] of p.links.slice(0,index)){
+    if(target!==other && x<u+s && u<x+w && y<v+t && v<y+h)throw Error('Overlap '+p.id+' '+target+' '+other)
+   }
   }
  }
 }
@@ -264,7 +295,7 @@ function button(root,name,go){
  return b
 }
 let current='',pins=false,flash=0
-const previous=new Set('meter-home meter-light meter-trip use-battery use-learn use-progress use-dual port1 battery6'.split(' '))
+const previous=new Set('meter-home meter-light meter-trip use-battery use-learn use-progress use-dual port1 battery6 meter-advanced'.split(' '))
 const compare=$('#compare')
 function version(old){
  const p=pages.get(current)
@@ -306,6 +337,7 @@ function goBack(){
  else if(trail.length)draw(trail.pop())
  else draw('meter-home')
 }
+const phoneDialogs=new Set(['meter-share','meter-share-bound','meter-remove','meter-remove-shared','meter-pair','meter-pair-help','meter-expired','meter-pair-error','meter-revoke-retry'])
 function enter(id,root=false){
  if(id==='@'){goBack();return}
  const p=pages.get(id)
@@ -316,7 +348,10 @@ function enter(id,root=false){
  }else{
   if(id===current)return
   const prev=pages.get(current)
-  if(id===trail[trail.length-1])trail.pop()
+  if(phoneDialogs.has(current) && (p.group==='settings' || phoneDialogs.has(id))){
+   // Confirming returns to the same pane, without revisiting a stale dialog.
+   if(p.group==='settings' && pages.get(trail[trail.length-1])?.group==='settings')trail.pop()
+  }else if(id===trail[trail.length-1])trail.pop()
   else if(prev && (!prev.group || prev.group!==p.group))trail.push(current)
   if(trail.length>32)trail.shift()
  }

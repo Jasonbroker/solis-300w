@@ -135,7 +135,7 @@ static void modal_answer(lv_event_t *e){
     on_confirm=NULL;
     if(accept && submit)submit();
 }
-void solis_confirm(const char *title,const char *message,void (*accept)(void)){
+static void action_dialog(const char *title,const char *message,void (*accept)(void),int color){
     if(modal)return;
     on_confirm=accept;
     modal=sample_box(lv_scr_act(),0,0,480,320,0,lv_color_black());
@@ -147,8 +147,15 @@ void solis_confirm(const char *title,const char *message,void (*accept)(void)){
     lv_obj_set_width(msg,366);
     lv_obj_set_style_text_align(msg,LV_TEXT_ALIGN_CENTER,0);
     lv_obj_align(msg,LV_ALIGN_TOP_MID,0,61);
-    key(box,12,124,184,48,lang_cancel(),SOFT,INK,modal_answer,0);
-    key(box,204,124,184,48,lang_confirm(),WARN,WHITE,modal_answer,1);
+    if(!accept){
+        key(box,12,124,376,48,solis_tr("知道了","知道了","OK"),ACTION,WHITE,modal_answer,0);
+    }else{
+        key(box,12,124,184,48,lang_cancel(),SOFT,INK,modal_answer,0);
+        key(box,204,124,184,48,lang_confirm(),color,WHITE,modal_answer,1);
+    }
+}
+void solis_confirm(const char *title,const char *message,void (*accept)(void)){
+    action_dialog(title,message,accept,WARN);
 }
 #ifdef SOLIS_SIM
 void solis_test_answer(bool accept){

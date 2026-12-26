@@ -1,10 +1,12 @@
 {
   "pages": ["pages/monitor/index"],
+  "darkmode": true,
+  "themeLocation": "theme.json",
   "window": {
     "navigationBarTitleText": "Solis · 设备监测",
-    "navigationBarBackgroundColor": "#f3f6f5",
-    "navigationBarTextStyle": "black",
-    "backgroundColor": "#f3f6f5"
+    "navigationBarBackgroundColor": "@pageBackground",
+    "navigationBarTextStyle": "@navText",
+    "backgroundColor": "@pageBackground"
   },
   "__usePrivacyCheck__": true,
   "sitemapLocation": "sitemap.json"

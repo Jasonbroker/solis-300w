@@ -18,5 +18,9 @@ void protocols_store(void);
 #ifdef SOLIS_SIM
 void protocols_sim_result(unsigned channel,int next_rc);
 #else
+// Use only inside the port's bus task. The phone represents some IN and
+// OUT controls by one switch. Keep local per-direction overrides intact.
+port_policy protocols_saved(unsigned i);
+void protocols_sync_saved(unsigned i,port_policy patch);
 int port_policy_transfer(unsigned i,unsigned op,const port_policy *edit,port_policy *actual,port_profiles *profile,port_registers *regs);
 #endif

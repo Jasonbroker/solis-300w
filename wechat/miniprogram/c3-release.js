@@ -1,1 +1,1 @@
-module.exports = {"version": 15, "size": 545536, "notes": "新增蚂蚁 BLE 保护板只读支持，保留锂安和 BQ40。请先升级 PD300 至 +94 或更新版本，再切换保护板。"}
+module.exports = {"version": 16, "size": 546336, "notes": "新增手机端口设置，需搭配 PD300 Beta 8 +100。"}

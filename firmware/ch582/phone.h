@@ -1,11 +1,27 @@
 #pragma once
 #include "phone_packet.h"
 #include "phone_time.h"
+#include "phone_control.h"
 
 // The calendar mailbox is independent of telemetry and BMS commands.
 namespace phone {
 static uint8_t calendar[PHONE_TIME_SIZE];
 static bool timeSent;
+static Control commands;
+static uint8_t incoming[CONTROL_REPLY];
+static volatile bool answered;
+inline void answer(const uint8_t *p){
+    memcpy(incoming,p,sizeof incoming);
+    asm volatile("" ::: "memory");
+    answered=true;
+}
+static void clearCommands(){
+    PFIC_DisableIRQ(I2C_IRQn);
+    asm volatile("" ::: "memory");
+    commands={};answered=false;
+    asm volatile("" ::: "memory");
+    PFIC_EnableIRQ(I2C_IRQn);
+}
 static void setCalendar(const uint8_t *p){
     PFIC_DisableIRQ(I2C_IRQn);
     asm volatile("" ::: "memory");
@@ -30,6 +46,7 @@ static const uint8_t svc[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0x
 static const uint8_t stream[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x42,0x30,0x15,0x50};
 static gattAttrType_t type={16,svc};
 static const uint8_t clockUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x44,0x30,0x15,0x50};
+static const uint8_t controlUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x45,0x30,0x15,0x50};
 static uint8_t timeProps=GATT_PROP_WRITE;
 static uint8_t props=GATT_PROP_NOTIFY,dummy;
 static gattAttribute_t attrs[]={
@@ -38,7 +55,9 @@ static gattAttribute_t attrs[]={
     {{16,stream},0,0,&dummy},
     {{2,clientCharCfgUUID},GATT_PERMIT_READ|GATT_PERMIT_WRITE,0,(uint8_t*)ccc},
     {{2,characterUUID},GATT_PERMIT_READ,0,&timeProps},
-    {{16,clockUUID},GATT_PERMIT_WRITE,0,&dummy}
+    {{16,clockUUID},GATT_PERMIT_WRITE,0,&dummy},
+    {{2,characterUUID},GATT_PERMIT_READ,0,&timeProps},
+    {{16,controlUUID},GATT_PERMIT_WRITE,0,&dummy}
 };
 inline void receive(const uint8_t *p,unsigned len){
     memcpy(inbox,p,len);
@@ -47,6 +66,16 @@ inline void receive(const uint8_t *p,unsigned len){
 }
 static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16_t offset,uint8_t){
     if(id!=link || !sharing)return ATT_ERR_WRITE_NOT_PERMITTED;
+    if(a==attrs+7){
+        if(offset || !(pd[4]&CONTROL_CAP) || !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY))
+            return ATT_ERR_WRITE_NOT_PERMITTED;
+        PFIC_DisableIRQ(I2C_IRQn);
+        asm volatile("" ::: "memory");
+        bool ok=commands.input(v,n,millisNow());
+        asm volatile("" ::: "memory");
+        PFIC_EnableIRQ(I2C_IRQn);
+        return ok?SUCCESS:ATT_ERR_WRITE_NOT_PERMITTED;
+    }
     if(a==attrs+5){
         if(offset || timeSent || !(pd[4]&PHONE_TIME_CAP) ||
            !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY) ||
@@ -55,7 +84,7 @@ static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16
     }
     if(a!=attrs+3)return ATT_ERR_WRITE_NOT_PERMITTED;
     uint8_t r=GATTServApp_ProcessCCCWriteReq(id,a,v,n,offset,GATT_CLIENT_CFG_NOTIFY);
-    if(!r){part=5;dirty=true;}
+    if(!r){clearCommands();part=5;dirty=true;}
     return r;
 }
 static gattServiceCBs_t callbacks={nullptr,write,nullptr};
@@ -65,7 +94,7 @@ static void state(gapRole_States_t s,gapRoleEvent_t *e){
     if(e->gap.opcode==GAP_LINK_ESTABLISHED_EVENT && e->gap.hdr.status==SUCCESS){
         uint16_t h=e->linkCmpl.connectionHandle;
         if(!sharing || link!=INVALID_CONNHANDLE){GAPRole_TerminateLink(h);return;}
-        link=h;part=5;dirty=true;timeSent=false;setCalendar(nullptr);
+        clearCommands();link=h;part=5;dirty=true;timeSent=false;setCalendar(nullptr);
     }else if(e->gap.opcode==GAP_LINK_TERMINATED_EVENT && e->linkTerminate.connectionHandle==link){
 #ifdef SOLIS_RX_APP
         lastDisconnect=e->linkTerminate.reason;
@@ -128,6 +157,18 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame,uin
     if(now-received>2600)sharing=false;
     if(calendar[0] && (!sharing || link==INVALID_CONNHANDLE ||
        uint8_t(pd[3]-calendar[3])>1))setCalendar(nullptr);
+    if(commands.next || commands.ready){
+        if(!sharing || link==INVALID_CONNHANDLE || commands.expired(now))clearCommands();
+        else if(answered){
+            PFIC_DisableIRQ(I2C_IRQn);
+            asm volatile("" ::: "memory");
+            uint8_t reply[CONTROL_REPLY];memcpy(reply,incoming,sizeof reply);
+            answered=false;
+            asm volatile("" ::: "memory");
+            PFIC_EnableIRQ(I2C_IRQn);
+            commands.response(reply);
+        }
+    }
     bool want=sharing && link==INVALID_CONNHANDLE;
     if(want!=advertising){
         uint8_t on=want;
@@ -140,17 +181,21 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame,uin
 #ifdef SOLIS_RX_APP
         compose(body,pd,frame,update::app.running,status);
 #else
-        compose(body,pd,frame,13,status); // Standalone USB receiver v13, no IAP handoff.
+        compose(body,pd,frame,14,status); // Standalone USB receiver v14, no IAP handoff.
 #endif
         part=0;dirty=false;
     }
-    if(part==5)return;
+    if(part==5 && !commands.notify)return;
     attHandleValueNoti_t n{};
     n.handle=attrs[2].handle;n.len=20;
     n.pValue=(uint8_t*)GATT_bm_alloc(link,ATT_HANDLE_VALUE_NOTI,n.len,nullptr,0);
     if(!n.pValue)return;
-    fragment(n.pValue,body,part);
-    if(GATT_Notification(link,&n,FALSE)==SUCCESS)++part;
+    if(commands.notify)memcpy(n.pValue,commands.reply,CONTROL_REPLY);
+    else fragment(n.pValue,body,part);
+    if(GATT_Notification(link,&n,FALSE)==SUCCESS){
+        if(commands.notify)clearCommands();
+        else ++part;
+    }
     else GATT_bm_free((gattMsg_t*)&n,ATT_HANDLE_VALUE_NOTI);
 }
 #ifdef SOLIS_RX_APP

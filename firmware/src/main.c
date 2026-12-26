@@ -9,6 +9,7 @@
 #include "channel_limits.h"
 #include "port_settings.h"
 #include "incidents.h"
+#include "phone_settings.h"
 #include "thermal.h"
 #include "refresh_slice.h"
 #endif
@@ -670,6 +671,7 @@ void task_lvgl_gui_func(void *pvParameters)
 
         static uint32_t last_battery;
 #ifdef SOLIS_SERVICES
+        phone_settings_gui();
         acquisition_dispatch();
         bq_view_dispatch();
         bool had_temperature=display_feed.available;
@@ -1128,6 +1130,15 @@ static __attribute__((noinline)) void phone_poll(void){
     static bool was_on;
     uint32_t now=xTaskGetTickCount();
     bool on=bt_sharing();
+    static uint32_t checked;
+    if(on && was_on && now-checked>=350){
+        static uint8_t request[CONTROL_SIZE],response[CONTROL_REPLY];
+        checked=now;
+        memset(request,0,sizeof request);
+        if(!I2C2_ReadBytes(0x58,CONTROL_REQUEST,request,sizeof request) &&
+           !DMA1_CHANNEL5->dtcnt_bit.cnt && phone_offer(request,response))
+            I2C2_WriteBytes(0x58,CONTROL_RESPONSE,response,sizeof response);
+    }
     if(on==was_on && (!on || now-sent<1000))return;
     // Read the time for the preceding snapshot before advancing its sequence.
     if(on && was_on && now-sent<=2000){
@@ -1142,7 +1153,7 @@ static __attribute__((noinline)) void phone_poll(void){
     memset(packet,0,sizeof packet);
     packet[0]='S';packet[1]='P';packet[2]=1;packet[3]=++sequence;
     if(on){
-        packet[4]=1 | PHONE_TIME_CAP | (xt30_internal()?2:0) | (g_dc_output_on?4:0) |
+        packet[4]=1 | CONTROL_CAP | PHONE_TIME_CAP | (xt30_internal()?2:0) | (g_dc_output_on?4:0) |
             (g_dc_in_on?8:0) | (g_mppt_in_on?16:0);
         phone_u16(packet+6,SOLIS_BUILD_NUMBER);
         for(unsigned i=0;i<4;i++){
@@ -1155,7 +1166,7 @@ static __attribute__((noinline)) void phone_poll(void){
             if(g_sys_config.bq_connected && !g_bq_detect_req && bq40z80_is_online()){
                 acq_snapshot gauge;
                 acquisition_copy(GAUGE,&gauge);
-                phone_wired(packet,&gauge,xTaskGetTickCount());
+                phone_wired(packet,&gauge,xTaskGetTickCount(),g_sys_config.bq_scale);
             }
         }
     }
@@ -1290,6 +1301,7 @@ void task_i2c_hw2_func(void *pvParameters)
     while(1)
     {
 #ifdef SOLIS_SERVICES
+        phone_port_poll(0);
         limits_poll(0);
         protocols_poll(0);
 #endif
@@ -1495,6 +1507,7 @@ void task_i2c_hw3_func(void *pvParameters)
     while(1)
     {
 #ifdef SOLIS_SERVICES
+        phone_port_poll(1);
         limits_poll(1);
         protocols_poll(1);
 #endif
@@ -1627,6 +1640,7 @@ void task_i2c_sw_func(void *pvParameters)
     while(1)
     {
 #ifdef SOLIS_SERVICES
+        phone_port_poll(2);
         limits_poll(2);
         protocols_poll(2);
 #endif

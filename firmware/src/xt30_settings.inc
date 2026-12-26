@@ -30,8 +30,10 @@ static void counter_labels(lv_timer_t *timer){
     lv_obj_t *label=lv_obj_get_child(counter_key,0);
     const char *action=v.enabled?solis_tr("暂停","暫停","Pause"):solis_tr("开启","開啟","Enable");
     if(strcmp(lv_label_get_text(label),action))lv_label_set_text(label,action);
-    lv_obj_set_style_bg_color(counter_key,sol(v.enabled?ACTION:SOFT),0);
-    lv_obj_set_style_text_color(label,sol(v.enabled?WHITE:ACCENT),0);
+    lv_obj_set_style_bg_color(counter_key,sol(ready && v.enabled?ACTION:SOFT),0);
+    lv_obj_set_style_text_color(label,sol(!ready?SUB:v.enabled?WHITE:ACCENT),0);
+    lv_obj_set_style_text_color(lv_obj_get_child(counter_clear,0),
+        sol(lv_obj_has_state(counter_clear,LV_STATE_DISABLED)?SUB:INK),0);
     for(unsigned i=0;i<3;i++){
         uint64_t q=i==0?v.in_ua_ms:v.out_ua_ms;
         uint64_t w=i==0?v.in_uw_ms:v.out_uw_ms;
@@ -68,8 +70,12 @@ static void counter_ask(lv_event_t *e){
                            "Clear XT30 charge and discharge totals?"),counter_reset);
 }
 static void counter_delete(lv_event_t *e){lv_timer_del(lv_event_get_user_data(e));}
+static void show_counter(lv_event_t *e){
+    (void)e;
+    lv_obj_scroll_to_y(pane,lv_obj_get_y(lv_obj_get_parent(counter_key))-10,LV_ANIM_OFF);
+}
 static void counter_panel(void){
-    lv_obj_t *card=sheet(124,234);
+    lv_obj_t *card=sheet(meter_style()?264:124,234);
 #ifdef SOLIS_DEV_SLOT
     caption(card,solis_tr("XT30 容量积分","XT30 容量積分","XT30 capacity"),14,15,INK);
 #else
@@ -113,7 +119,44 @@ static void role_cb(lv_event_t *e){
     edit_cb(e);
 }
 #if BMS_LINK
-static lv_obj_t *share_button;
+#ifdef SOLIS_SIM
+#include "../sim/phone_view.inc"
+#else
+#include "phone_settings.h"
+#endif
+static lv_obj_t *share_button,*share_note,*binding_note;
+static void share_update(void);
+static void control_done(void){
+    share_update();
+    if(phone_binding_unsaved())
+        solis_confirm(solis_tr("保存未确认","儲存未確認","Save not verified"),
+            solis_tr("本次已停用手机控制\n请重新解绑，重启后核对","本次已停用手機控制\n請重新解綁，重啟後核對",
+                     "Phone control paused.\nRetry removal and check after restart."),NULL);
+}
+static void control_accept(void){
+    phone_accept();
+    control_done();
+    if(!phone_bound() && !phone_binding_unsaved())
+        solis_confirm(solis_tr("配对请求已失效","配對請求已失效","Pairing expired"),
+            solis_tr("请在小程序重新申请绑定，再核对新配对码。","請在小程式重新申請綁定，再核對新配對碼。",
+                     "Request pairing again and check the new code."),NULL);
+}
+static void control_revoke(void){phone_revoke();control_done();}
+static void control_cb(lv_event_t *e){
+    (void)e;
+    unsigned code;
+    if(phone_bound() || phone_binding_unsaved()){
+        solis_confirm(solis_tr("解除手机绑定","解除手機綁定","Remove phone"),
+            solis_tr("原手机将无法再修改端口参数","原手機將無法再修改連接埠參數","Revoke this phone's control access?"),control_revoke);
+    }else if(phone_pending(&code)){
+        char text[96];
+        lv_snprintf(text,sizeof text,solis_tr("请核对手机上的配对码\n%08u","請核對手機上的配對碼\n%08u","Check this code on your phone\n%08u"),code);
+        action_dialog(solis_tr("允许修改端口参数","允許修改連接埠參數","Allow port changes"),text,control_accept,ACTION);
+    }else{
+        solis_confirm(solis_tr("手机控制","手機控制","Phone control"),
+            solis_tr("请开启手机查看，再从小程序发起绑定","請開啟手機查看，再從小程式發起綁定","Enable sharing and request pairing in Solis."),NULL);
+    }
+}
 static void share_update(void){
     bool share_display=bt_sharing();
     lv_obj_t *label=lv_obj_get_child(share_button,0);
@@ -121,6 +164,16 @@ static void share_update(void){
         solis_tr("开启","開啟","Enable"));
     lv_obj_set_style_bg_color(share_button,sol(share_display?ACTION:SOFT),0);
     lv_obj_set_style_text_color(label,sol(share_display?WHITE:ACCENT),0);
+    if(share_note){
+        lv_label_set_text(share_note,share_display?
+            solis_tr("附近手机可查看","附近手機可查看","Visible nearby"):
+            solis_tr("共享已关闭","共享已關閉","Sharing off"));
+        lv_label_set_text(binding_note,phone_binding_unsaved()?
+            solis_tr("保存未确认","儲存未確認","Check pairing"):phone_bound()?
+            solis_tr("已绑定","已綁定","Paired"):
+            solis_tr("未绑定","未綁定","Not paired"));
+        lv_obj_set_style_text_color(binding_note,sol(phone_binding_unsaved()?DANGER:SUB),0);
+    }
 }
 static void share_set(bool on){
     bt_share(on);
@@ -132,26 +185,30 @@ static void share_start(void){share_set(true);}
 static void share_cb(lv_event_t *e){
     (void)e;
     if(bt_sharing()){share_set(false);return;}
-    solis_confirm(solis_tr("开启手机查看","開啟手機查看","Share readings"),
+    action_dialog(solis_tr("开启手机查看","開啟手機查看","Share readings"),
                   solis_tr("附近手机可查看数据，重启后保持开启","附近手機可查看資料，重啟後保持開啟",
-                           "Nearby phones can read data until you turn this off."),share_start);
+                           "Nearby phones can read data until you turn this off."),share_start,ACTION);
 }
 #endif
 static void advanced_page(void){
     xt30_draft=xt30_internal();
-    lv_obj_t *group=sheet(0,114);
+    bool compact=BMS_LINK && meter_style();
+    lv_obj_t *group=sheet(0,compact?122:114);
     caption(group,solis_tr("XT30 用途","XT30 用途","XT30 role"),15,14,INK);
+#if BMS_LINK
+    if(compact)key(group,190,4,134,40,solis_tr("容量积分","容量積分","Totals"),SOFT,ACCENT,show_counter,0);
+#endif
     const char *titles[]={solis_tr("外部端口","外部連接埠","External port"),
                           solis_tr("内置电源","內置電源","Internal battery")};
     for(int i=0;i<2;i++){
-        roles[i]=key(group,10+i*160,51,154,50,titles[i],SOFT,INK,role_cb,i);
+        roles[i]=key(group,10+i*160,compact?48:51,154,compact?44:50,titles[i],SOFT,INK,role_cb,i);
         if(g_vc_state.recording)lv_obj_add_state(roles[i],LV_STATE_DISABLED);
     }
     const int h=BMS_LINK?114:100;
 #if BMS_LINK
     counter_panel();
 #endif
-    lv_obj_t *info=sheet(BMS_LINK?454:124,h);
+    lv_obj_t *info=sheet(compact?508:BMS_LINK?454:124,h);
     caption(info,solis_tr("顶部功率","頂部功率","IN / OUT"),13,h/4-11,SUB);
     caption(info,solis_tr("电池电流","電池電流","Pack current"),13,3*h/4-11,SUB);
     sample_box(info,13,h/2,308,1,0,sol(LINE));
@@ -159,12 +216,22 @@ static void advanced_page(void){
     lv_obj_align(counted,LV_ALIGN_RIGHT_MID,-13,-h/4);
     source=caption(info,"",0,0,INK);
     lv_obj_align(source,LV_ALIGN_RIGHT_MID,-13,h/4);
-    role_hint=caption(pane,"",0,0,SUB);
-    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,BMS_LINK?582:234);
+    role_hint=caption(compact?group:pane,"",0,0,SUB);
+    lv_obj_align(role_hint,LV_ALIGN_TOP_MID,0,compact?96:BMS_LINK?582:234);
 #if BMS_LINK
-    lv_obj_t *row=sheet(368,76);
-    caption(row,solis_tr("手机查看","手機查看","Phone access"),15,27,INK);
-    share_button=key(row,180,14,142,48,"",SOFT,ACCENT,share_cb,0);
+    share_note=binding_note=NULL;
+    lv_obj_t *row=sheet(compact?130:368,compact?124:76);
+    caption(row,solis_tr("手机查看","手機查看","Phone access"),15,compact?9:27,INK);
+    share_button=key(row,180,compact?7:14,142,48,"",SOFT,ACCENT,share_cb,0);
+    if(compact){
+        share_note=sample_text(row,"",&meter_14,sol(SUB));
+        lv_obj_set_pos(share_note,15,33);
+        sample_box(row,13,61,308,1,0,sol(LINE));
+        binding_note=sample_text(row,"",&meter_14,sol(SUB));
+        lv_obj_set_pos(binding_note,15,95);
+    }else row=sheet(620,76);
+    caption(row,solis_tr("手机控制","手機控制","Phone control"),15,compact?71:27,INK);
+    key(row,180,compact?69:14,142,48,solis_tr("管理绑定","管理綁定","Manage"),SOFT,ACCENT,control_cb,0);
     share_update();
 #endif
     role_labels();

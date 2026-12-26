@@ -1,8 +1,10 @@
 # PD300 蓝牙接收端 · ESP32-C3
 
-ESP32-C3 可替代 CH582F 接在 PD300 的 C/D/G 接口。它作为蓝牙主机搜索并连接一块保护板，同时作为从机向手机提供 Solis 通知服务。手机查看与保护板的有线、蓝牙选择相互独立。微信小程序可读取监测数据、同步时间并单独升级 C3 应用。
+ESP32-C3 可替代 CH582F 接在 PD300 的 C/D/G 接口。它作为蓝牙主机搜索并连接一块保护板，同时作为从机向手机提供 Solis 通知服务。手机查看与保护板的有线、蓝牙选择相互独立。微信小程序可读取监测数据、同步时间、绑定后设置 USB 端口并单独升级 C3 应用。
 
-[Beta 6 首刷教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [后续蓝牙升级](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ota)
+[Beta 8 首刷教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [后续蓝牙升级](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ota)
+
+Beta 8 配套 v16 增加微信端口设置，与 CH582F v14 共用 3045 和 0xAA / 0xAB，需主板 +100 和小程序 1.4.0。新链路尚待装机验证。
 
 Beta 6 配套 v15 新增[蚂蚁 BLE 只读支持](../../docs/ant-ble.md)，与锂安、BQ 共用接收端，配套主板 +94。
 
@@ -73,12 +75,12 @@ python3 power.py --bms 38065 --seconds 45
 
 首次迁移先核对板型和备份全片。4 MB 布局中引导位于 0，分区表 0x8000，A 0x290000，B 0x330000，NVS 0x3E0000，OTA 状态 0x3F0000。使用构建目录的 flash_args 完整安装，包含空白 OTA 状态。日常更新请用签名 OTA，勿把完整安装命令当日常更新，勿只刷固定偏移。每个应用限制 640 KiB。
 
-在本目录运行 `bash test.sh` 可离线检查主板接管、帧校验、锂安请求、均衡状态和时间包。加载 ESP-IDF v5.1.4 环境后构建。签发脚本使用 Python cryptography 40+。下面以 v15 为例，发布时递增版本并更新说明。
+在本目录运行 `bash test.sh` 可离线检查主板接管、帧校验、锂安请求、均衡状态和时间包。加载 ESP-IDF v5.1.4 环境后构建。签发脚本使用 Python cryptography 40+。下面以 v16 为例，发布时递增版本并更新说明。
 
 ```sh
 python3 ../mono_source.py
-idf.py -DSOLIS_C3_LOOPBACK=OFF -DPROJECT_VER=14 build
-python3 pack.py --image build/solis_c3.bin --output build/Solis-C3-v15.sota --wechat --notes '新增蚂蚁 BLE 保护板只读支持，保留锂安和 BQ40。请先升级 PD300 至 +94 或更新版本，再切换保护板。'
+idf.py -DSOLIS_C3_LOOPBACK=OFF -DPROJECT_VER=16 build
+python3 pack.py --image build/solis_c3.bin --output build/Solis-C3-v16.sota --wechat --notes '新增手机端口设置，需搭配 PD300 Beta 8 +100。'
 ```
 
 签发密钥默认在本机 ~/.config/solis/c3-ota.key，权限 0600。私钥须独立安全备份，禁止提交或放入小程序。固件只包含 main/ota_public.h。已部署设备不能用新密钥直接签发。--init 仅用于未配置公钥的新项目。--wechat 会生成 c3-release.js 与 c3-image.js，随小程序打包。小程序不会自动获取 GitHub 上的新版本。

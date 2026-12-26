@@ -8,6 +8,7 @@
 #include "sys_config.h"
 #include <string.h>
 #ifndef SOLIS_SIM
+#include "settings_layout.h"
 #include "at32f435_437_board.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -30,10 +31,9 @@ static mailbox boxes[3];
 #ifndef SOLIS_SIM
 // Aligned and versioned. Preserve V7, limits and BT pairing offsets. Avoid
 // implicit struct padding in the checksum or borrowing bytes from the SDK.
-#define POLICY_ADDR (SYS_CONFIG_FLASH_ADDR + sizeof(sys_config_t) + 24u + LA_RECORD)
 #define POLICY_TAG 0x31505253u
 typedef struct { uint32_t tag, words[3][3], crc; } policy_image;
-_Static_assert((POLICY_ADDR%4)==0 && POLICY_ADDR+sizeof(policy_image)<=SYS_CONFIG_FLASH_ADDR+2048,"config size");
+_Static_assert(sizeof(policy_image)==POLICY_RECORD && POLICY_RECORD==PHONE_RECORD,"policy storage size");
 static uint32_t image_crc(const policy_image *image)
 {
     const uint8_t *b=(const uint8_t *)image;
@@ -48,7 +48,13 @@ static uint32_t image_crc(const policy_image *image)
 void protocols_load(void)
 {
     policy_image image;
-    memcpy(&image,(const void *)POLICY_ADDR,sizeof image);
+    memcpy(&image,(const void *)POLICY_ADDRESS,sizeof image);
+    // The pre-Beta-8 feature preview used the later phone slot. Import
+    // only into a blank destination. Persist on the next normal save.
+    const uint8_t *raw=(const uint8_t *)&image;
+    unsigned n=0;
+    while(n<sizeof image && raw[n]==0xff)n++;
+    if(n==sizeof image)memcpy(&image,(const void *)PHONE_ADDRESS,sizeof image);
     bool valid=image.tag==POLICY_TAG && image.crc==image_crc(&image);
     for(unsigned i=0;i<3;i++){
         uint32_t *w=image.words[i];
@@ -78,7 +84,7 @@ void protocols_store(void)
     for(unsigned i=0;i<sizeof image;i+=4){
         uint32_t word;
         memcpy(&word,(uint8_t *)&image+i,4);
-        flash_word_program(POLICY_ADDR+i,word);
+        flash_word_program(POLICY_ADDRESS+i,word);
     }
 }
 #else
@@ -145,6 +151,20 @@ static port_policy merge(port_policy old,port_policy edit)
     if(edit.mask&RULE_BIT(RULE_CEILING))old.ceiling_v=edit.ceiling_v;
     return old;
 }
+
+#ifndef SOLIS_SIM
+// The bus owner is the sole writer. The caller commits the legacy flags
+// and this shadow together, after readback, under the same lock.
+port_policy protocols_saved(unsigned i){return boxes[i].saved;}
+void protocols_sync_saved(unsigned i,port_policy patch){
+    mailbox *m=&boxes[i];
+    patch.mask&=m->saved.mask;
+    patch.enabled&=patch.mask;
+    if(!patch.mask)return;
+    m->saved=merge(m->saved,patch);
+    power_policy(i,POLICY_STAGE,&m->saved,NULL);
+}
+#endif
 
 void protocols_poll(unsigned i)
 {

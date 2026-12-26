@@ -1,0 +1,10 @@
+{
+  "light": {
+    "pageBackground": "#f3f6f5",
+    "navText": "black"
+  },
+  "dark": {
+    "pageBackground": "#0b1112",
+    "navText": "white"
+  }
+}
