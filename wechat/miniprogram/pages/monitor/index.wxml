@@ -3,7 +3,7 @@
     <view class="intro">
       <view class="brand">S O L I S　 /　 PD300</view>
       <view class="headline">连接你的 PD300</view>
-      <view class="sub">在手机上查看端口功率与电芯状态</view>
+      <view class="sub">查看电芯状态，设置各路 USB 功率</view>
       <view class="board">
         <view class="lcd"><text>PD300</text><view class="trace"></view></view>
         <view wx:for="{{3}}" wx:key="*this" class="plug"><view></view></view>
@@ -56,8 +56,8 @@
       </view>
       <view class="panel ports">
         <view class="line"><text class="heading">端口状态</text><text class="quiet">DC {{reading.dc}}　MPPT {{reading.mppt}}</text></view>
-        <view wx:for="{{reading.ports}}" wx:key="name" class="row port">
-          <view class="portName">{{item.name}}</view>
+        <view wx:for="{{reading.ports}}" wx:key="name" class="row port" bindtap="portTap" data-index="{{index}}">
+          <view class="portName">{{item.name}}<text wx:if="{{index<3}}" class="chevron"> ›</text></view>
           <text class="badge {{item.tone}}">{{item.state}}</text>
           <view class="detail">
             <view>{{item.protocol}}</view>
@@ -91,6 +91,56 @@
         <view class="line foot"><text>剩余 / 满充容量</text><text>{{reading.pack.left}} / {{reading.pack.full}} mAh</text></view>
       </view>
     </block>
+    <block wx:elif="{{tab==='settings'}}">
+      <view class="row portsNav">
+        <button wx:for="{{portNames}}" wx:key="*this" class="portPick {{port===index?'picked':''}}" data-index="{{index}}" bindtap="portTap" disabled="{{sending}}">{{item}}</button>
+      </view>
+      <view class="line remote">
+        <text class="quiet">{{controlNote || '机身已绑定 · 可修改'}}</text>
+        <button wx:if="{{!sending}}" class="link" bindtap="refreshPort">重读</button>
+      </view>
+      <view wx:if="{{code}}" class="panel code">{{code}}</view>
+      <button wx:elif="{{limits && !bound && !sending}}" class="action bind" bindtap="pairPhone">绑定这台手机</button>
+      <block wx:if="{{limits}}">
+        <view class="line livePort"><text>{{portNames[port]}} · {{reading.ports[port].state}}</text><text wx:if="{{reading.ports[port].volts!=='—'}}">{{reading.ports[port].volts}} V　{{reading.ports[port].amps}} A　{{reading.ports[port].watts}} W</text></view>
+        <view wx:if="{{port===2 && (reading.dc!=='关闭' || reading.mppt==='开启')}}" class="notice">USB3 与 DC 共用通道，修改前请先关闭 DC 和 MPPT。</view>
+        <view class="panel editor">
+          <view class="line"><text class="heading">功率上限</text><text class="quiet">1–100 W</text></view>
+          <block wx:for="{{limits}}" wx:key="name" wx:for-index="i" wx:for-item="field">
+            <view wx:if="{{i===2}}" class="line divider">
+              <text class="heading">端口电流 · IBUS</text>
+              <button class="mode {{autoBus?'activeMode':''}}" disabled="{{!canEdit || sending}}" bindtap="setAuto">{{autoBus?'协议自动':'手动限流'}} ⇄</button>
+            </view>
+            <view wx:if="{{i===2 && !autoBus}}" class="quiet">输入 0.20–5.00 A，输出 0.20–7.00 A，步进 0.05 A</view>
+            <view wx:if="{{i===4}}" class="line divider"><text class="heading">电池电流 · IBAT</text><text class="quiet">单路 0.1–9 A</text></view>
+            <view wx:if="{{i<2 || i>3 || !autoBus}}" class="line ctrlField">
+              <text>{{field.name}}</text>
+              <view class="row">
+                <input type="digit" maxlength="5" class="numField" data-i="{{i}}" value="{{field.value}}" bindinput="editField" disabled="{{!canEdit || sending}}" />
+                <text class="unit">{{field.unit}}</text>
+              </view>
+            </view>
+            <view wx:if="{{i<2}}" class="row presets">
+              <button wx:for="{{watts}}" wx:key="*this" data-i="{{i}}" data-w="{{item}}" class="preset {{field.value==item?'chosen':''}}" disabled="{{!canEdit || sending}}" bindtap="preset">{{item}}</button>
+            </view>
+          </block>
+          <view class="quiet explain">限流按单路计算。实际功率由协议、负载和机身保护共同决定。</view>
+          <view wx:if="{{canEdit}}" class="line controls">
+            <button class="link" bindtap="resetLimits" disabled="{{sending}}">恢复默认限额</button>
+            <button class="action commit" bindtap="saveLimits" disabled="{{sending}}">{{sending?'核对中…':'保存限额'}}</button>
+          </view>
+        </view>
+        <view class="panel protocols">
+          <view class="heading">{{port===2?'端口模式':'充电协议与模式'}}</view>
+          <block wx:for="{{toggles}}" wx:key="name">
+            <button wx:if="{{port!==2 || index===5}}" class="line flip" data-i="{{index}}" bindtap="togglePort" disabled="{{!canEdit || sending}}" aria-label="{{item.name}} {{item.on?'已开':'已关'}}">
+              <text>{{item.name}}</text><view class="track {{item.on?'enabled':''}}"><view></view></view>
+            </button>
+          </block>
+          <view class="quiet explain">{{port===2?'USB3 不提供协议开关。':'关闭 PD 会同时关闭 PPS。'}}小电流模式以芯片当前状态为准。</view>
+        </view>
+      </block>
+    </block>
     <block wx:else>
       <view class="panel info">
         <view class="heading">设备信息</view>
@@ -121,8 +171,11 @@
       <button class="tab {{tab==='monitor'?'selected':''}}" data-tab="monitor" bindtap="selectTab" role="tab" aria-selected="{{tab==='monitor'}}">
         <view class="meterIcon"><view></view><view></view><view></view></view>实时监测
       </button>
+      <button class="tab {{tab==='settings'?'selected':''}}" data-tab="settings" bindtap="selectTab" role="tab" aria-selected="{{tab==='settings'}}">
+        <view class="tuneIcon"><view></view><view></view></view>参数设置
+      </button>
       <button class="tab {{tab==='device'?'selected':''}}" data-tab="device" bindtap="selectTab" role="tab" aria-selected="{{tab==='device'}}">
-        <view class="deviceIcon"><view></view></view>设备<text wx:if="{{upgrading}}"> · {{progress}}%</text>
+        <view class="deviceIcon"><view></view></view>{{upgrading?'升级':'设备管理'}}<text wx:if="{{upgrading}}"> · {{progress}}%</text>
       </button>
     </view>
   </block>

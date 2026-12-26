@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-// Local civil time, YY since 2000. The only phone-to-mainboard message.
+// Local civil time, YY since 2000. Independent of signed settings.
 enum { PHONE_TIME_SIZE=12, PHONE_TIME_CAP=64, PHONE_TIME_REG=0xa9 };
 static inline int calendar_valid(const uint8_t *p){
     static const uint8_t days[]={31,28,31,30,31,30,31,31,30,31,30,31};

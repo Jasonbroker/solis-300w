@@ -113,6 +113,24 @@ static void role_cb(lv_event_t *e){
     edit_cb(e);
 }
 #if BMS_LINK
+#if defined(SOLIS_SERVICES) && !defined(SOLIS_SIM)
+#include "phone_settings.h"
+static void control_cb(lv_event_t *e){
+    (void)e;
+    unsigned code;
+    if(phone_bound()){
+        solis_confirm(solis_tr("解除手机绑定","解除手機綁定","Remove phone"),
+            solis_tr("原手机将无法再修改端口参数","原手機將無法再修改連接埠參數","Revoke this phone's control access?"),phone_revoke);
+    }else if(phone_pending(&code)){
+        char text[96];
+        lv_snprintf(text,sizeof text,solis_tr("请核对手机上的配对码\n%08u","請核對手機上的配對碼\n%08u","Check this code on your phone\n%08u"),code);
+        solis_confirm(solis_tr("允许修改端口参数","允許修改連接埠參數","Allow port changes"),text,phone_accept);
+    }else{
+        solis_confirm(solis_tr("手机控制","手機控制","Phone control"),
+            solis_tr("请开启手机查看，再从小程序发起绑定","請開啟手機查看，再從小程式發起綁定","Enable sharing and request pairing in Solis."),NULL);
+    }
+}
+#endif
 static lv_obj_t *share_button;
 static void share_update(void){
     bool share_display=bt_sharing();
@@ -166,6 +184,11 @@ static void advanced_page(void){
     caption(row,solis_tr("手机查看","手機查看","Phone access"),15,27,INK);
     share_button=key(row,180,14,142,48,"",SOFT,ACCENT,share_cb,0);
     share_update();
+#if defined(SOLIS_SERVICES) && !defined(SOLIS_SIM)
+    row=sheet(620,76);
+    caption(row,solis_tr("手机控制","手機控制","Phone control"),15,27,INK);
+    key(row,180,14,142,48,solis_tr("管理绑定","管理綁定","Manage"),SOFT,ACCENT,control_cb,0);
+#endif
 #endif
     role_labels();
 }

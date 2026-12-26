@@ -18,7 +18,10 @@ def check(slot, startup=None):
     def call(name,*args):
         for r,v in zip(REGS,args):u.reg_write(r,v)
         u.reg_write(UC_ARM_REG_LR,EXIT|1)
-        execute(u,s[name])
+        if startup=='phone':
+            u.emu_start(s[name]|1,EXIT,count=20000000)
+            assert u.reg_read(UC_ARM_REG_PC)==EXIT,name
+        else:execute(u,s[name])
         return u.reg_read(UC_ARM_REG_R0)
     # Model the SW1 repeated-START window. The MCU's prepared DMA path
     # accepts at most eight bytes. A completed transfer still needs both
@@ -41,7 +44,7 @@ def check(slot, startup=None):
         if op=='solis_sw6306_sample':
             samples.append(b)
         elif op=='flash_word_program':
-            assert FLASH<=a<FLASH+24+32
+            assert (FLASH-68 if startup=="phone" else FLASH)<=a<FLASH+24+32+44
             put(cpu,a,b)
         elif isinstance(op,tuple):
             i,read=op
@@ -49,7 +52,7 @@ def check(slot, startup=None):
             reg=bus[i]
             if read:
                 cpu.mem_write(c,bytes(reg[b:b+n]))
-                if i==1 and startup=='delayed' and b in (42,64,72):
+                if i==1 and (startup=='phone' or (startup=='delayed' and b in (42,64,72))):
                     h2=h+128
                     cpu.mem_write(h2,struct.pack('<8I',port+0x400,c,n,5,1,0,rx,rx+20))
                     put(cpu,port+0x404,0x02000478 | n<<16)
@@ -79,6 +82,8 @@ def check(slot, startup=None):
                 fail.pop(0)
                 ret=1
             else:
+                if b==0x28 and startup=='phone':
+                    reg[0x12]=cpu.mem_read(c,1)[0]&2
                 writes.append(b)
                 if not (startup in ('ignored','delayed') and b==8):
                     reg[b:b+n]=cpu.mem_read(c,n)
@@ -89,6 +94,8 @@ def check(slot, startup=None):
     for name in ('flash_word_program','vTaskSuspendAll','xTaskResumeAll',
                  'DC_Dst_Trigger_Enable','DC_Dst_Trigger_Disable','xTaskGetTickCount'):
         hook(s[name],name)
+    if startup=='phone':
+        for name in ('flash_lock','flash_unlock','flash_sector_erase'):hook(s[name],name)
     devices=[s['SW6306_Dev'+n] for n in '123']
     for i,d in enumerate(devices):
         for j in range(2):hook(word(u,d+4+j*4),(i,j))
@@ -105,6 +112,11 @@ def check(slot, startup=None):
         return word(u,counters()+15*4)
     call('sw1_bind_limit_reads')
     call('limits_load')
+    if startup=='phone':
+        for base in (0x1ffff000,0xe0042000,0x40002000,0x40007000):
+            u.mem_map(base,4096)
+        from test_phone_settings import exercise
+        return exercise(u,s,call,bus,writes)
     if startup:
         # Empty simulated MCU system memory. Run the actual linked converter.
         for base in (0x1ffff000,0xe0042000,0x40002000,0x40007000):

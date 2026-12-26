@@ -61,7 +61,7 @@ function decode(bytes) {
       }
     }
   }
-  return {seq:bytes[3],fw:u(6),rx:d.getUint32(74),clock:!!(flags&64),internal:!!(flags&2),dc:flags&4?'输出':flags&8?'输入':'关闭',
+  return {seq:bytes[3],fw:u(6),rx:d.getUint32(74),control:!!(flags&128),clock:!!(flags&64),internal:!!(flags&2),dc:flags&4?'输出':flags&8?'输入':'关闭',
     mppt:flags&16?'开启':'关闭',ports,pack}
 }
 function assembler() {

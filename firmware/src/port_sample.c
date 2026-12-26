@@ -155,6 +155,13 @@ static void set_clock(i2c_type *port,uint32_t clk)
     i2c_enable(port,TRUE);
 }
 
+#ifdef SOLIS_SERVICES
+// Extra DMA checks are scoped to the phone request in the owning task.
+static bool control_read[2];
+void port_control_read(unsigned i,bool active){
+    if(i<2)control_read[i]=active;
+}
+#endif
 static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
     const uint32_t stock=0x80504c4e;
@@ -171,7 +178,7 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     r->complete=false;
     bool verify=reg==0x31;
 #ifdef SOLIS_SERVICES
-    if((!bus && (starting || reg==8)) || reg==0x40 || reg==0x48 || reg==0x2a)verify=true;
+    if(control_read[bus] || (!bus && (starting || reg==8)) || reg==0x40 || reg==0x48 || reg==0x2a)verify=true;
 #endif
     r->pending=verify?buf:NULL;
     r->expected=len;
@@ -229,6 +236,8 @@ static uint8_t read_sw1_limits(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len
 #endif
         return rc;
     }
+    if(control_read[0] && addr==0x78 && len<=8 && reg!=0x40)
+        return read_sample(0,addr,reg,buf,len);
     if(addr!=0x78 || reg!=0x40 || (len!=1 && len!=16))
         return I2C2_ReadBytes(addr,reg,buf,len);
     for(unsigned offset=0;offset<len;offset+=8){
@@ -398,6 +407,13 @@ static void sample_context(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,uin
     }
     p[15]=diag[5+3*bus][2];
     diag[5+3*bus][0]=0x38305753;
+}
+#endif
+
+#ifdef SOLIS_SERVICES
+uint8_t sw2_control_read(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len){
+    if(addr==0x78 && len<=8)return read_sample(1,addr,reg,buf,len);
+    return I2C3_ReadBytes(addr,reg,buf,len);
 }
 #endif
 

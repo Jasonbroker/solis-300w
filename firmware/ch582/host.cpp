@@ -12,7 +12,7 @@
 
 namespace {
 #ifdef SOLIS_RX_PHONE
-uint8_t target[10],pending[12],control[76],frame[la::report],tx[la::list],reg;
+uint8_t target[10],pending[12],control[76],frame[la::report],tx[CONTROL_SIZE],reg;
 #else
 uint8_t target[10],pending[12],control[LA_CMD],frame[la::report],tx[la::list],reg;
 #endif
@@ -71,6 +71,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
         R16_I2C_CTRL1|=RB_I2C_PE;
         sending=false;
 #ifdef SOLIS_RX_PHONE
+        if(reg==CONTROL_RESPONSE && rx==1+CONTROL_REPLY)phone::answer(control);
         if(reg==0xa6 && (rx==41 || rx==77)) phone::receive(control,rx-1);
 #endif
 #ifdef SOLIS_RX_APP
@@ -96,6 +97,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
             ++reads;pos=0;
             memset(tx,0xff,sizeof tx);
 #ifdef SOLIS_RX_PHONE
+            if(reg==CONTROL_REQUEST && rx==1 && phone::commands.ready)memcpy(tx,phone::commands.request,CONTROL_SIZE);
             if(reg==PHONE_TIME_REG && rx==1)memcpy(tx,phone::calendar,PHONE_TIME_SIZE);
 #endif
 #ifdef SOLIS_RX_APP

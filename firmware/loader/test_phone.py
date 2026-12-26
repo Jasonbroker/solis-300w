@@ -39,12 +39,15 @@ def board(slot=1):
         a,b,c,d = (u.reg_read(r) for r in REGS)
         if what=='flash_sector_erase':
             assert a==flash
-            u.mem_write(a,bytes([255])*(92+32))
+            u.mem_write(a,bytes([255])*(92+32+44))
         elif what=='flash_word_program':
-            assert flash<=a<flash+92+32
+            assert flash<=a<flash+92+32+44
             put(u,a,b)
         elif what in ('flash_lock','flash_unlock'):
             pass
+        elif what=='I2C2_ReadBytes' and b==0xaa:
+            assert a==0x58 and d==76
+            u.mem_write(c,bytes(76))
         elif what=='I2C2_ReadBytes':
             assert (a,b,d)==(0x58,0xa9,12)
             u.mem_write(c,clock_packet(packets[0][3]) if len(packets)==1 else b'\xff'*12)
@@ -226,11 +229,11 @@ def receiver(slot, packets):
     if slot is None or receiver_version(slot)>=12:
         callback=next(v for k,v in sym.items() if k.startswith('_ZN5phoneL5writeE'))
         sample=clock_packet(packets[0][3])
-        def clock_write(data,conn=7):
+        def clock_write(data,conn=7,attr=5):
             u.mem_write(ram+0x6000,data)
             for reg,value in zip((UC_RISCV_REG_A0,UC_RISCV_REG_A1,UC_RISCV_REG_A2,
                                   UC_RISCV_REG_A3,UC_RISCV_REG_A4,UC_RISCV_REG_A5),
-                                 (conn,field('attrs')+5*16,ram+0x6000,len(data),0,0)):
+                                 (conn,field('attrs')+attr*16,ram+0x6000,len(data),0,0)):
                 u.reg_write(reg,value)
             run(u,callback,stop)
             return u.reg_read(UC_RISCV_REG_A0)
@@ -243,6 +246,29 @@ def receiver(slot, packets):
         assert bytes(u.mem_read(sym['_ZN12_GLOBAL__N_12txE'],12))==sample
         u.mem_write(0x40004818,b'\0\0')
         print(name,'WeChat local date, subscription, connection, CRC, single write and A9 mailbox OK')
+    if slot is None:
+        # Exercise ATT, CDG request and response, then notification on 3042.
+        if 'TMOS_GetSystemClock' in sym:
+            tm=sym['TMOS_GetSystemClock']
+            u.hook_add(UC_HOOK_CODE,hook,'clock',begin=tm,end=tm)
+            u.ctl_flush_tb()
+        body=bytes([1,76,2])+bytes(71)
+        body+=binascii.crc_hqx(body,0).to_bytes(2,'big')
+        for j in range(4):
+            assert not clock_write(bytes([j])+body[j*19:j*19+19],attr=7)
+        irq(2);irq(64,0xaa)
+        u.mem_write(0x40004818,bytes([4,0]))
+        irq(2)
+        assert bytes(u.mem_read(sym['_ZN12_GLOBAL__N_12txE'],76))==body
+        u.mem_write(0x40004818,bytes(2))
+        reply=b'SC'+bytes([76,128])+bytes(14)
+        reply+=binascii.crc_hqx(reply,0).to_bytes(2,'big')
+        irq(2)
+        for v in bytes([0xab])+reply:irq(64,v)
+        irq(16)
+        tick(300)
+        assert notices.pop()==reply
+        print(name,'Control 3045 / AA / AB / 3042 OK')
     write(packets[0])
     tick(2600)
     assert not closed
@@ -301,7 +327,7 @@ def receiver(slot, packets):
     return b''.join(notices)
 
 
-def decode(a,rx_version=13):
+def decode(a,rx_version=14):
     build, = re.findall(r'^#define SOLIS_BUILD_NUMBER (\d+)$',
                         (ROOT/'src/solis.h').read_text(),re.MULTILINE)
     subprocess.run(['node','-e',"""

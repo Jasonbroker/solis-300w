@@ -46,6 +46,8 @@ static inline uint32_t poll_advance(port_clock_t *c,uint32_t now)
 
 #ifdef SOLIS_SERVICES
 void sw1_bind_limit_reads(void);
+void port_control_read(unsigned i,bool active);
+uint8_t sw2_control_read(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len);
 uint8_t sw1_start(void);
 #ifdef SOLIS_DEV_SLOT
 enum { SW_PROTOCOL_PAGE=11, SW_DIAG_PAGES=SW_PROTOCOL_PAGE+3 };

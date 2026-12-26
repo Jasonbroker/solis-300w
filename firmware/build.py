@@ -161,7 +161,7 @@ if beta:
         from mono_source import crypto
         mono=crypto()
         flags.append('-I'+str(mono))
-        sources.append(mono/'monocypher.c')
+        sources.extend([mono/'monocypher.c',mono/'optional/monocypher-ed25519.c',Path('service/phone_settings.c')])
         variant='power-core-services'
         flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
         sources.extend([Path('src/bms_link.c'),Path('src/wall_clock.c'),Path('service/acquisition.c'),Path('service/xt30_counter.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])

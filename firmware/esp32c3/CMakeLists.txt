@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 set(IDF_TARGET esp32c3)
 set(COMPONENTS main)
-set(PROJECT_VER "15" CACHE STRING "Solis C3 firmware version")
+set(PROJECT_VER "16" CACHE STRING "Solis C3 firmware version")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(solis_c3)

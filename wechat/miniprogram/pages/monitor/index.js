@@ -2,7 +2,8 @@ const {release} = require('../../ota')
 const Monitor = require('../../ble')
 const {display,demo} = require('../../view')
 Page({
-  data: {release,tab:'monitor',c3:false,upgrading:false,stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
+  ...require("../../settings-page").methods,
+  data: {release,portNames:['USB1','USB2','USB3'],watts:[18,30,45,65,100],port:0,sending:false,tab:'monitor',c3:false,upgrading:false,stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
     ticks:Array.from({length:50},(_,i)=>i)},
   onShow() {
     if (this.data.stage==='home' && !this.data.permission) this.start(true)
@@ -16,7 +17,7 @@ Page({
     }
     if (!this.ble) this.ble=new Monitor(wx, patch=>{
       if (patch.snapshot !== undefined) {
-        if (!patch.snapshot) patch.tab='monitor'
+        if (!patch.snapshot) Object.assign(patch,{tab:'monitor',limits:null,sending:false,code:''})
         patch.reading=patch.snapshot ? display(patch.snapshot) : null
         delete patch.snapshot
       }
@@ -28,8 +29,9 @@ Page({
   connect(e) { this.ble.connect(e.currentTarget.dataset.id) },
   selectTab(e) {
     const tab=e.currentTarget.dataset.tab
-    if (!this.data.reading || !['monitor','device'].includes(tab) || this.data.tab===tab) return
+    if (!this.data.reading || this.data.sending || (tab==='settings' && this.data.upgrading) || !['monitor','device','settings'].includes(tab) || this.data.tab===tab) return
     this.setData({tab})
+    if(tab==='settings')this.refreshPort()
     if (wx.pageScrollTo) wx.pageScrollTo({scrollTop:0,duration:0})
   },
   upgrade() {

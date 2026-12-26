@@ -107,3 +107,42 @@ button::after {border:0}
   .rail {background:#304340}
   .fill {background:#64d9b4}
 }
+.chevron {color:#819b94;font-weight:400}
+.tuneIcon {width:34rpx;margin-right:14rpx}
+.tuneIcon view {position:relative;height:4rpx;border-radius:5rpx;background:currentColor;margin:10rpx 0}
+.tuneIcon view::before {content:"";position:absolute;left:7rpx;top:-5rpx;height:14rpx;width:6rpx;border-radius:3rpx;background:currentColor}
+.tuneIcon view:last-child::before {left:21rpx}
+.portsNav {background:#dfeae6;border-radius:22rpx;padding:7rpx}
+.portPick {flex:1;line-height:68rpx;font-size:29rpx;font-weight:600;border-radius:17rpx}
+.picked,.chosen,.enabled {background:#116153;color:white}
+.remote {min-height:80rpx;gap:18rpx}
+.remote .link {flex-shrink:0}
+.bind,.editor,.code {margin-top:0}
+.code {text-align:center;font-size:52rpx;letter-spacing:7rpx;font-weight:600}
+.code,.bind {margin-bottom:16rpx}
+.divider {margin:30rpx 0 8rpx;border-top:1px solid #e7eeeb;padding-top:28rpx}
+.ctrlField {height:82rpx;font-size:28rpx}
+.numField {font-size:34rpx;text-align:center;width:165rpx;height:62rpx;line-height:62rpx;border-radius:14rpx;background:#f1f5f4;font-weight:600}
+.editor .unit {color:inherit;width:42rpx;text-align:right;font-size:25rpx}
+.presets {gap:12rpx;margin:4rpx 0 14rpx}
+.preset,.mode {font-size:26rpx;border-radius:12rpx;font-weight:550;line-height:59rpx}
+.preset {flex:1}
+.mode {padding:0 18rpx}
+.preset:not(.chosen),.mode {color:#116153;background:#e8f3ef}
+.editor .explain,.protocols .explain {font-size:24rpx;line-height:1.6}
+.controls {margin-top:24rpx}
+.commit {width:60%;margin:0}
+.flip {width:100%;padding:23rpx 0;border-bottom:1px solid #e7eeeb}
+.track {width:80rpx;border-radius:30rpx;padding:5rpx}
+.track:not(.enabled) {background:#cedad7}
+.track view {background:#fff;width:36rpx;height:36rpx;border-radius:50%}
+.enabled view {margin-left:auto}
+.editor button[disabled],.protocols button[disabled],.portsNav button[disabled] {opacity:.68;color:inherit}
+@media (prefers-color-scheme: dark) {
+  .portsNav,.numField,.preset:not(.chosen),.mode {background:#243434;color:#c5e5dc}
+  .picked,.chosen,.enabled {background:#62cdae;color:#082922}
+  .divider,.flip {border-color:#2b393a}
+  .track:not(.enabled) {background:#415252}
+  .enabled view {background:#113d32}
+}
+.livePort {padding:0 4rpx 22rpx;font-size:25rpx;font-weight:550}

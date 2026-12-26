@@ -411,6 +411,7 @@ static void sw_ch3_lcm_sync_timer_cb(lv_timer_t * t)
 static lv_obj_t *detail, *readout, *dc_trend, *dc_curve, *input_curve;
 static lv_timer_t *monitor;
 static int current;
+bool phone_editing(unsigned i){return detail && current==(int)i;}
 
 static lv_obj_t *panel(lv_obj_t*p,int x,int y,int w,int h){
     lv_obj_t*o=lv_obj_create(p);
