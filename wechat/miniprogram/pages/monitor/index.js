@@ -39,7 +39,7 @@ Page({
     wx.showModal({
       title:'更新至 C3 v'+release.version+'？',
       content:this.data.name+' 将重启蓝牙模块，电芯数据会短暂中断。请保持供电，保持小程序在前台并靠近设备。',
-      confirmText:'开始升级',confirmColor:'#116153',
+      confirmText:'开始升级',
       success:r=>{
         if (r.confirm && client && client===this.ble.c3 && this.data.otaReady) this.ble.upgrade(version)
       }

@@ -83,3 +83,27 @@ button::after {border:0}
 .progressLabel {margin-top:26rpx;font-size:26rpx;font-weight:600}
 .rail {margin-top:16rpx;background:#e4eee9;border-radius:8rpx;overflow:hidden}
 .fill {height:12rpx;background:#16876a;border-radius:8rpx}
+
+/* Keep the page canvas in sync with the native window in theme.json. */
+@media (prefers-color-scheme: dark) {
+  page {background:#0b1112;color:#e1eeeb}
+  .panel,.tabs {background:#151f20}
+  .cell {background:#202e30}
+  .hero,.intro {background:linear-gradient(120deg,#10302f,#103e36);color:#e5f6f0}
+  .tick {background:#345951}
+  .lit {background:#91e8aa}
+  .dot {background:#57d5aa}
+  .amber {background:#efb569}
+  .state,.quiet,.footer,.tab,.foot text:first-child,.info .line text:first-child {color:#a2b8b4}
+  .small,.explain {color:#b8cec9}
+  .link,.strong,.flag,.selected {color:#6fdfbb}
+  .notice {color:#ffc480}
+  .tabs,.peer,.port,.info .line {border-color:#2b393a}
+  .in {background:#163c32;color:#89e9bd}
+  .out {background:#1c344c;color:#a1d1ff}
+  .idle {background:#293638;color:#b6c8c6}
+  .action {background:#62cdae;color:#082922}
+  .pale {background:#1e3933;color:#93e4c9}
+  .rail {background:#304340}
+  .fill {background:#64d9b4}
+}

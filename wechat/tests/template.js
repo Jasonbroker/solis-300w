@@ -85,3 +85,14 @@ page.setData({reading:null,stage:'choose',devices:[{name:'Solis-ABCD',id:'x',rss
 assert.match(read(),/Solis-ABCD/)
 assert.match(read(),/-59 dBm/)
 console.log('PASS WXML and WXSS compilation, permissions, monitor/device tabs, OTA and discovery views')
+
+const theme=require(path.join(root,config.themeLocation))
+assert.equal(config.darkmode,true)
+for (const mode of ['light','dark']) {
+  const value=key=>theme[mode][config.window[key].slice(1)]
+  assert.equal(value('navigationBarTextStyle'),mode==='dark'?'white':'black')
+  assert.equal(value('navigationBarBackgroundColor'),value('backgroundColor'))
+  assert.match(value('backgroundColor'),/^#[\da-f]{6}$/i)
+}
+assert.match(styles,/prefers-color-scheme\s*:\s*dark/)
+console.log('PASS dark mode window configuration and WXSS media query')
