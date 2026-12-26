@@ -16,6 +16,8 @@
 #include "voltage_chart.h"  /* 电压曲线图页面接口 */
 #include <stdio.h>
 
+static void save_protocol(void);
+
 /* ==================== CH1协议开关切换回调 ==================== */
 /* UFCS开关回调: 保存Flash配置 + 置I2C任务更新标志 */
 static void sw_ch1_ufcs_cb(lv_event_t * e)
@@ -24,7 +26,7 @@ static void sw_ch1_ufcs_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_ufcs = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req |= 0x01;  /* 通知I2C任务更新协议UFCS */
-    sys_config_save();           /* 配置写入Flash */
+    save_protocol();           /* 配置写入Flash */
 }
 
 /* SCP_L开关切换回调 */
@@ -34,7 +36,7 @@ static void sw_ch1_scp_l_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_scp_l = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req |= 0x02;  /* 通知I2C任务更新协议SCP_L */
-    sys_config_save();
+    save_protocol();
 }
 
 /* SCP_H开关切换回调 */
@@ -44,7 +46,7 @@ static void sw_ch1_scp_h_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_scp_h = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req |= 0x04;  /* 通知I2C任务更新协议SCP_H */
-    sys_config_save();
+    save_protocol();
 }
 
 /* PPS开关切换回调
@@ -56,7 +58,7 @@ static void sw_ch1_pps_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_pps = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req |= 0x08;  /* 通知I2C任务更新协议PPS */
-    sys_config_save();
+    save_protocol();
 }
 
 /* PD开关切换回调
@@ -85,7 +87,7 @@ static void sw_ch1_pd_cb(lv_event_t * e)
     }
     /* PD和PPS状态同时通知I2C更新(bit4=PD, bit3=PPS) */
     g_proto_update_req |= 0x18;
-    sys_config_save();
+    save_protocol();
 }
 
 /* CH2协议开关回调,流程同CH1,请求写g_proto_update_req2 */
@@ -96,7 +98,7 @@ static void sw_ch2_ufcs_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_ufcs_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req2 |= 0x01;  /* 通知I2C任务更新协议UFCS */
-    sys_config_save();
+    save_protocol();
 }
 
 /* SCP_L开关切换回调 */
@@ -106,7 +108,7 @@ static void sw_ch2_scp_l_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_scp_l_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req2 |= 0x02;
-    sys_config_save();
+    save_protocol();
 }
 
 /* SCP_H开关切换回调 */
@@ -116,7 +118,7 @@ static void sw_ch2_scp_h_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_scp_h_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req2 |= 0x04;
-    sys_config_save();
+    save_protocol();
 }
 
 /* PPS开关切换回调
@@ -128,7 +130,7 @@ static void sw_ch2_pps_cb(lv_event_t * e)
     if(sw == NULL) return;
     g_sys_config.proto_pps_ch2 = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     g_proto_update_req2 |= 0x08;
-    sys_config_save();
+    save_protocol();
 }
 
 /* PD开关切换回调
@@ -155,7 +157,7 @@ static void sw_ch2_pd_cb(lv_event_t * e)
     }
     /* PD和PPS状态同时通知I2C更新(bit4=PD, bit3=PPS) */
     g_proto_update_req2 |= 0x18;
-    sys_config_save();
+    save_protocol();
 }
 
 static void apply_output(bool dc_on)
@@ -429,6 +431,17 @@ static void sw_ch3_lcm_sync_timer_cb(lv_timer_t * t)
 static lv_obj_t *detail, *readout, *dc_trend, *dc_curve, *input_curve;
 static lv_timer_t *monitor;
 static int current;
+static bool restart_notice;
+static uint32_t protocol_changed_at;
+
+static void save_protocol(void){
+    sys_config_save();
+    protocol_changed_at=lv_tick_get();
+    restart_notice=true;
+    lv_obj_set_style_text_font(readout,solis_menu_font(),0);
+    lv_obj_set_style_text_color(readout,sol(ACCENT),0);
+    lv_label_set_text(readout,solis_tr("重启后生效","重新啟動後生效","Restart to apply"));
+}
 
 static lv_obj_t *panel(lv_obj_t*p,int x,int y,int w,int h){
     lv_obj_t*o=lv_obj_create(p);
@@ -593,8 +606,14 @@ static void sync_meter(int ch){
     const char *d=lv_label_get_text(g_scui.ch_dir[ch]);
     const char *proto=lv_label_get_text(g_scui.ch_pill[ch]);
     bool idle=!strcmp(d,"IDLE");
-    lv_label_set_text_fmt(readout,"%s  %s",idle || !strcmp(proto,"None")?"":proto,d);
-    lv_obj_set_style_text_color(readout,sol(idle?SUB:!strcmp(d,"IN")?AMBER:GREEN),0);
+    if(restart_notice && lv_tick_elaps(protocol_changed_at)>=3000){
+        restart_notice=false;
+        lv_obj_set_style_text_font(readout,&lv_font_OPPO_16,0);
+    }
+    if(!restart_notice){
+        lv_label_set_text_fmt(readout,"%s  %s",idle || !strcmp(proto,"None")?"":proto,d);
+        lv_obj_set_style_text_color(readout,sol(idle?SUB:!strcmp(d,"IN")?AMBER:GREEN),0);
+    }
     lv_label_set_text(meter[0],idle?"-- W":lv_label_get_text(g_scui.ch_p[ch]));
     lv_label_set_text(meter[1],idle?"-- V":lv_label_get_text(g_scui.ch_v[ch]));
     lv_label_set_text(meter[2],idle?"-- A":lv_label_get_text(g_scui.ch_i[ch]));
@@ -658,7 +677,7 @@ static void sync_panel(lv_timer_t*t){
     }
 }
 static void leave(lv_event_t*e){
-    (void)e;lv_timer_del(monitor);monitor=NULL;
+    (void)e;lv_timer_del(monitor);monitor=NULL;restart_notice=false;
     bg_selector_back_to_main();
     // Clear the compatibility bindings before freeing their owner.
     UI(cont_TEMP)=NULL;
@@ -851,6 +870,24 @@ void check_ports(void){
  }
 #endif
  snap((const char*[]){"port1","port2","dc","temperature"}[i]);
+ if(restart_notice)abort();
+ if(i<2){
+    lv_obj_t *pd=i?UI(sw_CH2_PD):UI(sw_CH1_PD);
+    lv_obj_t *pps=i?UI(sw_CH2_PPS):UI(sw_CH1_PPS);
+    bool was_pd=lv_obj_has_state(pd,LV_STATE_CHECKED);
+    bool was_pps=i?g_sys_config.proto_pps_ch2:g_sys_config.proto_pps;
+    check(pd,true);lv_event_send(pd,LV_EVENT_VALUE_CHANGED,NULL);
+    lv_tick_inc(2000);
+    check(pps,!was_pps);lv_event_send(pps,LV_EVENT_VALUE_CHANGED,NULL);
+    lv_tick_inc(1500);sync_panel(NULL);
+    if(strcmp(lv_label_get_text(readout),solis_tr("重启后生效","重新啟動後生效","Restart to apply")))abort();
+    if(!i)snap("protocol-restart");
+    lv_tick_inc(1600);sync_panel(NULL);
+    if(restart_notice || lv_obj_get_style_text_font(readout,0)!=&lv_font_OPPO_16)abort();
+    check(pps,was_pps);lv_event_send(pps,LV_EVENT_VALUE_CHANGED,NULL);
+    check(pd,was_pd);lv_event_send(pd,LV_EVENT_VALUE_CHANGED,NULL);
+    if(!restart_notice)abort();
+ }
  if(i==2){
     lv_obj_add_state(UI(sw_DC_OUT),LV_STATE_CHECKED);
     lv_event_send(UI(sw_DC_OUT),LV_EVENT_VALUE_CHANGED,NULL);
