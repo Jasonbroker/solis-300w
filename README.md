@@ -2,7 +2,9 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[v0.3.0-beta.6+94 · 新增蚂蚁 BLE 保护板](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.6)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
+**[v0.3.0-beta.7+95 · 有线 BQ 上次保护记录](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.7)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
+
+**有线 BQ40Z80**　点首页电池卡片，再点充放电开关状态卡片进入「保护与记录」，可查看本次连接最近一次捕获的保护原因。重启、断开或重新探测后清空。短时事件可能漏记。[双口停充排查](docs/dual-input.md)
 
 **推荐有线 BQ40Z80 2–6S。** 仅用机身屏幕和有线保护板无需蓝牙模块。要用微信查看或连接开放生态的蓝牙保护板，选一块即可。两款都已装机验证。
 
@@ -11,7 +13,7 @@
 | [CH582F Super Mini v13](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ch582) | B13 / B12 | 独立版使用 USB |
 | [ESP32-C3 4 MB v15](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) | GPIO7 / GPIO6 | USB 首刷，可用配套小程序蓝牙升级 |
 
-- 新增[蚂蚁 BLE 2–6S](docs/ant-ble.md) 只读支持。两款模块均可在「设置 → 保护板 → 蓝牙连接」切换蚂蚁与锂安，无需按品牌重刷。使用蓝牙保护板时请同时更新主板和所选模块，手机查看请配套 Solis 1.3.0。
+- [蚂蚁 BLE 2–6S](docs/ant-ble.md) 只读支持。两款模块均可在「设置 → 保护板 → 蓝牙连接」切换蚂蚁与锂安，无需按品牌重刷。已使用 CH582F v13 或 C3 v15 时只需更新主板，手机查看请配套 Solis 1.3.0。
 - 在机身查看锂安 LABMS 的电芯、回路、均衡状态与保护记录。支持 LA-103 / B103-30A 的 37 项参数读取、逐项设置与核实，核实成功后可记住本板授权。
 - 在「设置 → 高级」独立开启手机查看。微信连接后可自动校时，不能更改充放电和保护板参数。
 - XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版仅记录本次上电，重启清零。
@@ -20,7 +22,7 @@
 
 ![PD300 日光配色仿真，蚂蚁 6S 电池详情](docs/bluetooth/ant-6s.png)
 
-主板 +94 已实机启动。蚂蚁 6S 数据已通过离线回放，实物兼容性待验证。C3 v15 已核对整片镜像和小程序内置签名包。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
++95 已通过模拟回放，尚未实机验证。蚂蚁 6S 数据已通过离线回放，实物兼容性待验证。C3 v15 已核对整片镜像和小程序内置签名包。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
 
 ### 已知限制与历史模拟风险
 
@@ -83,7 +85,7 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 6 +94（原厂 BL） |
+| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 7 +95（原厂 BL） |
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 

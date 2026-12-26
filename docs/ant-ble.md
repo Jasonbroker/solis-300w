@@ -1,8 +1,8 @@
 # 蚂蚁 BLE 保护板 · 多品牌接收端
 
-[Beta 6 下载](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.6) · [升级与选板](bluetooth.md#pair)
+[Beta 7 下载](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.7) · [升级与选板](bluetooth.md#pair)
 
-PD300 +94 搭配 ESP32-C3 v15 或 CH582F v13，使用同一份接收端固件切换 BQ40 蓝牙桥、锂安和蚂蚁。每次只连接一块保护板，微信可同时连接 PD300。BQ40 有线模式保留。
+PD300 +94 及更新版本搭配 ESP32-C3 v15 或 CH582F v13，使用同一份接收端固件切换 BQ40 蓝牙桥、锂安和蚂蚁。每次只连接一块保护板，微信可同时连接 PD300。BQ40 有线模式保留。
 
 ## 使用
 
