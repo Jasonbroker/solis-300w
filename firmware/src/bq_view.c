@@ -20,31 +20,13 @@ extern uint8_t I2C2_ReadBytes(uint8_t,uint8_t,uint8_t*,uint8_t);
 static acq_handle detail_handle,op_handle;
 static uint32_t once;
 static bool view_changed;
-// I2C2 owner only. A falling current can also mean unplugging a cable.
-// It only triggers a read, never a diagnosis or a change to charging.
-static struct {
-    uint32_t flags, last_ma_ms, started;
-    int last_ma;
-    unsigned pending;
-} watch;
-
+#include "incidents.h"
+#include "pack_units.h"
 void bq_watch_sample(uint32_t ok,int ma,uint32_t operation,uint32_t now)
 {
-    bool check=false;
-    if(ok&BQ_AMPS){
-        check=watch.last_ma>=500 && ma<=50 && now-watch.last_ma_ms<=1000;
-        watch.last_ma=ma;
-        watch.last_ma_ms=now;
-    }
-    if(ok&BQ_OPER){
-        uint32_t flags=operation&(BQ_BIT(11)|BQ_BIT(14)); // SS, XCHG
-        check|=(flags&~watch.flags)!=0;
-        watch.flags=flags;
-    }
-    if(check){
-        watch.started=now;
-        watch.pending=2;
-    }
+    int32_t actual;
+    if(!pack_current_ma(ma,g_sys_config.bq_scale,&actual))ok&=~BQ_AMPS;
+    incident_gauge(ok,actual,operation,now);
 }
 static void detail_changed(unsigned device,uint32_t mask,void *ctx)
 {
@@ -293,7 +275,7 @@ void bq_view_poll(bool online,bool slot)
     if(!online){
         data.valid=0;
         data.last_safety=0;
-        memset(&watch,0,sizeof watch);
+        incident_detach();
         once=0;
         epoch++;
     }
@@ -303,15 +285,12 @@ void bq_view_poll(bool online,bool slot)
     taskEXIT_CRITICAL();
     if(!online || !slot)return;
     uint32_t now=xTaskGetTickCount();
-    uint32_t age=now-watch.started;
-    if(age>1000)watch.pending=0;
-    bool probe=watch.pending==2 || (watch.pending==1 && age>=250);
+    unsigned probe=incident_due(now);
     if(!open && !probe)return;
     uint32_t due=open?acquisition_due(GAUGE,now)&0xfeu:0;
-    uint32_t jobs=probe?BQ_BIT(SAFETY):due?due:todo;
-    if(!jobs)return;
-    unsigned f=__builtin_ctz(jobs);
-    uint32_t bit=BQ_BIT(f);
+    uint32_t jobs=due?due:todo;
+    if(!jobs && !probe)return;
+    unsigned f=probe?probe:(unsigned)__builtin_ctz(jobs);
     uint8_t bytes[32];
     // Match GUI priority only for one detail command and its response.
     // Keep interrupts and the RTOS tick live. Restore before decoding.
@@ -324,14 +303,19 @@ void bq_view_poll(bool online,bool slot)
     bus_end(P_SBS);
     vTaskPrioritySet(NULL,previous);
     if(status<0)return;
+    if(f==POWER_SBS_REQUEST){
+        // Not a periodic field. An error consumes the single opportunity.
+        incident_result(f,!status,status?0:read_le16(bytes),true,xTaskGetTickCount());
+        return;
+    }
+    uint32_t bit=BQ_BIT(f);
     taskENTER_CRITICAL();
     // Keep the historical result through a page change. Never publish it
     // as live status for a different visit. One follow-up if zero or failed.
-    if(probe){
-        if(!status && read_le32(bytes)){
-            data.last_safety=read_le32(bytes);
-            watch.pending=0;
-        }else watch.pending--;
+    if(f==SAFETY || f==PF){
+        uint32_t flags=status?0:read_le32(bytes);
+        incident_result(f,!status,flags,probe!=0,now);
+        if(f==SAFETY && flags)data.last_safety=flags;
     }
     if(open && epoch==visit){
         bool ok=!status && decode(f,bytes);

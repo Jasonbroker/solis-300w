@@ -367,3 +367,25 @@ volatile int16_t g_bq_cell_mv[6]={3940,3942,3941,3938,3940,3939};
 volatile uint8_t g_bq_cb_active;
 uint8_t bq40z80_is_online(void){return online;}
 void bq40z80_request_cells(void){}
+
+#ifdef SOLIS_PANEL
+void run_meter(void)
+{
+ assert(meter_style() && solis_night());
+ check_theme_config();
+ test_calendar();
+ sample(NULL,(int16_t[]){3940,3942,3941,3938,3940,3939},true,false);
+ solis_core_temperature(428);
+ check_port_states();
+ snap("meter-home");
+ solis_set_night(false);
+ snap("meter-light");
+ solis_set_night(true);
+ check_ports();
+ check_chart();
+ extern void check_meter_settings(void);
+ check_meter_settings();
+ extern void check_battery_pages(void);
+ check_battery_pages();
+}
+#endif

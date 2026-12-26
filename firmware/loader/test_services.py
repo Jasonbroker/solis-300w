@@ -29,6 +29,7 @@ def check(slot, loader):
         return u.reg_read(UC_ARM_REG_R0)
 
     values={9:11400,10:1200,12:2,13:55,15:5500,16:10000,23:73,18:201,19:123,79:94,24:11000}
+    safety=0
     dma=0x2005b800
     ops=[]
     bad=set()
@@ -54,6 +55,7 @@ def check(slot, loader):
                     if cmd==0x71:
                         struct.pack_into('<4H',data,3,3799,3800,3801,0)
                     if cmd==0x54:data[6]=0x10
+                    if cmd==0x51:struct.pack_into("<I",data,3,safety)
                     if cmd==0x57:data[3]=32
                     if cmd in bad:put(cpu,dma+4,n-4)
                 else:
@@ -137,6 +139,24 @@ def check(slot, loader):
     call('acquisition_invalidate',3,0xffffffff)
     assert not call('acquisition_pack',ma,mv,1)
     assert {10,9,13,0x71,0x7b,0x54}<=set(run(24000))
+    # Event-triggered data must never enter the periodic field mask.
+    assert not counts[0x51] and not counts[0x14]
+    safety=1<<23
+    values[0x14]=5700
+    values[10]=0
+    assert 0x51 in run(24200)
+    assert 0x14 in run(24250)
+    assert 0x14 not in run(24300)
+    assert not call("incident_due",word(u,app["xTickCount"]))
+    safety=1<<25
+    values[10]=3200
+    run(25800)
+    values[10]=0
+    assert 0x51 in run(26000)
+    bad.add(0x14)
+    assert 0x14 in run(26050)
+    assert 0x14 not in run(26100)
+    bad.clear()
     print('AB'[slot],'BQ periods, wrap, stale data, DF exclusion, one-shot refresh and rapid close OK')
 
     # Run actual owner scheduling for all ports. Keep each protocol and V/I group coherent.

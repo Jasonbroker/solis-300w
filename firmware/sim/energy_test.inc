@@ -1,0 +1,117 @@
+#include "energy_log.h"
+#include "language.h"
+#include "wall_clock.h"
+static void key_clock(const char *digits){
+    while(*digits){
+        unsigned d=*digits++-'0';
+        unsigned index=d?d-1:10;
+        report_hit(279+(index%3)*78,81+(index/3)*67);
+    }
+}
+static void clock_test(void){
+    uint32_t before=wall_now();
+    report_hit(242,290);
+    report_hit(52,82);key_clock("202702291437");report_hit(90,292);
+    assert(wall_now()==before);
+    snap("clock-error");
+    report_hit(52,82);key_clock("2028");
+    report_hit(188,170);key_clock("38");
+    report_hit(280,286);key_clock("7");
+    snap("clock-pad");report_hit(92,296);
+    uint8_t p[6];
+    wall_split(wall_now(),p);
+    assert(!memcmp(p,(uint8_t[]){28,2,29,14,37,0},6));
+    report_hit(242,290);key_clock("20261231");
+    report_hit(26,23);
+    wall_split(wall_now(),p);
+    assert(p[0]==28 && p[1]==2 && p[2]==29);
+}
+static void flow_mock(unsigned i,unsigned dir,unsigned mv,unsigned ma,unsigned sec){
+    energy_port_sample(i,i,dir,true,dir?mv:0,ma,sec*1000u);
+}
+static void energy_demo(void){
+    energy_wipe_sim();
+    for(unsigned t=0;t<=5400;t++){
+        if(!(t%60))energy_clock(t*1000,851421600+t);
+        unsigned soc=96-t/78;
+        energy_pack_sample(PACK_BQ,1,1,6,soc,true,-5400,22400,t*1000);
+        if(t<1200)flow_mock(2,FLOW_OUT,9000,1800,t);
+        if(t>=1200 && t<=1202)flow_mock(2,FLOW_IDLE,0,0,t);
+        if(t>=1800 && t<3050)flow_mock(3,FLOW_OUT,22400,1000,t);
+        if(t>=3050 && t<=3052)flow_mock(3,FLOW_IDLE,0,0,t);
+        if(t>=3940 && t<4230)flow_mock(1,FLOW_OUT,15000,1680,t);
+        if(t>=4230 && t<4890)flow_mock(1,FLOW_IN,20000,2250,t);
+        if(t>=4890 && t<4893)flow_mock(1,FLOW_IDLE,0,0,t);
+        if(t>=5080)flow_mock(0,FLOW_OUT,20000,3200,t);
+    }
+    lv_tick_inc(5400000u-lv_tick_get());
+}
+static void check_energy_ui(void){
+    extern void solis_test_answer(bool);
+    lv_obj_t *root=lv_scr_act();
+    unsigned start=lv_obj_get_child_cnt(root);
+    solis_energy_log(NULL);snap("use-empty");
+    report_hit(208,21);snap("pack-empty");
+    report_hit(313,21);snap("learn-empty");report_hit(27,19);
+    // The earlier CHGC event belongs to both input sessions. The user can
+    // reach the captured detail from either of them and back out safely.
+    for(unsigned t=120;t<=185;t++){
+        energy_clock(t*1000,0);
+        flow_mock(0,t<182?FLOW_IN:FLOW_IDLE,19700,5000,t);
+        if(t>=150)flow_mock(1,t<182?FLOW_IN:FLOW_IDLE,19700,5000,t);
+    }
+    solis_energy_log(NULL);snap("use-dual");
+    for(int i=0;i<2;i++){
+        report_hit(220,116+43*i);snap(i?"use-second":"use-linked");
+        unsigned n=lv_obj_get_child_cnt(root);
+        report_hit(231,291);assert(lv_obj_get_child_cnt(root)>n);
+        snap("use-linked-report");
+        report_hit(23,23);assert(lv_obj_get_child_cnt(root)==n);
+        report_hit(24,23);
+    }
+    report_hit(22,21);assert(lv_obj_get_child_cnt(root)==start);
+    energy_demo();
+    for(unsigned lang=0;lang<3;lang++){
+        language_set(((language_t[]){LANG_ZH,LANG_ZH_TW,LANG_EN})[lang]);
+        solis_energy_log(NULL);
+        snap(lang==0?"use-flows":lang==1?"use-tw":"use-en");
+        if(lang==2){report_hit(248,292);snap("clock-en");report_hit(25,21);}
+        if(!lang){
+            for(int i=0;i<4;i++){
+                report_hit(208,117+43*i);
+                snap(((const char*[]){"use-first","use-one","use-reverse","use-xt"})[i]);
+                report_hit(25,23);
+            }
+            for(int i=0;i<4;i++){
+                report_hit(140+94*i,74);
+                snap(((const char*[]){"use-usb1","use-filter","use-usb3","use-xt30"})[i]);
+            }
+            report_hit(332,73);report_hit(210,120);snap("use-c3");report_hit(23,22);report_hit(41,71);
+            clock_test();
+        }
+        report_hit(233,160);snap(lang==0?"use-one":"use-one-alt");
+        report_hit(23,22);report_hit(451,292);snap(lang==0?"use-page":"use-page-alt");
+        report_hit(321,296);report_hit(226,72);snap(lang==0?"use-filter":"use-filter-alt");
+        report_hit(198,20);snap(lang==0?"use-battery":"use-battery-alt");
+        report_hit(311,20);snap(lang==0?"use-learn":"use-learn-alt");
+        report_hit(311,290);snap(lang==0?"use-method":"use-method-alt");
+        report_hit(25,23);
+        report_hit(401,23);snap(lang==0?"use-alerts":"use-alerts-alt");report_hit(26,18);
+        report_hit(200,25);report_hit(388,282);snap(lang==0?"use-reset":"use-reset-alt");
+        solis_test_answer(false);
+        report_hit(23,23);
+        assert(lv_obj_get_child_cnt(root)==start);
+    }
+    language_set(LANG_ZH);
+    solis_energy_log(NULL);report_hit(204,25);report_hit(360,282);solis_test_answer(true);
+    report_hit(28,76);snap("use-prior");report_hit(21,22);
+    energy_wipe_sim();
+    for(unsigned i=0;i<1800;i++)
+        energy_pack_sample(PACK_BQ,1,1,6,98-i/60,true,-5100,23600,lv_tick_get()-1800000+i*1000);
+    solis_energy_log(NULL);report_hit(305,18);snap("use-progress");report_hit(20,20);
+    energy_wipe_sim();
+    energy_pack_sample(PACK_CALC,0,1,6,-1,true,-2500,22400,lv_tick_get()-2000);
+    energy_pack_sample(PACK_CALC,0,1,6,-1,true,-2600,22400,lv_tick_get()-1000);
+    solis_energy_log(NULL);report_hit(204,20);snap("use-no-bq");report_hit(20,22);
+    assert(lv_obj_get_child_cnt(root)==start);
+}

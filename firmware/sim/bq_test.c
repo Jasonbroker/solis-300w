@@ -2,6 +2,9 @@
 #include <string.h>
 #include <assert.h>
 #include "solis.h"
+#ifdef SOLIS_PANEL
+#include "language.h"
+#endif
 #include "bq_view.h"
 #include "BQ40Z80.h"
 #include "sys_config.h"
@@ -35,7 +38,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     v[0]=len-1;v[1]=command;
     uint8_t *p=v+3;
     switch(command){
-    case 0x51: p[0]=fault;break;
+    case 0x51:put(p,fault);put(p+2,(unsigned)fault>>16);break;
     case 0x50:case 0x52:case 0x53:break;
     case 0x55:put(p,charging);break;
     case 0x57:p[0]=32;break;
@@ -134,6 +137,12 @@ void check_battery_pages(void){
         hit(13,14);hit(390,20);advance();bq_view_copy(&d);
         assert(d.design_mah==10000 && d.peak_ma[1]==12600&&d.error_pct==3);snap("archive");
         hit(138,245);fault=16;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
+#ifdef SOLIS_PANEL
+        hit(384,18);
+        assert(shown(lv_scr_act(),"异常记录"));
+        hit(18,19);
+        assert(!shown(lv_scr_act(),"异常记录"));
+#endif
         hit(20,20);hit(20,20);snap("trip");
         assert(shown(lv_scr_act(),"放电过流保护")&&shown(lv_scr_act(),"OCD1"));
         assert(shown(lv_scr_act(),n==3?"放电中":"充电中"));
@@ -148,4 +157,22 @@ void check_battery_pages(void){
         bq_view_poll(false,false);bq_view_copy(&d);assert(!d.last_safety);
     }
     bq_view_copy(&d);assert(!d.valid);
+#ifdef SOLIS_PANEL
+    if(meter_style())for(int i=0;i<2;i++){
+        language_set(i?LANG_ZH_TW:LANG_EN);
+        hit(53,43);advance();
+        snap(i?"battery-tw":"battery-en");
+        hit(72,187);advance();snap(i?"cells-tw":"cells-en");
+        hit(22,16);hit(385,14);advance();snap(i?"archive-tw":"archive-en");
+        hit(135,244);fault=1u<<25;advance();
+        assert(shown(lv_scr_act(),"PCHGC"));
+        snap(i?"protect-tw":"protect-en");
+        fault=0;advance();
+        snap(i?"cleared-tw":"cleared-en");
+        hit(16,19);hit(16,19);hit(16,19);
+        assert(lv_scr_act()==guider_ui.screen_C);
+        bq_view_poll(false,false);
+        language_set(LANG_ZH);
+    }
+#endif
 }

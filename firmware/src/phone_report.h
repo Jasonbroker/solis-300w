@@ -1,5 +1,7 @@
 #pragma once
 #include "acquisition.h"
+#include "pack_units.h"
+#include "sys_config.h"
 #include <string.h>
 
 // Register 0xA6. The extended form carries the wired gauge with the same
@@ -48,9 +50,11 @@ static inline void phone_wired(uint8_t *p,const acq_snapshot *s,uint32_t now){
         sum+=v;++n;
     }
     if(n<2 || sum+300u<g->mv || sum>g->mv+300u)return;
+    int32_t ma;
+    if(!pack_current_ma(g->ma,g_sys_config.bq_scale,&ma))return;
     p[38]=1; // BQ40Z80. No BLE device number on the wired path.
     p[42]=n;p[43]=g->percent;phone_u16(p+44,g->mv);
-    phone_u16(p+46,g->ma<0?0xffff:0);phone_u16(p+48,(uint16_t)g->ma);
+    phone_u16(p+46,(uint32_t)ma>>16);phone_u16(p+48,(uint16_t)ma);
     phone_u16(p+52,g->remaining);
     if((s->valid & ~s->failed & BQ_FULL) && now-s->last_ms[20]<=310000)
         phone_u16(p+54,(g->full+5u)/10u);

@@ -3,6 +3,7 @@
 #include "usb_core.h"
 #include "cdc_msc_desc.h"
 #include "usb_upgrade.h"
+#include "../storage/worker.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #ifdef SOLIS_DEV_SLOT
@@ -229,7 +230,7 @@ void solis_usb_poll(bool can_attach,bool idle){
     if(!ready){upgrade_clear(&link);return;}
     if(!link.requested)return;
     // Let EP0 complete its status stage before disconnecting.
-    if(sample_time-request_tick<60)return;
+    if(sample_time-request_tick<60 || log_device_busy())return;
 #else
     bool ready=attached && idle && sleep_ctrl_get_state()==SLEEP_STATE_AWAKE;
     if(!ready || cancelled || !link.requested){

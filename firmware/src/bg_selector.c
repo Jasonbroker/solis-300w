@@ -1,4 +1,5 @@
 #include "solis.h"
+#include "../storage/worker.h"
 #include "usb_upgrade.h"
 #include "picker_font.h"
 #if SOLIS_DEV_MODE
@@ -77,7 +78,7 @@ static lv_obj_t *sample_text(lv_obj_t *parent,const char *text,const lv_font_t *
 }
 
 
-typedef enum {GENERAL, THEMES, STYLES, POWER, GAUGE, ADVANCED, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
+typedef enum {GENERAL, THEMES, STYLES, POWER, BMS_PAGE, ADVANCED, LANGUAGE, DEVELOPER, PAGE_COUNT} page_t;
 typedef struct {
     ui_controls controls;
     int card_radius,dropdown_radius;
@@ -100,6 +101,9 @@ const char *solis_tr(const char *zh,const char *tw,const char *en){
     return language_get()==LANG_EN?en:language_get()==LANG_ZH_TW?tw:zh;
 }
 const lv_font_t *solis_menu_font(void){
+#ifdef SOLIS_PANEL
+    if(meter_style())return &meter_16;
+#endif
     return language_get()==LANG_EN?&lv_font_montserrat_16:&picker_font;
 }
 static lv_obj_t *caption(lv_obj_t *parent,const char *text,int x,int y,int role){
@@ -195,9 +199,14 @@ static void style_dd(lv_obj_t * dd, int x, int y, int w)
     lv_obj_set_style_border_color(dd, sol(LINE), 0);
     lv_obj_set_style_radius(dd, menu_layout()->dropdown_radius, 0);
     lv_obj_set_style_pad_left(dd, 10, 0);
-    lv_obj_set_style_pad_ver(dd, 10, 0);
+    lv_obj_set_style_pad_ver(dd, meter_style()?12:10, 0);
     lv_obj_set_style_text_color(dd, sol(INK), 0);
     lv_obj_set_style_text_font(dd, solis_menu_font(), 0);
+#ifdef SOLIS_PANEL
+    // Give large list items a full fingertip height even in the 16 px theme.
+    lv_obj_set_style_pad_right(dd,6,0);
+    lv_obj_set_style_text_font(dd,&meter_16,0);
+#endif
     lv_obj_set_style_bg_color(dd, sol(LINE), LV_STATE_DISABLED);
     lv_obj_set_style_text_color(dd, sol(SUB), LV_STATE_DISABLED);
 
@@ -210,6 +219,10 @@ static void style_dd(lv_obj_t * dd, int x, int y, int w)
         lv_obj_set_style_border_color(list, sol(LINE), 0);
         lv_obj_set_style_text_color(list, sol(INK), 0);
         lv_obj_set_style_text_font(list, solis_menu_font(), 0);
+#ifdef SOLIS_PANEL
+        lv_obj_set_style_text_font(list,&meter_16,0);
+        lv_obj_set_style_text_line_space(list,20,0);
+#endif
         lv_obj_set_style_bg_color(list,sol(ACTION),LV_PART_SELECTED);
         lv_obj_set_style_text_color(list,sol(WHITE),LV_PART_SELECTED);
         lv_obj_set_style_max_height(list, 168, 0);
@@ -302,6 +315,7 @@ static void save_power_config(void)
     }
 }
 
+#ifndef SOLIS_PANEL
 static void update_cell_count_options(void)
 {
     uint8_t batt_idx = lv_dropdown_get_selected(batt_type_dd);
@@ -372,6 +386,14 @@ static void update_cell_count_options(void)
     }
 }
 
+#endif
+static lv_obj_t *field(int y,int height,const char *name,int split){
+    lv_obj_t *row=sheet(y,height);
+    caption(row,name,14,(height-22)/2,INK);
+    lv_obj_t *dd=lv_dropdown_create(row);
+    style_dd(dd,split,(height-44)/2,322-split);
+    return dd;
+}
 static void battery_choices(void){
     if(language_get() == LANG_ZH)
     {
@@ -402,6 +424,9 @@ static void battery_choices(void){
     }
 }
 
+#ifdef SOLIS_PANEL
+#include "ui/power_settings.inc"
+#else
 static void power_type_dd_cb(lv_event_t * e)
 {
     (void)e;
@@ -434,13 +459,6 @@ static void batt_type_dd_cb(lv_event_t * e)
 }
 
 
-static lv_obj_t *field(int y,int height,const char *name,int split){
-    lv_obj_t *row=sheet(y,height);
-    caption(row,name,14,(height-22)/2,INK);
-    lv_obj_t *dd=lv_dropdown_create(row);
-    style_dd(dd,split,(height-44)/2,322-split);
-    return dd;
-}
 static void power_page(void){
     load_power_config();
     power_type_dd=field(0,78,lang_power_mode(),125);
@@ -551,6 +569,7 @@ static void power_type_save_cb(lv_event_t * e)
     save_power_config();
     g_sw6306_config_dirty = 0x07;
 }
+#endif
 static lv_obj_t * time_make_dd(lv_obj_t * parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, int kind)
 {
     lv_obj_t * dd = lv_dropdown_create(parent);
@@ -701,6 +720,15 @@ static void general_page(void){
     lv_obj_add_event_cb(time_sleep_dd,edit_cb,LV_EVENT_VALUE_CHANGED,NULL);
     lv_dropdown_set_selected(time_screen_dd,sleep_ctrl_get_screen_timeout());
     lv_dropdown_set_selected(time_sleep_dd,sleep_ctrl_get_sleep_timeout());
+#ifdef SOLIS_PANEL
+    // Apple groups these options inside an extra card. Follow its bounds
+    // instead of measuring a nested row in the pane's coordinate system.
+    lv_obj_t *last=sleep;
+    while(lv_obj_get_parent(last)!=pane)last=lv_obj_get_parent(last);
+    int y=lv_obj_get_style_y(last,0)+lv_obj_get_style_height(last,0)+6;
+    key(pane,0,y,334,56,solis_tr("日期与时间 >","日期與時間 >","Date and time >"),
+        PANEL,ACCENT,solis_clock_open,0);
+#endif
 }
 /* 获取当前背光亮度设置(UI首帧后点亮用) */
 uint8_t bg_selector_get_brightness(void)
@@ -980,8 +1008,15 @@ static void tone_open(lv_event_t *e){
 
 #endif
 
-// Draw both miniature dashboards directly into the current LVGL strip.
+// Draw the available layouts directly into the current LVGL strip.
+#ifdef SOLIS_PANEL
+static int icon_x,icon_y;
+#endif
 static void mini_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,int r,int role){
+#ifdef SOLIS_PANEL
+    x=icon_x+x*2/3;y=icon_y+y*2/3;
+    w=LV_MAX(1,w*2/3);h=LV_MAX(1,h*2/3);r=r*2/3;
+#endif
     lv_area_t a={x,y,x+w-1,y+h-1};
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
@@ -990,7 +1025,14 @@ static void mini_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,int r,int role)
 }
 #include "ui/classic/settings.inc"
 #include "ui/apple/settings.inc"
+#ifdef SOLIS_PANEL
+#include "ui/meter/colors.inc"
+#include "ui/meter/settings.inc"
+#endif
 static const settings_page *const menus[UI_STYLE_COUNT]={
+#ifdef SOLIS_PANEL
+    [UI_METER]=&meter_settings,
+#endif
     [UI_CLASSIC]=&classic_settings, [UI_APPLE]=&apple_settings
 };
 static const settings_page *menu_layout(void){return menus[solis_style()];}
@@ -1001,7 +1043,12 @@ static void style_preview(lv_event_t *e){
     lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_target(e),&a);
+#ifdef SOLIS_PANEL
+    int x=0,y=0;
+    icon_x=a.x1+11;icon_y=a.y1+10;
+#else
     int x=a.x1+13,y=a.y1+13;
+#endif
     mini_rect(ctx,x,y,174,116,10,PAPER);
     mini_rect(ctx,x+4,y+4,68,70,6,PANEL);
     menus[id]->miniature(ctx,x,y);
@@ -1026,14 +1073,29 @@ static void choose_style(lv_event_t *e){
 static void styles_page(void){
     for(int i=0;i<UI_STYLE_COUNT;i++){
         bool on=solis_style()==i;
+#ifdef SOLIS_PANEL
+        lv_obj_t *tile=sample_box(pane,0,2+102*i,334,96,13,sol(PANEL));
+#else
         lv_obj_t *tile=sample_box(pane,0,2+152*i,334,142,18,sol(PANEL));
+#endif
         lv_obj_add_flag(tile,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_bg_color(tile,sol(SOFT),LV_STATE_PRESSED);
         lv_obj_add_event_cb(tile,style_preview,LV_EVENT_DRAW_MAIN,(void*)(intptr_t)i);
         lv_obj_add_event_cb(tile,choose_style,LV_EVENT_CLICKED,(void*)(intptr_t)i);
         const char *label=i?solis_tr("苹果风格","蘋果風格","Apple"):solis_tr("经典","經典","Classic");
+#ifdef SOLIS_PANEL
+        if(i==UI_METER)label=solis_tr("仪表盘","儀表板","Meter");
+#endif
         lv_obj_t *name=caption(tile,label,0,0,on?ACCENT:INK);
+#ifdef SOLIS_PANEL
+        const char *terms[]={solis_tr("多色主题","多色主題","Color themes"),
+            solis_tr("水波电量","水波電量","Liquid gauge"),solis_tr("独立端口卡片","獨立連接埠卡片","Port cards")};
+        lv_obj_set_style_text_font(name,&meter_20,0);
+        lv_obj_set_pos(name,144,20);
+        lv_obj_set_pos(sample_text(tile,terms[i],&meter_14,sol(SUB)),144,55);
+#else
         lv_obj_align(name,LV_ALIGN_CENTER,88,0);
+#endif
         if(on){
             lv_obj_set_style_border_width(tile,2,0);
             lv_obj_set_style_border_color(tile,sol(ACCENT),0);
@@ -1086,7 +1148,10 @@ static void leave_page(void){
         current_brightness=load_brightness();
         TMR1_SetCh1Duty(current_brightness);
     }
-    if(page==GAUGE)solis_bq_leave();
+    if(page==BMS_PAGE)solis_bq_leave();
+#ifdef SOLIS_PANEL
+    if(page==POWER)close_capacity(NULL);
+#endif
 }
 static void edit_cb(lv_event_t *e){
     (void)e;
@@ -1096,6 +1161,9 @@ static void edit_cb(lv_event_t *e){
 static void save_cb(lv_event_t *e){
     (void)e;
     if(!changed())return;
+#ifdef SOLIS_PANEL
+    if(page==POWER && review_pack())return;
+#endif
     if(page==POWER)power_type_save_cb(NULL);
     if(page==GENERAL)general_save();
     if(page==ADVANCED){
@@ -1142,7 +1210,7 @@ static void show_page(page_t next){
     case POWER:power_page();break;
     case THEMES:menu_layout()->colors();break;
     case STYLES:styles_page();break;
-    case GAUGE:solis_bq_mount(pane);break;
+    case BMS_PAGE:solis_bq_mount(pane);break;
     case ADVANCED:advanced_page();break;
     case DEVELOPER:developer_page();break;
     case LANGUAGE:language_page();break;
@@ -1185,6 +1253,11 @@ static void open_settings(page_t first){
         solis_tr("高级","進階","Advanced"),solis_tr("语言","語言","Language"),
         menu_layout()->compact_title?solis_tr("开发者","開發者","Developer"):solis_tr("开发者选项","開發者選項","Developer")};
     _Static_assert(sizeof items/sizeof items[0]==PAGE_COUNT,"Missing settings entry");
+    if(meter_style()){
+        items[POWER]=solis_tr("电池与电源","電池與電源","Battery");
+        items[THEMES]=solis_tr("深浅模式","深淺模式","Light / Dark");
+        items[ADVANCED]=solis_tr("高级","進階","Advanced");
+    }
     settings_scr=sample_box(NULL,0,0,480,320,0,sol(PAPER));
     lv_obj_t *side=sample_box(settings_scr,6,6,122,308,12,sol(PANEL));
     solis_back(side,back_cb,0,0,42,44);
@@ -1194,7 +1267,15 @@ static void open_settings(page_t first){
     // A fixed touch pitch keeps the rail independent of the number of pages.
     const int row=50;
     for(int i=0;i<PAGE_COUNT;i++){
-        nav[i]=key(rail,0,i*row+2,110,row-4,items[i],PANEL,INK,select_cb,i);
+        const page_t order[]={GENERAL,POWER,BMS_PAGE,ADVANCED,THEMES,STYLES,LANGUAGE,DEVELOPER};
+        page_t item=meter_style()?order[i]:i;
+        int slot=i;
+#ifdef SOLIS_PANEL
+        if(i==3)key(rail,0,slot*row+2,110,row-4,solis_tr("用电记录","用電記錄","Activity"),
+                    PANEL,ACCENT,solis_energy_log,0);
+        slot+=i>=3;
+#endif
+        nav[item]=key(rail,0,slot*row+2,110,row-4,items[item],PANEL,INK,select_cb,item);
     }
     pane=scroll_area(settings_scr,136,8,340,304,PAPER);
     actions=sample_box(settings_scr,136,268,334,44,0,sol(PAPER));
@@ -1223,11 +1304,11 @@ void bg_selector_back_to_main(void){
 void bg_selector_back_to_settings(void){
     bg_selector_open_menu();
     lv_scr_load(settings_scr);
-    if(page==GAUGE)show_page(GENERAL);
+    if(page==BMS_PAGE)show_page(GENERAL);
 }
 void solis_bq_page(void){
-    if(!settings_scr)open_settings(GAUGE);
-    else request_page(GAUGE);
+    if(!settings_scr)open_settings(BMS_PAGE);
+    else request_page(BMS_PAGE);
 }
 #ifdef SOLIS_SIM
 #include <assert.h>
@@ -1421,6 +1502,17 @@ static void check_scrolling(const char *frame){
     int left=lv_obj_get_scroll_y(rail);
     swipe_up(160,219);
     assert(page==GENERAL && lv_obj_get_scroll_y(pane)>90 && lv_obj_get_scroll_y(rail)==left);
+#ifdef SOLIS_PANEL
+    if(lv_obj_get_scroll_bottom(pane)>0)swipe_up(160,219);
+    assert(lv_obj_get_scroll_y(rail)==left);
+    lv_obj_t *date=lv_obj_get_child(pane,-1);
+    lv_obj_update_layout(settings_scr);
+    lv_area_t last_row, date_box, bounds;
+    lv_obj_get_coords(lv_obj_get_child(pane,-2),&last_row);
+    lv_obj_get_coords(date,&date_box);
+    lv_obj_get_coords(pane,&bounds);
+    assert(date_box.y1>last_row.y2 && date_box.y2<=bounds.y2 && date_box.y1>=bounds.y1);
+#endif
     assert(!changed() && saves==sim_config_saves);
     assert(lv_obj_get_scroll_bottom(pane)<=0 && lv_obj_get_scroll_bottom(rail)<=0);
     lv_obj_update_layout(settings_scr);
@@ -1438,7 +1530,7 @@ void check_styles(void){
     snap("classic-styles");
     tap_at(218,71);
     assert(solis_style()==UI_CLASSIC && sim_config_saves==saves);
-    tap_at(218,220);
+    tap_at(218,185);
     assert(page==STYLES && solis_style()==UI_APPLE && sim_config_saves==saves+1);
     check_theme_config();
     snap("styles");
@@ -1457,7 +1549,7 @@ void check_styles(void){
     bg_selector_close_menu();snap("apple-night");
     bg_selector_open_menu();nav_tap(STYLES);tap_at(218,71);
     assert(solis_style()==UI_CLASSIC && g_sys_config.reserved_future[16]==palette);
-    tap_at(218,220);assert(solis_night());
+    tap_at(218,185);assert(solis_night());
     nav_tap(THEMES);tap_at(285,217);
     assert(sim_config_saves==saves+4);
     tap_at(285,70);assert(!solis_night());
@@ -1543,6 +1635,9 @@ void next_theme(void){
     check_theme_config();
     bg_selector_close_menu();
 }
+#ifdef SOLIS_PANEL
+#include "../sim/settings_panel_test.inc"
+#endif
 void check_settings(void){
     bg_selector_open_menu();
     snap("settings");snap("light");
@@ -1657,10 +1752,10 @@ void check_settings(void){
     tap_at(350,290);saves++;
     if(g_sys_config.fan_on_temp!=temp || !g_sys_config.fan_enable || sim_config_saves!=saves)abort();
     check_developer();
-    nav_tap(GAUGE);
-    if(page!=GAUGE)abort();
+    nav_tap(BMS_PAGE);
+    if(page!=BMS_PAGE)abort();
     check_bq();
-    if(lv_scr_act()!=settings_scr || page!=GAUGE)abort();
+    if(lv_scr_act()!=settings_scr || page!=BMS_PAGE)abort();
     lv_obj_scroll_to_y(rail,lv_obj_get_scroll_bottom(rail),LV_ANIM_OFF);
     nav_tap(LANGUAGE);
     if(page!=LANGUAGE)abort();

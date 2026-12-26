@@ -53,11 +53,17 @@ static void check_dc_panel(void){
     solis_test_answer(false);
     limit_tap(180,161);
     DC_TEST(mode==DC_INPUT && !g_dc_in_on && lv_obj_has_flag(dc_fields,LV_OBJ_FLAG_HIDDEN));
+    if(meter_style()){
+        lv_label_set_text(g_scui.ch_dir[2],"IDLE");
+        sync_panel(NULL);snap("dc-mode-in");
+    }
     limit_tap(410,161);DC_TEST(g_dc_in_on && !g_dc_output_on);
     limit_tap(410,161);DC_TEST(!g_dc_in_on);
-    limit_tap(304,161);limit_tap(410,161);DC_TEST(g_mppt_in_on && !g_dc_in_on);
+    limit_tap(304,161);if(meter_style())snap("dc-mode-mppt");
+    limit_tap(410,161);DC_TEST(g_mppt_in_on && !g_dc_in_on);
     limit_tap(410,161);DC_TEST(!g_mppt_in_on);
     limit_tap(98,25);DC_TEST(!on_dc && lv_obj_has_flag(dc_modes,LV_OBJ_FLAG_HIDDEN));
+    lv_label_set_text(g_scui.ch_dir[2],"OUT");
     lv_label_set_text(g_scui.ch_pill[2],"QC3");
     lv_label_set_text(g_scui.ch_v[2],"9.00V");
     lv_label_set_text(g_scui.ch_i[2],"2.00A");

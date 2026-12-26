@@ -51,6 +51,25 @@ static uint32_t adjusted(offer v){
     if(!v.stamp || elapsed>pdMS_TO_TICKS(120000))return 0;
     return v.stamp+elapsed/pdMS_TO_TICKS(1000);
 }
+// Caller is the GUI task. Setting the calendar never backdates a session
+// and writes no energy data to the RTC or the CPU's program flash.
+static bool set_local(const uint8_t p[6]){
+    uint32_t stamp=civil(p);
+    if(!stamp)return false;
+    ertc_datetime_setting_t set={p[0],p[1],p[2],ERTC_24HOUR_MODE,ERTC_AM,p[3],p[4],p[5]};
+    bool ok=ertc_set_datetime(&set) && read_calendar()-stamp<=1;
+    pwc_battery_powered_domain_access(TRUE);
+    ertc_bpr_data_write(ERTC_DT19,ok?SYNCED:0);
+    pwc_battery_powered_domain_access(FALSE);
+    return ok;
+}
+bool wall_manual(const uint8_t p[6]){
+    if(!p || !calendar_valid(p))return false;
+    taskENTER_CRITICAL();
+    inbox.stamp=0; // a queued phone update older than the user's explicit edit
+    taskEXIT_CRITICAL();
+    return set_local(p);
+}
 void wall_service(void){
     // Consume once on the GUI task even when display rendering is suspended.
     taskENTER_CRITICAL();
@@ -64,11 +83,6 @@ void wall_service(void){
     unsigned diff=current>stamp?current-stamp:stamp-current;
     if(diff<=2)return;
     uint8_t p[6];wall_split(stamp,p);
-    if(!calendar_valid(p))return;
-    ertc_datetime_setting_t set={p[0],p[1],p[2],ERTC_24HOUR_MODE,ERTC_AM,p[3],p[4],p[5]};
-    bool ok=ertc_set_datetime(&set) && read_calendar()-stamp<=1;
-    pwc_battery_powered_domain_access(TRUE);
-    ertc_bpr_data_write(ERTC_DT19,ok?SYNCED:0);
-    pwc_battery_powered_domain_access(FALSE);
+    set_local(p);
 }
 #endif

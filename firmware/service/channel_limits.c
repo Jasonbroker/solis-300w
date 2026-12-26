@@ -1,4 +1,5 @@
 #include "channel_limits.h"
+#include "port_settings.h"
 #include "../src/bms_link.h"
 #include "sys_config.h"
 #include "dc_ctrl.h"
@@ -32,6 +33,7 @@ static uint16_t checksum(const limit_record *record){
     return crc;
 }
 void limits_load(void){
+    protocols_load();
     bt_la_load((const void *)BINDING_ADDRESS);
     limit_record rec;
     memcpy(&rec,(const void *)LIMIT_ADDRESS,sizeof rec);
@@ -58,6 +60,7 @@ void limits_store(void){
     for(unsigned i=0;i<LA_RECORD/4;i++)
         flash_word_program(BINDING_ADDRESS+4*i,record[i]);
     memset(record,0,sizeof record);
+    protocols_store();
 }
 #endif
 

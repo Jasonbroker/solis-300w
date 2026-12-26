@@ -7,6 +7,8 @@
 #include "acquisition.h"
 #include "bms_link.h"
 #include "channel_limits.h"
+#include "port_settings.h"
+#include "incidents.h"
 #include "thermal.h"
 #include "refresh_slice.h"
 #endif
@@ -37,6 +39,7 @@ extern void trace_boot(unsigned stage);
 #include "adc.h"
 #include "gpio.h"
 #include "spi_flash.h"
+#include "../storage/worker.h"
 
 #include "lcd_ili9488.h"
 #include "i2c.h"
@@ -59,6 +62,7 @@ extern void trace_boot(unsigned stage);
 #include "sleep_ctrl.h"
 #ifdef SOLIS_SERVICES
 #include "wall_clock.h"
+#include "energy_log.h"
 #include "xt30_counter.h"
 #endif
 #include "ui_interact.h"
@@ -146,7 +150,7 @@ static bool trial_boot;
 #ifdef SOLIS_SERVICES
 #include "boot_check.h"
 static boot_job boot_work;
-bool boot_storage_busy(void){return boot_busy(&boot_work);}
+bool boot_storage_busy(void){return boot_busy(&boot_work) || log_device_busy();}
 #endif
 #define APP_VTOR_OFFSET (slot_base(SOLIS_DEV_SLOT)+HEADER-0x08000000u)
 #elif defined(APP_BASE_OLDIAP)
@@ -175,6 +179,12 @@ static void wdt_init_8s(void)
 #ifdef SOLIS_SERVICES
 static bool gauge_dirty;
 static board_value display_temperature;
+// Home and the split temperature table have the same expiry. A failed
+// attempt must not discard a good, recent sample or keep one forever.
+static float visible_ic(const acq_snapshot *s){
+    unsigned i=__builtin_ctz(PORT_IC);
+    return (s->valid&PORT_IC) && xTaskGetTickCount()-s->last_ms[i]<=6000?s->value.port.ic:0;
+}
 static bool temperature_dirty;
 static void display_temperature_changed(const board_value *sample)
 {
@@ -467,9 +477,9 @@ static void screen_c_battery_refresh(void)
     for(unsigned i=0;i<6;i++)ntc[i]=display_temperature.ntc[i];
     for(unsigned i=0;i<3;i++){
         acquisition_copy(i,&snap);
-        ic[i]=(snap.valid&PORT_IC) && xTaskGetTickCount()-snap.last_ms[3]<=6000?
-              (int)snap.value.port.ic:0;
+        ic[i]=(int)visible_ic(&snap);
     }
+    solis_core_temperature(display_temperature.core);
 #else
     unsigned pct=soc_get_percent();
     solis_soc(pct);
@@ -550,6 +560,9 @@ void task_lvgl_gui_func(void *pvParameters)
     vTaskDelay(pdMS_TO_TICKS(10));
 
     startup_mark(GUI_BEGIN);
+#ifdef SOLIS_SERVICES
+    energy_clock(xTaskGetTickCount(),wall_now());
+#endif
     BOOT_STEP(12);
     lv_init();
     BOOT_STEP(13);
@@ -613,6 +626,7 @@ void task_lvgl_gui_func(void *pvParameters)
         {
             /* 双击开始关机倒计时，其他按键事件取消。 */
             poweroff_pending = g_key_event == KEY1_EVENT_DOUBLE_CLICK;
+            if(poweroff_pending)log_checkpoint();
             poweroff_start = xTaskGetTickCount();
             g_key_event = KEY_EVENT_NONE;
             sleep_ctrl_on_activity();
@@ -741,7 +755,7 @@ void task_lvgl_gui_func(void *pvParameters)
 
             static const char *fc_names[] = {
                 "None", "QC2", "QC3", "QC3+", "FCP", "SCP", "PD FIX", "PD PPS",
-                "PE 1.1", "PE 2.0", "reserved", "reserved", "reserved",
+                "PE 1.1", "PE 2.0", "--", "--", "--",
                 "SFCP", "AFC", "UFCS"
             };
 
@@ -876,7 +890,7 @@ void task_lvgl_gui_func(void *pvParameters)
                 guider_ui.screen_A_label_SW6306_3_T};
             for(unsigned i=0;i<3;i++)if(ic[i]){
                 acquisition_copy(i,&temp);
-                temperature_label(ic[i],temp.value.port.ic);
+                temperature_label(ic[i],visible_ic(&temp));
             }
 #else
             char tbuf[16];
@@ -930,8 +944,9 @@ void task_lvgl_gui_func(void *pvParameters)
             last_sleep_tick = now_sleep_tick;
 #ifdef SOLIS_SERVICES
             wall_service();
+            energy_clock(now_sleep_tick,wall_now());
 #ifdef SOLIS_DEV_SLOT
-            if(solis_dev_ready)xt_counter_poll(now_sleep_tick);
+            if(solis_dev_ready && !log_device_busy())xt_counter_poll(now_sleep_tick);
 #else
             xt_counter_poll(now_sleep_tick);
 #endif
@@ -987,6 +1002,7 @@ void task_lvgl_gui_func(void *pvParameters)
             /* 渲染期间到达的按键留给下一轮统一处理，避免吞掉取消事件。 */
             voltage_chart_refresh();
 #ifdef SOLIS_SERVICES
+            if(!poweroff_pending)solis_incident_tick();
             gui_profile_render(true);
 #endif
             lv_timer_handler();
@@ -1180,8 +1196,10 @@ static void gauge_service(port_clock_t *clock)
                 online=false;
             }
         }
+        // Flash operations can pause SBS polling. Do not call that a disconnect.
+        if(free)incident_link(true,online,xTaskGetTickCount());
         bq_view_poll(online,free);
-    }
+    }else incident_link(false,false,xTaskGetTickCount());
     // The receiver exists independently of the selected battery source.
     // Keep all I2C2 transfers on the owning task, outside BQ Flash operations.
     if(!enabled || (!bq_config_df_busy() && bq_config_get_status()!=BQCFG_ST_UNLOCKING &&
@@ -1249,6 +1267,9 @@ void task_i2c_hw2_func(void *pvParameters)
     startup_sw1(SW1_INIT, PORT_INIT(1));
 #endif
     startup_mark(SW1_END);
+#ifdef SOLIS_SERVICES
+    incident_restore(0,power_policy(0,POLICY_BOOT_STATUS,NULL,NULL),xTaskGetTickCount());
+#endif
     xTaskResumeAll();
 
     /* BQ连接开关(sys_config持久化, "其他设置"页可切): 开=上电检测BQ40Z80;
@@ -1275,6 +1296,7 @@ void task_i2c_hw2_func(void *pvParameters)
     {
 #ifdef SOLIS_SERVICES
         limits_poll(0);
+        protocols_poll(0);
 #endif
         if(g_sw6306_config_dirty & 0x01) {
             PORT_CONFIG(1);
@@ -1465,6 +1487,9 @@ void task_i2c_hw3_func(void *pvParameters)
     startup_mark(SW2_BEGIN);
     PORT_INIT(2);
     startup_mark(SW2_END);
+#ifdef SOLIS_SERVICES
+    incident_restore(1,power_policy(1,POLICY_BOOT_STATUS,NULL,NULL),xTaskGetTickCount());
+#endif
     xTaskResumeAll();
 
 #ifdef SOLIS_SCHEDULED
@@ -1476,6 +1501,7 @@ void task_i2c_hw3_func(void *pvParameters)
     {
 #ifdef SOLIS_SERVICES
         limits_poll(1);
+        protocols_poll(1);
 #endif
         if(g_sw6306_config_dirty & 0x02) {
             PORT_CONFIG(2);
@@ -1555,7 +1581,7 @@ void task_i2c_sw_func(void *pvParameters)
 
     vTaskDelay(pdMS_TO_TICKS(500));
 
-    /* Dev3协议开关:CH3口无协议设置UI,固定全部使能 */
+    /* USB3 默认协议。服务版在初始化时合并此通道的独立协议设置。 */
     SW6306_Dev3.cfg.ufcs  = 1;
     SW6306_Dev3.cfg.scp_l = 1;
     SW6306_Dev3.cfg.scp_h = 1;
@@ -1590,6 +1616,9 @@ void task_i2c_sw_func(void *pvParameters)
     startup_mark(SW3_BEGIN);
     PORT_INIT(3);
     startup_mark(SW3_END);
+#ifdef SOLIS_SERVICES
+    incident_restore(2,power_policy(2,POLICY_BOOT_STATUS,NULL,NULL),xTaskGetTickCount());
+#endif
     bus_end(P_INIT_SW3);
 #ifndef SOLIS_SERVICES
     xTaskResumeAll();
@@ -1604,6 +1633,7 @@ void task_i2c_sw_func(void *pvParameters)
     {
 #ifdef SOLIS_SERVICES
         limits_poll(2);
+        protocols_poll(2);
 #endif
         if(g_sw6306_config_dirty & 0x04) {
             PORT_CONFIG(3);
@@ -1802,6 +1832,10 @@ void task_usb_msc_func(void *pvParameters)
         // EP0 is IRQ-driven. Run the slow SPI2 journal at priority 2.
         boot_run(&boot_work);
 #endif
+#ifdef SOLIS_DEV_SLOT
+        if(solis_dev_ready)
+#endif
+            log_worker(xTaskGetTickCount());
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

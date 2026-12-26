@@ -28,7 +28,7 @@ def check(slot):
 
     def publish(t, device, fields, payload=b''):
         tick(t)
-        cpu.mem_write(buf, payload.ljust(80, b'\0'))
+        cpu.mem_write(buf, payload.ljust(84, b'\0'))
         call('acquisition_publish', device, buf if payload else 0,
              fields if payload else 0, 0 if payload else fields, t & 0xffffffff)
 
@@ -114,6 +114,19 @@ def check(slot):
     publish(1600, 2, 4)
     meter(1900)
     assert totals() == (560000000, 1300, 856)
+    # Current() with a stored scale. Reject impossible factors without
+    # integrating them. Verify independent display and recorder consumers.
+    cpu.mem_write(online, b'\1')
+    for factor,raw,ma in [(0,-1250,-1250),(4,1250,5000),(4,-25000,-100000),
+                          (100,3000,300000),(100,-32768,None),(101,500,None)]:
+        cpu.mem_write(app['g_sys_config']+37,bytes([factor]))
+        publish(3000,3,both,struct.pack('<Hh',12100,raw))
+        call('acquisition_record_start')
+        publish(3200,3,both,struct.pack('<Hh',12100,raw))
+        have=call('acquisition_pack',result+72,result+76,1)
+        assert bool(have)==(ma is not None)
+        assert struct.unpack('<i',cpu.mem_read(result+72,4))[0]==(ma or 0)
+        assert totals(True)==((abs(ma)*200000,200,0) if have else (0,0,200))
     print('AB'[slot], 'recording coverage, gaps, fractional charge and source changes OK')
 
 

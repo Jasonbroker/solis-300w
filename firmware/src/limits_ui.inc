@@ -9,7 +9,7 @@ static char digits[8];
 #define LT(a,b,c) solis_tr(a,b,c)
 static lv_obj_t *limit_label(lv_obj_t *parent,const char *s,int x,int y,int role){
     lv_obj_t *l=label(parent,s,x,y,role);
-    lv_obj_set_style_text_font(l,solis_menu_font(),0);
+    lv_obj_set_style_text_font(l,&meter_16,0);
     return l;
 }
 static lv_obj_t *limit_button(lv_obj_t *parent,const char *s,int x,int y,int w,int h,
@@ -27,7 +27,7 @@ static void limit_summary(void){
     lv_label_set_text_fmt(limits_summary[0],"%uW",v.in_w);
     lv_label_set_text_fmt(limits_summary[1],"%uW",v.out_w);
     bool bad=limits_state(current)==LIMIT_UNKNOWN;
-    lv_label_set_text(limits_title,bad?LT("未核实","未核實","Unverified"):LT("功率设置","功率設定","Limits"));
+    lv_label_set_text(limits_title,bad?LT("未核实","未核實","Unverified"):current==USB_3?LT("共用上限","共用上限","USB + DC"):LT("功率设置","功率設定","Limits"));
     lv_obj_set_style_text_color(limits_title,sol(bad?DANGER:ACCENT),0);
 }
 static void limit_grid(void);
@@ -38,7 +38,7 @@ static uint8_t *limit_value(int i){
 }
 static const char *limit_name(int row){
     const char *names[]={LT("功率上限","功率上限","Power"),LT("端口限流","連接埠限流","Port limit"),
-        LT("支路限流","支路限流","Branch limit")};
+        LT("本路电池限流","本路電池限流","Branch limit")};
     return names[row];
 }
 static void limit_format(char *buf,size_t n,int row,unsigned code){
@@ -110,7 +110,7 @@ static void keypad_buttons(bool decimal,lv_event_cb_t handler){
         const char *keys[]={"1","2","3","4","5","6","7","8","9",".","0",LV_SYMBOL_BACKSPACE};
         if(!decimal && j==9)continue;
         lv_obj_t *b=limit_button(limits_layer,keys[j],200+j%3*92,48+j/3*54,87,49,PANEL,INK,handler,codes[j]);
-        lv_obj_set_style_text_font(lv_obj_get_child(b,0),&lv_font_montserrat_24,0);
+        lv_obj_set_style_text_font(lv_obj_get_child(b,0),codes[j]==L_DEL?&lv_font_montserrat_24:&meter_24,0);
     }
 }
 
@@ -136,6 +136,13 @@ static void limit_input(lv_event_t *e){
     }
     limit_key_refresh();
 }
+static void limit_preset(lv_event_t *e){
+    if(focus_limit>1)return;
+    unsigned w=(uintptr_t)lv_event_get_user_data(e);
+    snprintf(digits,sizeof digits,"%u",w);
+    replace_digits=true;
+    limit_key_refresh();
+}
 static void limit_pad(lv_event_t *e){
     if(saving_limits)return;
     focus_limit=(intptr_t)lv_event_get_user_data(e);
@@ -148,16 +155,29 @@ static void limit_pad(lv_event_t *e){
     lv_obj_align(label(limits_layer,focus_limit%2?"OUT":"IN",0,0,focus_limit%2?GREEN:AMBER),LV_ALIGN_TOP_RIGHT,-16,14);
     lv_obj_t *info=panel(limits_layer,8,48,185,264);
     limits_text=number(info,0,0,INK);
-    lv_obj_align(limits_text,LV_ALIGN_TOP_MID,0,28);
+    lv_obj_align(limits_text,LV_ALIGN_TOP_MID,0,row?26:9);
     const char *ranges[]={"1 - 100 W","1 - 100 W","0.20 - 5.00 A","0.20 - 7.00 A","0.1 - 9.0 A","0.1 - 9.0 A"};
-    lv_obj_align(label(info,ranges[focus_limit],0,0,SUB),LV_ALIGN_TOP_MID,0,87);
-    lv_obj_align(label(info,((const char *[]){"1 W / step","0.05 A / step","0.1 A / step"})[row],0,0,SUB),LV_ALIGN_TOP_MID,0,114);
+    lv_obj_align(label(info,ranges[focus_limit],0,0,SUB),LV_ALIGN_TOP_MID,0,row?79:46);
+    if(row){
+        lv_obj_t *step=limit_label(info,row==1?LT("每步 0.05 A","每步 0.05 A","0.05 A / step"):
+            LT("每步 0.1 A","每步 0.1 A","0.1 A / step"),0,0,SUB);
+        lv_obj_set_style_text_font(step,&meter_14,0);
+        lv_obj_align(step,LV_ALIGN_TOP_MID,0,109);
+    }else for(int j=0;j<6;j++){
+        unsigned w=(unsigned[]){18,30,45,65,80,100}[j];
+        char s[9];snprintf(s,sizeof s,"%u W",w);
+        limit_button(info,s,9+86*(j%2),76+45*(j/2),81,40,INSET,ACCENT,limit_preset,w);
+    }
     for(int j=0;j<2;j++){
-        lv_obj_t *b=limit_button(info,j?"+":"-",12+84*j,156,77,44,SOFT,INK,limit_input,j?L_PLUS:L_MINUS);
+        lv_obj_t *b=limit_button(info,j?"+":"-",9+86*j,row?145:211,81,44,SOFT,INK,limit_input,j?L_PLUS:L_MINUS);
         lv_obj_add_event_cb(b,limit_input,LV_EVENT_LONG_PRESSED_REPEAT,(void *)(intptr_t)(j?L_PLUS:L_MINUS));
     }
-    if(row==1)limit_button(info,LT("双向恢复自动","雙向恢復自動","Auto IN + OUT"),6,210,173,46,PANEL,ACCENT,limit_input,L_AUTO);
-    else lv_obj_align(limit_label(info,row?LT("本路电池侧","本路電池側","Battery side"):LT("本通道","本通道","This channel"),0,0,SUB),LV_ALIGN_TOP_MID,0,223);
+    if(row==1)limit_button(info,LT("双向恢复自动","雙向恢復自動","Auto IN + OUT"),8,199,169,55,SOFT,ACCENT,limit_input,L_AUTO);
+    if(row==2){
+        lv_obj_t *desc=limit_label(info,LT("仅限本路电池侧","僅限本路電池側","This converter only"),0,0,SUB);
+        lv_obj_set_style_text_font(desc,&meter_14,0);
+        lv_obj_align(desc,LV_ALIGN_TOP_MID,0,217);
+    }
     keypad_buttons(row!=0,limit_input);
     limits_ok=limit_button(limits_layer,"",200,264,271,48,ACTION,WHITE,limit_input,L_OK);
     limit_key_refresh();
@@ -188,17 +208,19 @@ static void limit_reset(lv_event_t *e){
     draft_limits=(port_limits)PORT_DEFAULTS;
     limit_grid();
 }
+#include "ui/port/budget.inc"
 static void limit_grid(void){
     char s[64];
     snprintf(s,sizeof s,"%s  /  %s",((const char *[]){"USB1","USB2","USB3 + DC"})[current],
         LT("功率设置","功率設定","Limits"));
     limit_header(s,limit_close);
+    limit_button(limits_layer,LT("试算","試算","Estimate"),245,2,104,43,SOFT,ACCENT,budget_open,0);
     limit_button(limits_layer,LT("恢复默认","恢復預設","Defaults"),356,2,116,43,PAPER,ACCENT,limit_reset,0);
     for(int j=0;j<2;j++)lv_obj_align(label(limits_layer,j?"OUT":"IN",0,0,j?GREEN:AMBER),LV_ALIGN_TOP_MID,-18+163*j,52);
     for(int r=0;r<3;r++){
         int y=80+r*57;
         limit_label(limits_layer,limit_name(r),15,y+4,INK);
-        label(limits_layer,((const char *[]){"POWER","IBUS","IBAT"})[r],16,y+29,SUB);
+        lv_obj_set_style_text_font(label(limits_layer,((const char *[]){"POWER","IBUS","IBAT"})[r],16,y+29,SUB),&meter_12,0);
         for(int col=0;col<2;col++){
             int i=2*r+col;
             unsigned code=*limit_value(i);
@@ -206,7 +228,7 @@ static void limit_grid(void){
             strcat(s,r?" A":" W");
             const char *t=code?s:*limit_value(i^1)?LT("待设置","待設定","Required"):LT("自动","自動","Auto");
             lv_obj_t *b=limit_keys[i]=limit_button(limits_layer,t,144+166*col,y,161,52,PANEL,INK,limit_pad,i);
-            if(code)lv_obj_set_style_text_font(lv_obj_get_child(b,0),&lv_font_montserrat_24,0);
+            if(code)lv_obj_set_style_text_font(lv_obj_get_child(b,0),&meter_24,0);
         }
     }
     limit_button(limits_layer,LT("取消","取消","Cancel"),8,259,190,53,PANEL,INK,limit_close,0);
@@ -239,5 +261,6 @@ static void limit_card(void){
     }
     limit_summary();
 }
+#include "ui/port/editor.inc"
 #include "dc_ui.inc"
 #undef LT

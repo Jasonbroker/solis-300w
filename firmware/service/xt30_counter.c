@@ -1,4 +1,5 @@
 #include "xt30_counter.h"
+#include "../storage/worker.h"
 #include "recording.h"
 
 #include <string.h>
@@ -184,7 +185,7 @@ static bool restore(void){return true;}
 static bool save(xt_totals v){(void)v;return true;}
 #endif
 bool xt_counter_change(bool enable,bool reset){
-    if(state!=XT_READY || (enable && !xt30_internal()))return false;
+    if(log_device_busy() || state!=XT_READY || (enable && !xt30_internal()))return false;
     taskENTER_CRITICAL();
     xt_totals v=total;
     total.enabled=0;

@@ -2,6 +2,8 @@
 #include "port_sample.h"
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
+#include "incidents.h"
+#include "port_settings.h"
 #endif
 #include "startup_stats.h"
 #include "at32f435_437_board.h"
@@ -49,6 +51,7 @@ typedef struct {
 } sample_read;
 static sample_read reads[2];
 #ifdef SOLIS_SERVICES
+static bool policy_io[2];
 static bool starting;
 static uint8_t pending_profile;
 static uint32_t profile_written_at;
@@ -171,7 +174,8 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     r->complete=false;
     bool verify=reg==0x31;
 #ifdef SOLIS_SERVICES
-    if((!bus && (starting || reg==8)) || reg==0x40 || reg==0x48 || reg==0x2a)verify=true;
+    if(policy_io[bus] || (!bus && (starting || reg==8)) || reg==0x40 || reg==0x48 ||
+       reg==0x2a || reg==0x51 || reg==0x01 || reg==0x8b || reg==0xa2 || reg==0x86)verify=true;
 #endif
     r->pending=verify?buf:NULL;
     r->expected=len;
@@ -199,10 +203,40 @@ static uint8_t read_sample(unsigned bus,uint8_t addr,uint8_t reg,uint8_t *buf,ui
     return result;
 }
 
+#ifdef SOLIS_SERVICES
+static uint8_t read_sw1_limits(uint8_t,uint8_t,uint8_t *,uint8_t);
+static uint8_t policy_rx1(uint8_t a,uint8_t r,uint8_t *p,uint8_t n){return read_sample(0,a,r,p,n);}
+static uint8_t policy_rx2(uint8_t a,uint8_t r,uint8_t *p,uint8_t n){return read_sample(1,a,r,p,n);}
+int port_policy_transfer(unsigned i,unsigned op,const port_policy *edit,port_policy *actual,
+                         port_profiles *profile,port_registers *regs)
+{
+    if(i>1)return op>=POLICY_GROUP?power_registers(i,op-POLICY_GROUP,regs):
+        op==POLICY_PROFILES?power_profiles(i,profile):power_policy(i,op,edit,actual);
+    SW6306_DeviceTypeDef *d=i?&SW6306_Dev2:&SW6306_Dev1;
+    sw6306_i2c_read_t old=d->i2c_read;
+    if(d->dev_addr!=0x78 || (i ? old!=I2C3_ReadBytes :
+       (old!=I2C2_ReadBytes && old!=read_sw1_limits)))return POLICY_IO;
+    policy_io[i]=true;
+    d->i2c_read=i?policy_rx2:policy_rx1;
+    int rc=op>=POLICY_GROUP?power_registers(i,op-POLICY_GROUP,regs):
+        op==POLICY_PROFILES?power_profiles(i,profile):power_policy(i,op,edit,actual);
+    d->i2c_read=old;
+    policy_io[i]=false;
+    return rc;
+}
+static bool diagnostic_reg(uint8_t reg)
+{
+    return reg==0x2a || reg==0x51 || reg==0x01 || reg==0x8b || reg==0xa2 || reg==0x86;
+}
+#endif
+
 static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
     bool telemetry=((reg==0x1c || reg==0x18 || reg==0x31) && len==2) ||
                    (reg==0x0e && len==8) || ((reg==0x1a || reg==0x99) && len==1);
+#ifdef SOLIS_SERVICES
+    telemetry|=diagnostic_reg(reg);
+#endif
     if(addr!=0x78 || !telemetry)return I2C2_ReadBytes(addr,reg,buf,len);
     uint8_t rc=read_sample(0,addr,reg,buf,len);
 #if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
@@ -356,7 +390,7 @@ static void check_bms_profile(SW6306_DeviceTypeDef *d,uint32_t now)
 // per rising edge, on the owning task, before any further ADC conversions.
 // Never acknowledge a fault, retry a write or change a protection threshold.
 static uint8_t fault_active[2];
-static void capture_cause(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now)
+static bool capture_cause(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,port_value *out)
 {
     volatile uint32_t *p=diag[5+3*bus];
     p[0]=0;
@@ -369,6 +403,13 @@ static void capture_cause(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now)
          ((uint32_t)*(uint8_t *)&d->data.port_state<<16);
     // Last normal samples, with separate capture times for each group.
     for(unsigned i=0;i<10;i++)p[5+i]=diag[7+3*bus][i];
+    if(rc)return false;
+    // Share the existing trace transaction with diagnostics and the journal.
+    // The last two bits of REG2C form a single key-event field.
+    uint32_t flags=(raw[0]&127u) | ((uint32_t)raw[1]<<7) | ((uint32_t)raw[2]<<15);
+    for(unsigned j=0;j<20;j++)out->exceptions[j]=(flags>>j)&1u;
+    out->exceptions[20]=raw[2]>>6;
+    return true;
 }
 static void sample_context(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok,bool capture)
 {
@@ -408,7 +449,7 @@ static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
     if(addr==0x78 && reg==0x0e && len==8)
         return observe_read(1,reg,buf,len,I2C3_ReadBytes(addr,reg,buf,len));
 #endif
-    if(addr!=0x78 || reg!=0x31 || len!=2)return I2C3_ReadBytes(addr,reg,buf,len);
+    if(addr!=0x78 || ((reg!=0x31 || len!=2) && !diagnostic_reg(reg)))return I2C3_ReadBytes(addr,reg,buf,len);
     return read_sample(1,addr,reg,buf,len);
 }
 #ifdef SOLIS_DEV_SLOT
@@ -453,12 +494,13 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
         dev->data.fc_info.fast_charge_ind=0;
         v->port.volts=v->port.amps=v->port.watts=v->port.battery_amps=0;
         v->port.protocol=0;
+        v->port.battery_volts=0;
         mask|=PORT_VI|PORT_PROTOCOL;
-        acquisition_invalidate(bus,PORT_VI|PORT_PROTOCOL);
+        acquisition_invalidate(bus,PORT_VI|PORT_PROTOCOL|PORT_RATING|PORT_DIRECTION);
     }
     power_result direction={0};
     if(mask&PORT_DIRECTION)direction=power_read(bus,PORT_DIRECTION,v);
-    bool capture=false;
+    bool capture=false,captured_faults=false;
 #ifdef SOLIS_DEV_SLOT
     if(bus<2 && (direction.ok&PORT_DIRECTION) && (link.ok&PORT_LINK))
         track_status(bus,dev,c->start);
@@ -467,7 +509,7 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
         capture=(fault & ~fault_active[bus])!=0;
         fault_active[bus]=fault;
         if(capture){
-            capture_cause(bus,dev,c->start);
+            captured_faults=capture_cause(bus,dev,c->start,&v->port);
             mask|=PORT_VI|PORT_IC|PORT_NTC;
         }
     }
@@ -509,13 +551,15 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     bool protocol=mask&PORT_PROTOCOL;
     if(bus==2 && protocol)bus_begin(P_PROTOCOL);
     power_result proto={0};
-    uint32_t extra=mask&(PORT_PROTOCOL|PORT_FAULTS|PORT_COULOMB);
+    uint32_t extra=mask&(PORT_FIELDS&~(PORT_LINK|PORT_DIRECTION|PORT_VI|PORT_IC|PORT_NTC));
 #ifdef SOLIS_DEV_SLOT
     bool tap3=protocol && bus==2 && original==I2C4_SW_ReadBytes;
     if(protocol)protocol_rx[bus].valid=false;
     if(tap3)dev->i2c_read=read_sw3_status;
 #endif
+    if(captured_faults)extra&=~PORT_FAULTS;
     if(extra)proto=power_read(bus,extra,v);
+    if(captured_faults)proto.ok|=PORT_FAULTS;
 #ifdef SOLIS_DEV_SLOT
     if(tap3)dev->i2c_read=original;
 #endif
@@ -528,6 +572,8 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
 #endif
     port_profile(bus,mask,result.ok);
     acquisition_publish(bus,v,result,c->start);
+    if(incident_port(bus,&v->port,result,xTaskGetTickCount()))
+        request_once(bus,PORT_FAULTS);
 #else
     uint8_t port=sw6306_read_port_status(dev);
     if(!port){

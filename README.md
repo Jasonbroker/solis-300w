@@ -1,5 +1,11 @@
 # Solis 300W
 
+> **开发分支 · v0.3.0-beta.7+100**　[仪表盘、用电记录和停充排查](docs/dashboard.md) · [SW6306 功能清单](docs/sw6306.md) · [下载仓库后打开交互演示](docs/feature/index.html)
+>
+> 本分支尚未发布。下方发行版下载不包含本次改动。
+
+[![480 × 320 仪表盘 · 模拟器](docs/feature/frames/meter-home.png)](docs/dashboard.md)
+
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
 **[v0.3.0-beta.7+95 · 有线 BQ 上次保护记录](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.7)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
