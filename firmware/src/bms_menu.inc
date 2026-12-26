@@ -3,6 +3,7 @@ static bms_info displayed;
 static bool searching;
 static bms_id connecting;
 static const char *brand(uint8_t b){
+    if(b==BMS_ANT)return TR("蚂蚁","螞蟻","ANT");
     return b==3?TR("锂安","鋰安","LiAn"):"BQ40Z80";
 }
 #include "lian_ui.inc"
@@ -100,7 +101,8 @@ static void wireless_menu(lv_obj_t *p){
     }
     bool ready=live && connecting.brand==3 && !memcmp(&saved,&connecting,10);
     lv_obj_t *settings=ready?button(p,0,155,334,59,PANEL,la_open,-1):box(p,0,155,334,59,PANEL);
-    const char *title=connecting.brand==3?TR("锂安设置","鋰安設定","LiAn settings"):
+    const char *title=connecting.brand==BMS_ANT?TR("蚂蚁设置","螞蟻設定","ANT settings"):
+                      connecting.brand==3?TR("锂安设置","鋰安設定","LiAn settings"):
                                         TR("BQ 蓝牙设置","BQ 藍牙設定","BQ Bluetooth");
     label(settings,title,16,INK,LV_ALIGN_LEFT_MID,12,0);
     label(settings,ready?LV_SYMBOL_RIGHT:connecting.brand==3?"--":TR("暂不支持","暫不支援","Unavailable"),16,SUB,LV_ALIGN_RIGHT_MID,-13,0);

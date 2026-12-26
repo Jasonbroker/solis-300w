@@ -203,6 +203,47 @@ def check(slot, report=REPORT):
     call('forget')
     call('la_saved',DATA)
     assert not u.reg_read(UC_ARM_REG_R0)
+    # Switch protocols on the same signed APP, including a late LiAn packet.
+    import re
+    fixture = (Path(__file__).resolve().parents[1]/'sim/ant_frame.h').read_text()
+    ant = bytes(map(int,re.findall(r'\d+',fixture.split('[]={')[1])))
+    assert len(ant)==49 and ant[4]==2 and packet(ant[:-2])==ant
+    ant_id=ant[4:14]
+    scan=packet((b'LS\1\3'+ID+b'\xc8'+ant_id+b'\xc9'+bytes([1,7,0,0,0,0,0,0,0,7,200])).ljust(48,b'\0'))
+    call('poll')
+    call('copy',DATA)
+    assert u.mem_read(DATA+10,2)==bytes([5,3])
+    before=len(jobs)
+    call('select',*struct.unpack('<3I',ant_id+bytes(2)))
+    call('poll')
+    call('remember')
+    call('saved',DATA)
+    assert requested[-1]==ant_id and not any(u.mem_read(DATA,10))
+    report=ant
+    call('poll')
+    call('copy',DATA)
+    assert u.mem_read(DATA,15)==ant_id+bytes([3,0,7,6,72])
+    assert struct.unpack('<11H2xIi',u.mem_read(DATA+60,32))==(
+        20160,3356,3362,3360,3364,3358,3360,2981,1000,0x6144,0x1b1a,7200,-1200)
+    call('remember')
+    call('set_mode',0)
+    call('set_mode',1)
+    call('poll')
+    call('saved',DATA)
+    assert requested[-1]==ant_id and u.mem_read(DATA,10)==ant_id
+    for _ in range(6):
+        call('poll')
+    assert len(jobs)==before and u.mem_read(settings,3)==profile
+    call('select',*struct.unpack('<3I',ID+bytes(2)))
+    call('poll')
+    call('copy',DATA)
+    assert not any(u.mem_read(DATA,10))
+    report=REPORT
+    call('poll')
+    call('remember')
+    call('saved',DATA)
+    assert u.mem_read(DATA,10)==ID
+    print('LiAn → ANT → LiAn, mixed scan, identity, saved reselect and telemetry OK')
     print('factory' if slot is None else 'AB'[slot], 'scan, CRC, selection, 49-byte telemetry, stale expiry, wired stop and resume OK')
 
 

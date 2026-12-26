@@ -4,8 +4,8 @@ const {SERVICE,STREAM,CLOCK,localTime,crc,assembler}=require('../miniprogram/pro
 const {display,demo}=require('../miniprogram/view')
 const Monitor=require('../miniprogram/ble')
 const bytes=fs.readFileSync(process.argv[2])
-assert.equal(bytes.length,600)
-const frames=Array.from({length:30},(_,i)=>new Uint8Array(bytes.subarray(20*i,20*i+20)).buffer)
+assert.equal(bytes.length,800)
+const frames=Array.from({length:40},(_,i)=>new Uint8Array(bytes.subarray(20*i,20*i+20)).buffer)
 const parse=assembler()
 const feed=(i,fn=parse)=>frames.slice(i,i+5).map(p=>fn(p)).pop()
 const first=feed(0)
@@ -62,6 +62,15 @@ for (const [index,expected] of [[15,'均衡中'],[20,'关闭'],[25,'均衡中']]
 }
 assert.equal(display({...first,pack:{...first.pack,status:0xaf}}).pack.lian.balance,'待核实')
 assert.equal(display({...first,pack:{...first.pack,status:0xbf,balancing:true}}).pack.lian.balance,'待核实')
+const ant=display(feed(30)).pack
+assert.equal(ant.name,'蚂蚁 12345')
+assert.equal(ant.lian,undefined)
+assert.deepEqual([ant.volts,ant.amps,ant.span,ant.left,ant.full,ant.cells.length],['20.16','-1.20',8,7200,10000,6])
+assert.deepEqual(ant.ant,{activity:'放电中',watts:'24.19',soh:'97%',charge:'关闭',discharge:'开启',
+  balance:'自动',mos:'27 °C',balancer:'26 °C'})
+const back=display(feed(35)).pack
+assert.equal(back.name,'锂安 38065')
+assert.ok(back.lian && !back.ant)
 assert.equal(demo().pack.span,11)
 for (const bad of [[0,2,1,3,4],[0,1,3,4],[0,1,7,3,4],[1,2,3,4]]) {
   const read=assembler()

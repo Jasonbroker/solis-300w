@@ -26,6 +26,19 @@ function display(data) {
       left:b.left,full:b.full||'—',span:max-min,
       cells:b.cells.map((v,i)=>({id:'0'+(i+1),value:(v/1000).toFixed(3),
         flag:min===max?'':v===max?'最高':v===min?'最低':''}))}
+    if (b.brand==='蚂蚁' && b.ant && !b.wired) {
+      const a=b.ant
+      const mos=v=>v===1?'开启':v===0?'关闭':'—'
+      const sensor=v=>v===-128?'—':v+' °C'
+      pack.ant={
+        soh:a.soh<=100?a.soh+'%':'—',
+        watts:(b.mv*Math.abs(b.ma)/1e6).toFixed(2),
+        activity:b.ma>0?'充电中':b.ma<0?'放电中':'静置中',
+        charge:mos(a.charge),discharge:mos(a.discharge),
+        balance:({0:'关闭',2:'充电均衡',3:'过温',4:'自动'})[a.balance] || '—',
+        mos:sensor(a.mos),balancer:sensor(a.balancer)
+      }
+    }
     if (b.brand==='锂安' && !b.wired) {
       const f=b.status, known=!!(f&128)
       const bit=i=>!known?'—':f&(1<<i)?'开启':'关闭'

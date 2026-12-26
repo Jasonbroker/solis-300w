@@ -40,13 +40,18 @@ function decode(bytes) {
   let pack = null
   if (brand) {
     const count = bytes[42], soc = bytes[43]
-    if (![1,3].includes(brand) || count < 2 || count > 6 || soc > 100) return null
+    if (![1,2,3].includes(brand) || (bytes[36]===1 && brand!==1) || count < 2 || count > 6 || soc > 100) return null
     const cells = []
     for (let i = 0; i < count; i++) cells.push(u(58+2*i))
     const mv = u(44)
     if (!mv || cells.some(x => !x || x > 5500) || Math.abs(cells.reduce((a,b)=>a+b,0)-mv)>300) return null
-    pack = {wired:bytes[36]===1,brand:brand===3?'锂安':'BQ40Z80',number:bytes[39]*65536+u(40),cells,soc,mv,
+    pack = {wired:bytes[36]===1,brand:['','BQ40Z80','蚂蚁','锂安'][brand],number:bytes[39]*65536+u(40),cells,soc,mv,
       ma:d.getInt32(46),left:d.getUint32(50),full:u(54)*10,temp:u(56)}
+    if (brand===2) {
+      const state=bytes[71]
+      pack.ant={soh:bytes[70],charge:state&3,discharge:(state>>2)&3,balance:state>>4,
+        mos:d.getInt8(72),balancer:d.getInt8(73)}
+    }
     if (brand===3 && !pack.wired) {
       pack.mos=u(70)
       pack.t2=u(72)

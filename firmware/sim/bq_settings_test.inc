@@ -192,6 +192,9 @@ void check_bq(void){
     assert(bt_mode() && !online() && searching);
     bms_info list={.state=BMS_LIST,.count=2,
         .peer={{{3,{1,2,3,4,5,6},{0,0x94,0xb1}},-56},{{3,{2},{0,0x94,0xde}},-73}}};
+    list.count=3;
+    list.peer[1]=(bms_peer){{BMS_ANT,{57,48,0,4,5,6},{0,48,57}},-63};
+    list.peer[2]=(bms_peer){{1,{7},{0,0,7}},-73};
     bt_fake(&list);poll(NULL);snap("bms-scan");
     tap(216,123);poll(NULL);
     assert(!searching && !bt_saved().brand);

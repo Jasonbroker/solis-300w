@@ -34,7 +34,7 @@ def exchange(port, command):
         if "PD300 active" in line or re.match(r"C3 Solis-[0-9A-F]{4} PD300 ", line):
             raise RuntimeError("PD300 已接管，请用主板控制。")
         if line.startswith("scan first"):
-            raise RuntimeError("未找到唯一匹配的锂安保护板。")
+            raise RuntimeError("未找到唯一匹配的蓝牙保护板。")
         if re.match(r"C3 Solis-[0-9A-F]{4} (IDLE|TEST) ", line):
             return line
     return None
@@ -73,7 +73,7 @@ def measure(port, seconds, bms):
         stage("搜索保护板", "TEST", "live=0", "adv=0")
         if bms:
             switch("link " + bms, "live=1")
-            stage("连接锂安 " + bms, "live=1", "adv=0", "phone=0")
+            stage("连接保护板 " + bms, "live=1", "adv=0", "phone=0")
             switch("dual " + bms, "live=1")
             stage("双角色，可连接手机", "TEST", "live=1")
         switch("phone", "live=0")
@@ -87,7 +87,7 @@ def measure(port, seconds, bms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="ESP32-C3 原生 USB 串口")
-    parser.add_argument("--bms", help="可选，空闲锂安保护板的五位尾号")
+    parser.add_argument("--bms", help="可选，空闲蓝牙保护板的五位尾号")
     parser.add_argument("--seconds", type=int, default=45, help="每个阶段秒数，5 至 300")
     args = parser.parse_args()
     if args.bms is not None and not re.fullmatch("[0-9]{5}", args.bms):

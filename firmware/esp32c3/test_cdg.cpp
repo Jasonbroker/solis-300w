@@ -19,7 +19,7 @@ int main() {
     assert(bus.accept(req,1)==Command::Invalid);
     Message select{0xa3,12,{3}};
     assert(bus.accept(select,2)==Command::Invalid);
-    select.data[0]=2;
+    select.data[0]=4;
     assert(bus.accept(seal(select),3)==Command::Invalid);
     select.data[0]=3;
     for(uint8_t reg:{0xa4,0xa5}) {
@@ -28,11 +28,14 @@ int main() {
         assert(bus.accept(seal(loader),4)==Command::Invalid);
     }
     assert(!bus.owned && bus.invalid==5);
-    for(uint8_t brand:{0,1,3}) {
+    for(uint8_t brand:{0,1,2,3}) {
         select.data[0]=brand;
         assert(bus.accept(seal(select),5)==Command::Select);
     }
-    assert(bus.owned && bus.select==3);
+    assert(bus.owned && bus.select==4);
+    req.data[0]=BMS_ANT;
+    assert(bus.accept(seal(req),6)==Command::Invalid);
+    req.data[0]=BMS_LIAN;
     assert(bus.accept(req,6)==Command::Settings);
     req.data[15]=6;
     assert(bus.accept(seal(req),7)==Command::Invalid);

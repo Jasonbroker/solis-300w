@@ -4,6 +4,7 @@
 #include <cassert>
 #include "phone_report.h"
 #include "phone_packet.h"
+#include "../sim/ant_frame.h"
 
 int main(){
     uint8_t pd[40]={'S','P',1,255,3,0,0,75};
@@ -65,4 +66,9 @@ int main(){
         pd[3]++;phone_seal(pd);
         emit(la_status(state,4));
     }
+    static_assert(sizeof ant_report==sizeof bms);
+    memcpy(bms,ant_report,sizeof bms);
+    pd[3]++;phone_seal(pd);emit();
+    memcpy(bms,captured,sizeof bms);
+    pd[3]++;phone_seal(pd);emit();
 }

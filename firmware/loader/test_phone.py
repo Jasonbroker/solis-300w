@@ -300,7 +300,7 @@ def receiver(slot, packets):
     return b''.join(notices)
 
 
-def decode(a,rx_version=12):
+def decode(a,rx_version=13):
     subprocess.run(['node','-e',"""
       const assert = require('node:assert/strict')
       const read = require('./protocol').assembler()
@@ -312,7 +312,7 @@ def decode(a,rx_version=12):
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
       assert.equal(packet.rx,Number(process.argv[2]))
-      assert.equal(packet.fw,93)
+      assert.equal(packet.fw,94)
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)

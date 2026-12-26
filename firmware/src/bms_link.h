@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
 #define BMS_LINK 1
+#include "../ch582/profile.h"
 typedef struct { uint8_t brand,addr[6],number[3]; } bms_id;
 typedef struct { bms_id id; int8_t dbm; } bms_peer;
 typedef struct {

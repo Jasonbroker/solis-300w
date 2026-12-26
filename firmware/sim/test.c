@@ -1,5 +1,6 @@
 #include "gui_guider.h"
 #include "sys_config.h"
+#include "ant_frame.h"
 #include "ertc.h"
 #include "SW6306.h"
 #include "dc_ctrl.h"
@@ -234,6 +235,19 @@ void run_pages(void){
  verify_cells(2,8,"4mV");
  if(i<SOLIS_THEMES){check_styles();check_water();}
  tap_cell_strip();check_ports();check_chart();check_settings();
+#if BMS_LINK
+ if(i==SOLIS_DAY){
+  sys_config_t old=g_sys_config;
+  bms_id id={BMS_ANT,{57,48,0,4,5,6},{0,48,57}};
+  bt_set_mode(true);bt_select(id);
+  assert(bt_replay(id,ant_report,sizeof ant_report));bt_remember();
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()!=guider_ui.screen_C);snap("bms-ant");
+  lv_tick_inc(2300);lv_timer_handler();assert(lv_scr_act()==guider_ui.screen_C);
+  lv_tick_inc(2300);lv_timer_handler();
+  bt_set_mode(false);g_sys_config=old;
+ }
+#endif
  if(i==SOLIS_CLAY){
   extern void check_battery_pages(void);check_battery_pages();
   online=false;solis_home_cells(0);
@@ -316,6 +330,15 @@ void run_pages(void){
   bg_selector_open_menu();
   assert(bt_la_start(&id,LA_SYSTEM,LA_READ,0,0,NULL));
   bt_la_cancel();bg_selector_close_menu();
+  bms_id antId={BMS_ANT,{57,48,0,4,5,6},{0,48,57}};
+  bt_select(antId);assert(bt_saved().brand==3);
+  assert(bt_replay(antId,ant_report,sizeof ant_report));bt_remember();
+  assert(bt_mode() && bt_saved().brand==BMS_ANT && !bt_la_start(&antId,LA_SYSTEM,LA_READ,0,0,NULL));
+  solis_home_cells(-1200);verify_balance("BL ON");
+  lv_event_send(lv_obj_get_parent(g_scui.cap_val[0]),LV_EVENT_CLICKED,NULL);
+  assert(lv_scr_act()!=guider_ui.screen_C);snap("bms-ant");
+  lv_tick_inc(2300);lv_timer_handler();assert(lv_scr_act()==guider_ui.screen_C);
+  bt_select(id);bt_fake(&li);bt_remember();assert(bt_saved().brand==3);
   li.id.brand=1;li.aux[0]=94;li.aux[1]=73;li.cells=6;li.mv=23714;
   li.cell[4]=li.cell[5]=3950;bt_select(li.id);bt_fake(&li);bt_remember();
   solis_home_cells(0);verify_balance("BQ BLE");

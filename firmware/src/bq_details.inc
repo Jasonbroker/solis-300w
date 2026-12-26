@@ -135,7 +135,7 @@ static void boot_selection_hint(void){
     char msg[96];
     snprintf(msg,sizeof msg,"%s  %s %05u",
              solis_tr("已自动选择上次的保护板","已自動選擇上次的保護板","Last BMS selected"),
-             id.brand==3?solis_tr("锂安","鋰安","LiAn"):"BQ",bt_suffix(id));
+             id.brand==BMS_ANT?solis_tr("蚂蚁","螞蟻","ANT"):id.brand==3?solis_tr("锂安","鋰安","LiAn"):"BQ",bt_suffix(id));
     hint(msg);
 }
 #endif
@@ -566,7 +566,13 @@ static unsigned la_display_status(const bms_info *s){
 static bool la_balancing(unsigned flags){
     return (flags&LA_STATUS_VALID) && !(flags&LA_BALANCE_OFF);
 }
+static void bt_activity(const bms_info *s){
+    val(27,s->ma?ACCENT:SUB,"%s",s->ma>0?solis_tr("充电中","充電中","Charging"):
+        s->ma<0?solis_tr("放电中","放電中","Discharging"):solis_tr("静置中","靜置中","Idle"));
+    val(28,INK,"%.2f W",s->mv*(double)abs(s->ma)/1000000.);
+}
 static void bt_operating(const bms_info *s){
+    bt_activity(s);
     unsigned flags=la_display_status(s);
     for(int i=0;i<4;i++){
         bool on=flags&(1u<<i);
@@ -577,9 +583,24 @@ static void bt_operating(const bms_info *s){
     const char *chem[]={solis_tr("磷酸铁锂","磷酸鐵鋰","LiFePO4"),solis_tr("三元锂","三元鋰","NMC"),
                         solis_tr("钛酸锂","鈦酸鋰","LTO"),solis_tr("钠离子","鈉離子","Na-ion")};
     val(26,SUB,"%s",flags?chem[(flags>>5)&3]:"--");
-    val(27,s->ma?ACCENT:SUB,"%s",s->ma>0?solis_tr("充电中","充電中","Charging"):
-        s->ma<0?solis_tr("放电中","放電中","Discharging"):solis_tr("静置中","靜置中","Idle"));
-    val(28,INK,"%.2f W",s->mv*(double)abs(s->ma)/1000000.);
+}
+static void ant_operating(const bms_info *s){
+    bt_activity(s);
+    unsigned soh=s->aux[0]>>8,mode=(s->aux[0]>>4)&15;
+    for(int i=0;i<2;i++){
+        unsigned state=(s->aux[0]>>(i*2))&3;
+        val(21+i,state==1?GREEN:SUB,"%s",state==1?solis_tr("开启","開啟","On"):
+            state==0?solis_tr("关闭","關閉","Off"):"--");
+        int t=(int8_t)(s->aux[1]>>(8-i*8));
+        if(t==-128)val(19+i,SUB,"--");else val(19+i,INK,"%d°C",t);
+    }
+    if(soh<=100)val(23,INK,"%u%%",soh);else val(23,SUB,"--");
+    unsigned sum=0;
+    for(unsigned i=0;i<s->cells;i++)sum+=s->cell[i];
+    val(24,INK,"%u mV",(sum+s->cells/2)/s->cells);
+    val(25,mode==4?GREEN:SUB,"%s",mode==4?solis_tr("自动","自動","Auto"):
+        mode==2?solis_tr("充电均衡","充電均衡","Charge"):
+        mode==3?solis_tr("过温","過溫","Hot"):!mode?solis_tr("关闭","關閉","Off"):"--");
 }
 static void bt_temperature(int i,unsigned raw){
     if(raw>=1800 && raw<=4200)val(i,INK,"%.1f°C",(raw-2731)/10.);
@@ -604,7 +625,8 @@ static void bt_update(const bms_info *s){
         val(12+i,SUB,"+%d mV",v-lo);
     }
     bt_temperature(18,s->temperature);
-    if(s->id.brand==3){
+    if(s->id.brand==BMS_ANT)ant_operating(s);
+    else if(s->id.brand==3){
         bt_operating(s);bt_temperature(19,s->aux[1]);bt_temperature(20,s->aux[0]);
     }else{
         if(s->aux[0]<=100)val(19,INK,"%u%%",s->aux[0]);else val(19,SUB,"--");
@@ -622,16 +644,16 @@ static void bt_refresh(lv_timer_t *timer){
 static void bt_details(const bms_info *s){
     detail_id=s->id;
     bv.count=s->cells;
-    bool la=s->id.brand==3;
+    bool ant=s->id.brand==BMS_ANT,extended=ant || s->id.brand==3;
     lv_obj_t *p=bv.root=box(NULL,0,0,480,320,0,PAPER);
     solis_back(p,bt_back,0,0,48,42);
     caption(p,48,10,160,16,INK,solis_tr("电池详情","電池詳情","Battery details"),0);
     char name[48];
-    snprintf(name,sizeof name,"%s  %05u   %uS",la?solis_tr("锂安","鋰安","LiAn"):"BQ40Z80",bt_suffix(s->id),s->cells);
+    snprintf(name,sizeof name,"%s  %05u   %uS",ant?solis_tr("蚂蚁","螞蟻","ANT"):s->id.brand==3?solis_tr("锂安","鋰安","LiAn"):"BQ40Z80",bt_suffix(s->id),s->cells);
     caption(p,209,10,250,16,ACCENT,name,2);
-    p=box(bv.root,8,42,464,la?77:99,13,PANEL);
-    if(la){
-        field(26,bv.root,197,11,106,14,1);
+    p=box(bv.root,8,42,464,extended?77:99,13,PANEL);
+    if(extended){
+        if(!ant)field(26,bv.root,197,11,106,14,1);
         field(0,p,15,7,68,20,0);field(1,p,87,7,125,20,1);
         field(2,p,214,7,117,20,1);field(28,p,331,7,118,20,2);
         box(p,15,35,434,4,2,INSET);bv.progress=box(p,15,35,1,4,2,WATER);
@@ -639,44 +661,50 @@ static void bt_details(const bms_info *s){
         field(0,p,15,9,100,20,0);field(1,p,120,9,190,20,1);field(2,p,310,9,139,20,2);
         box(p,15,43,434,7,4,INSET);bv.progress=box(p,15,43,1,7,4,WATER);
     }
-    int cy=la?49:66;
+    int cy=extended?49:66;
     caption(p,15,cy,80,14,SUB,solis_tr("剩余容量","剩餘容量","Remaining"),0);
     field(3,p,93,cy-2,119,-16,2);
     box(p,231,cy-4,1,23,0,LINE);
     caption(p,250,cy,76,14,SUB,solis_tr("满充容量","滿充容量","Full"),0);
     field(4,p,326,cy-2,123,-16,2);
-    if(la){
+    if(extended){
         p=box(bv.root,8,124,464,54,12,PANEL);
-        const char *labels[]={solis_tr("充电开关","充電開關","Charge SW"),solis_tr("放电开关","放電開關","Disch. SW"),
-                              solis_tr("均衡状态","均衡狀態","Balance"),solis_tr("运行状态","運行狀態","Activity")};
+        const char *labels[]={ant?solis_tr("充电回路","充電迴路","Charge MOS"):solis_tr("充电开关","充電開關","Charge SW"),ant?solis_tr("放电回路","放電迴路","Disch. MOS"):solis_tr("放电开关","放電開關","Disch. SW"),
+                              ant?solis_tr("均衡模式","均衡模式","Balance"):solis_tr("均衡状态","均衡狀態","Balance"),solis_tr("运行状态","運行狀態","Activity")};
         for(int i=0;i<4;i++){
             if(i)box(p,116*i,10,1,34,0,LINE);
             caption(p,116*i+2,5,112,14,SUB,labels[i],1);
             field(i<2?21+i:i==2?25:27,p,116*i+2,27,112,16,1);
         }
     }
-    int top=la?183:148;
+    int top=extended?183:148;
     p=box(bv.root,8,top,264,313-top,13,PANEL);
-    caption(p,13,la?5:10,90,16,INK,solis_tr("电芯电压","電芯電壓","Cells"),0);
-    caption(p,106,la?6:12,60,14,SUB,solis_tr("压差","壓差","Spread"),2);
-    field(5,p,168,la?5:11,82,-16,2);
-    box(p,13,la?28:37,238,1,0,LINE);
-    int pitch=(la?100:120)/bv.count;
+    caption(p,13,extended?5:10,90,16,INK,solis_tr("电芯电压","電芯電壓","Cells"),0);
+    caption(p,106,extended?6:12,60,14,SUB,solis_tr("压差","壓差","Spread"),2);
+    field(5,p,168,extended?5:11,82,-16,2);
+    box(p,13,extended?28:37,238,1,0,LINE);
+    int pitch=(extended?100:120)/bv.count;
     for(int i=0;i<bv.count;i++){
-        int y=(la?29:40)+i*pitch+(pitch-18)/2;
+        int y=(extended?29:40)+i*pitch+(pitch-18)/2;
         snprintf(name,sizeof name,"C%d",i+1);
         caption(p,13,y,34,14,SUB,name,0);
         field(6+i,p,48,y,94,-16,2);field(12+i,p,150,y,100,-14,2);
     }
-    if(la){
+    if(extended){
         p=box(bv.root,279,top,193,130,13,PANEL);
         const char *rows[]={solis_tr("充电回路","充電迴路","Charge"),solis_tr("放电回路","放電迴路","Discharge"),
                             "MOS", "T1", "T2"};
+        if(ant){
+            rows[0]=solis_tr("健康度","健康度","Health");
+            rows[1]=solis_tr("平均电压","平均電壓","Cell avg");
+            rows[2]=solis_tr("均衡温度","均衡溫度","Balancer");
+            rows[4]="MOS";
+        }
         const int idx[]={23,24,20,18,19};
         for(int i=0;i<5;i++){
             int y=6+i*24+(i>=2?4:0);
             caption(p,13,y,87,14,SUB,rows[i],0);
-            field(idx[i],p,100,y-1,80,i<2?16:-16,2);
+            field(idx[i],p,100,y-1,80,!ant && i<2?16:-16,2);
         }
         box(p,13,52,167,1,0,LINE);
     }else{

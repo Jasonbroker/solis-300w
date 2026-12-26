@@ -81,6 +81,12 @@
           <view class="line foot"><text>均衡状态</text><text>{{reading.pack.lian.balance}}</text></view>
           <view class="line foot"><text>MOS {{reading.pack.lian.mos}} °C</text><text>T1 {{reading.pack.temp}} °C</text><text>T2 {{reading.pack.lian.t2}} °C</text></view>
         </block>
+        <block wx:elif="{{reading.pack.ant}}">
+          <view class="line foot"><text>{{reading.pack.ant.activity}} · {{reading.pack.ant.watts}} W</text><text>健康度 {{reading.pack.ant.soh}}</text></view>
+          <view class="line foot"><text>充电回路 {{reading.pack.ant.charge}}</text><text>放电回路 {{reading.pack.ant.discharge}}</text></view>
+          <view class="line foot"><text>均衡模式 {{reading.pack.ant.balance}}</text><text>均衡温度 {{reading.pack.ant.balancer}}</text></view>
+          <view class="line foot"><text>T1 {{reading.pack.temp}} °C</text><text>MOS {{reading.pack.ant.mos}}</text></view>
+        </block>
         <view wx:else class="line foot"><text>电池温度</text><text>{{reading.pack.temp}} °C</text></view>
         <view class="line foot"><text>剩余 / 满充容量</text><text>{{reading.pack.left}} / {{reading.pack.full}} mAh</text></view>
       </view>

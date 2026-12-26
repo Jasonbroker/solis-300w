@@ -86,7 +86,10 @@ def build(key, uid, version, usb=False, source="host.cpp"):
     run('g++',*flags,*cpp,'-c','iap/boot.cpp','-o',out/'boot.o')
     boot = binary('boot',0,m.BASE[0],[out/'boot.o',*extra])
     run('g++',*flags,*cpp,'-msave-restore','-DSOLIS_RX_APP','-c',source,'-o',out/'host.o')
-    extra = [out/'host.o',out/'monocypher.c.o',*[Path('build/obj')/(x+'.c.o') for x in ('MCU','RTC','SLEEP')],
+    # Keep the installed bootloader build identical. Use the library's small
+    # BLAKE2 implementation in the application to stay inside each 196 KiB slot.
+    run('gcc',*flags,'-DBLAKE2_NO_UNROLLING','-c',mono/'monocypher.c','-o',out/'app-mono.o')
+    extra = [out/'host.o',out/'app-mono.o',*[Path('build/obj')/(x+'.c.o') for x in ('MCU','RTC','SLEEP')],
              ble/'LIB/LIBCH58xBLE.a']
     for slot in range(2):
         name = 'host-'+'AB'[slot]

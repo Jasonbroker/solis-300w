@@ -426,7 +426,10 @@ static void screen_c_battery_refresh(void)
         if(remote.state==BMS_LIVE){
             snap.valid=BQ_SOC|BQ_LEFT;
             g->percent=remote.soc;
-            if(remote.id.brand==1){
+            if(remote.id.brand==BMS_ANT){
+                unsigned soh=remote.aux[0]>>8;
+                if(soh<=100){g->health=soh;snap.valid|=BQ_SOH;}
+            }else if(remote.id.brand==1){
                 if(remote.aux[0]<=100){g->health=remote.aux[0];snap.valid|=BQ_SOH;}
                 if(remote.aux[1]!=UINT16_MAX){g->cycles=remote.aux[1];snap.valid|=BQ_CYCLES;}
             }

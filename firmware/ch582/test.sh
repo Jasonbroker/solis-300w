@@ -17,3 +17,5 @@ mono=$(python3 ../mono_source.py)
 clang -fsanitize=address,undefined -c "$mono/monocypher.c" -o build/test-mono.o
 clang++ "${flags[@]}" -I"$mono" test_settings.cpp build/test-mono.o -o build/test-settings
 build/test-settings
+clang++ "${flags[@]}" test_ant_receiver.cpp -o build/test-ant-receiver
+build/test-ant-receiver

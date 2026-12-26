@@ -47,6 +47,15 @@ assert.match(read(),/电芯 04/)
 page.stop()
 assert.match(read(),/搜索设备/)
 page.example()
+page.data.reading=require('../miniprogram/view').display({ports:[],pack:{
+  brand:'蚂蚁',number:12345,cells:[3356,3362,3360,3364,3358,3360],mv:20160,ma:-1200,
+  soc:72,temp:2981,left:7200,full:10000,ant:{charge:0,discharge:1,balance:4,mos:27,balancer:26,soh:97}
+}})
+assert.match(read(),/蚂蚁 12345/)
+assert.match(read(),/电芯 06/)
+assert.match(read(),/均衡温度 26 °C/)
+assert.match(read(),/健康度 97%/)
+assert.doesNotMatch(read(),/锂安|T2|充电开关/)
 page.data.reading.pack=null
 page.data.stage='live'
 assert.match(read(),/未收到保护板数据/)

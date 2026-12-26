@@ -4,11 +4,13 @@ ESP32-C3 可替代 CH582F 接在 PD300 的 C/D/G 接口。它作为蓝牙主机�
 
 [Beta 5 首刷教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [后续蓝牙升级](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ota)
 
+开发版 v15 新增[蚂蚁 BLE 只读支持](../../docs/ant-ble.md)，与锂安、BQ 共用接收端，配套主板 +94。
+
 ## 独立测量
 
 先断开 C/D/G 与外部供电，只接支持 USB 数据透传的功率计和电脑。脚本只切换无线工作状态，不读取密码或改写保护板。脚本不会测量电流，需要看外部仪表。
 
-在本目录用已安装 pyserial 的 Python 执行以下命令，将尾号换成附近空闲的锂安板。省略 --bms 可只跑空闲、搜索和手机查看。
+在本目录用已安装 pyserial 的 Python 执行以下命令，将尾号换成附近空闲的保护板。省略 --bms 可只跑空闲、搜索和手机查看。
 
 ```sh
 python3 power.py --bms 38065 --seconds 45
@@ -18,8 +20,8 @@ python3 power.py --bms 38065 --seconds 45
 | --- | --- |
 | 空闲 | 手机广播、扫描和连接都关闭 |
 | 搜索保护板 | 主动扫描，等待发现设备 |
-| 连接锂安 | 只连接目标板，电芯序号持续变化 |
-| 双角色 | 保持同一条锂安连接，开始广播。先测广播，再用 Solis 小程序连接 Solis-xxxx 测订阅 |
+| 连接保护板 | 只连接目标板，电芯序号持续变化 |
+| 双角色 | 保持同一条保护板连接，开始广播。先测广播，再用 Solis 小程序连接 Solis-xxxx 测订阅 |
 | 仅手机查看 | 释放保护板，手机功能保持开启。需要时重新连接手机 |
 
 每段读中间稳定区间的平均电流，记录输入电压。电压不同可用 V × mA 换算 mW 后对比。USB 输入包含稳压器、指示灯和 USB 接口消耗。装机对比建议两板使用相同的 5 V 供电、保护板、手机连接状态，分别在模块供电支路测量。

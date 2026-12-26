@@ -140,7 +140,7 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame,uin
 #ifdef SOLIS_RX_APP
         compose(body,pd,frame,update::app.running,status);
 #else
-        compose(body,pd,frame,12,status); // Standalone USB receiver v12, no IAP handoff.
+        compose(body,pd,frame,13,status); // Standalone USB receiver v13, no IAP handoff.
 #endif
         part=0;dirty=false;
     }

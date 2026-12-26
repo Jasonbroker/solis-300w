@@ -352,6 +352,9 @@ static void home_battery(bool online,int valid,int min,int max,int wireless,unsi
         else if(wireless==3){
             if(flags)home_balance(la_balancing(flags));
             else bq_text(bal_text,SUB,"--");
+        }else if(wireless==BMS_ANT){
+            if(flags==0 || flags==4)home_balance(flags==4);
+            else bq_text(bal_text,SUB,"ANT");
         }else bq_text(bal_text,GREEN,"BQ BLE");
 #else
         (void)flags;
@@ -396,7 +399,10 @@ static void show_cells(lv_obj_t *const value[6],
     }
     if(compact && lv_scr_act()==home){
         if(wireless==3)flags=la_display_status(&remote);
-        else la_clear_status();
+        else {
+            la_clear_status();
+            if(wireless==BMS_ANT)flags=(remote.aux[0]>>4)&15;
+        }
     }
 #endif
     int mv[6], min = 65535, max = 0, valid = 0;

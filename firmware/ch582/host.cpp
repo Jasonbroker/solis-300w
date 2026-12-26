@@ -1,6 +1,6 @@
 #include "platform.h"
 #include "lian_settings.h"
-#include "bridge.h"
+#include "receiver_scan.h"
 #ifdef SOLIS_RX_APP
 #include "iap/app.h"
 #define SOLIS_RX_PHONE
@@ -76,7 +76,7 @@ extern "C" __INTERRUPT __HIGH_CODE void I2C_IRQHandler() {
 #ifdef SOLIS_RX_APP
         if(reg==0xa4 && rx==49) update::receive(control);
 #endif
-        if(reg==0xa7 && rx==1+(control[15]==LA_READ?LA_SHORT:LA_CMD) && !configPending && status==3){
+        if(reg==0xa7 && rx==1+(control[15]==LA_READ?LA_SHORT:LA_CMD) && !configPending && status==3 && control[0]==3 && target[0]==3){
             memcpy(configCommand,control,LA_CMD);
             asm volatile("" ::: "memory");
             configPending=true;
@@ -121,6 +121,9 @@ uint8_t peer[6],kind;
 bool found,issued,enabled;
 uint32_t due,deadline,lease,captured;
 la::Pair pair;
+ant_rx::Parser ant;
+bool antAck;
+uint8_t antService[]={0xe0,0xff};
 void enter(Phase next,unsigned wait=0) {
     phase=next;issued=false;due=millisNow()+wait;deadline=due+3500;
 }
@@ -130,7 +133,7 @@ void reset() {
     if(config.active){config.finish(LA_FAILED);configPublish();}
     publish(1);
     memset(configCommand,0,LA_CMD);configPending=false;
-    pair={};captured=0;enter(Idle,300);
+    ant.reset();antAck=false;pair={};captured=0;enter(Idle,300);
 }
 void drop() {
     lastPhase=phase;
@@ -159,9 +162,7 @@ template<class Report> void advert(const Report &d) {
         n-=len;p+=len;
     }
     uint8_t id[10]={};
-    if(bridge::matches(d.pEvtData,d.dataLen)) {
-        id[0]=1;memcpy(id+1,d.addr,6);la::put(id+8,d.addr[0]+256*d.addr[1]);
-    } else if(!la::identify(d.pEvtData,d.dataLen,d.addr,id)) return;
+    if(!receiver::identify(d.pEvtData,d.dataLen,d.addr,id))return;
 #ifdef SOLIS_RX_DUAL_BENCH
     if(!enabled || id[0]!=3 || !bench::matches(d.pEvtData,d.dataLen))return;
     memcpy(target,id,10);
@@ -210,13 +211,15 @@ gapCentralRoleCB_t role={nullptr,gap,nullptr};
 bool write(bool subscribe) {
     attWriteReq_t r{};
     r.handle=subscribe?cccd:writeId;
-    r.cmd=!subscribe;r.len=subscribe?2:config.active?config.length():8;
+    r.cmd=!subscribe && !antAck;
+    r.len=subscribe?2:target[0]==ant_rx::brand?sizeof ant_rx::query:config.active?config.length():8;
     r.pValue=(uint8_t*)GATT_bm_alloc(conn,ATT_WRITE_REQ,r.len,nullptr,0);
     if(!r.pValue) return false;
     if(subscribe) { r.pValue[0]=1;r.pValue[1]=0; }
+    else if(target[0]==ant_rx::brand){ant.reset();memcpy(r.pValue,ant_rx::query,r.len);}
     else if(config.active)config.request(r.pValue);
     else la::query(r.pValue,pair.cells);
-    auto result=subscribe?GATT_WriteCharDesc(conn,&r,taskId):GATT_WriteNoRsp(conn,&r);
+    auto result=subscribe?GATT_WriteCharDesc(conn,&r,taskId):antAck?GATT_WriteCharValue(conn,&r,taskId):GATT_WriteNoRsp(conn,&r);
     if(result==SUCCESS) return true;
     GATT_bm_free((gattMsg_t*)&r,ATT_WRITE_REQ);return false;
 }
@@ -253,7 +256,16 @@ void message(gattMsgEvent_t *m) {
         if(end) { if(first && first<last) enter(Chars); else drop(); }
     } else if(phase==Chars) {
         auto &r=m->msg.readByTypeRsp;
-        if(m->method==ATT_READ_BY_TYPE_RSP && r.len==21 && r.pDataList) {
+        if(target[0]==ant_rx::brand && m->method==ATT_READ_BY_TYPE_RSP && r.len==7 && r.pDataList){
+            for(unsigned i=0;i<r.numPairs;i++){
+                auto p=r.pDataList+7*i;
+                uint16_t id=sim::u16(p+3);
+                if(id<=first || id>last || sim::u16(p+5)!=ant_rx::characteristic ||
+                   !(p[2]&GATT_PROP_NOTIFY) || !(p[2]&(GATT_PROP_WRITE_NO_RSP|GATT_PROP_WRITE)))continue;
+                notifyId=writeId=id;antAck=!(p[2]&GATT_PROP_WRITE_NO_RSP);
+            }
+        }
+        if(target[0]==3 && m->method==ATT_READ_BY_TYPE_RSP && r.len==21 && r.pDataList) {
             for(unsigned i=0;i<r.numPairs;i++) {
                 auto p=r.pDataList+21*i;
                 uint16_t id=p[3]|(p[4]<<8);
@@ -275,6 +287,13 @@ void message(gattMsgEvent_t *m) {
         auto &r=m->msg.handleValueNoti;
         if(r.handle!=notifyId) return;
         ++notifies;
+        if(target[0]==ant_rx::brand){
+            uint8_t data[la::size];
+            if(ant.append(r.pValue,r.len,data)){
+                ++seq;captured=millisNow();publish(3,data);enter(Send,900);
+            }
+            return;
+        }
         if(config.active){
             bool good=config.append(r.pValue,r.len);
             if(!config.active){
@@ -301,7 +320,7 @@ void tick() {
         memcpy(cmd,pending,sizeof cmd);requested=false;
         asm volatile("" ::: "memory");
         PFIC_EnableIRQ(I2C_IRQn);
-        if(la::be(cmd+10)==la::crc(cmd,10) && (cmd[0]==0 || cmd[0]==1 || cmd[0]==3)) {
+        if(la::be(cmd+10)==la::crc(cmd,10) && (cmd[0]==0 || cmd[0]==1 || cmd[0]==3 || cmd[0]==ant_rx::brand)) {
             if(memcmp(cmd,target,10)) {
                 memcpy(target,cmd,10);
                 if(phase!=Boot && phase!=Closing) drop();
@@ -322,7 +341,7 @@ void tick() {
     if(status==3 && now-captured>1800) publish(2);
     if(phase==Await && int32_t(now-deadline)>=0 && config.readAfterSilence())enter(Send);
     if(phase!=Idle && int32_t(now-deadline)>=0) { drop();return; }
-    if(configPending && status!=3){memset(configCommand,0,LA_CMD);configPending=false;}
+    if(configPending && (status!=3 || target[0]!=3)){memset(configCommand,0,LA_CMD);configPending=false;}
     if(configPending && phase==Send && !pair.cells && !config.active && status==3 && enabled){
         asm volatile("" ::: "memory");
         // Charging, discharging and PD300's own consumption do not gate settings.
@@ -348,7 +367,7 @@ void tick() {
         break;
     case Exchange: {
         if(ATT_GetMTU(conn)>=bridge::size+4) enter(target[0]==1?BqRead:Service);
-        else if(target[0]==3 && int32_t(deadline-now)<2300) enter(Service);
+        else if(target[0]!=1 && int32_t(deadline-now)<2300) enter(Service);
         else {
             attExchangeMTUReq_t req={BLE_BUFF_MAX_LEN-4};
             GATT_ExchangeMTU(conn,&req,taskId);due=now+900;
@@ -362,7 +381,11 @@ void tick() {
         GATT_ReadUsingCharUUID(conn,&req,taskId);due=now+350;
         break;
     }
-    case Service:issued=GATT_DiscPrimaryServiceByUUID(conn,service,16,taskId)==SUCCESS;break;
+    case Service:
+        issued=target[0]==ant_rx::brand?
+            GATT_DiscPrimaryServiceByUUID(conn,antService,2,taskId)==SUCCESS:
+            GATT_DiscPrimaryServiceByUUID(conn,service,16,taskId)==SUCCESS;
+        break;
     case Chars:issued=GATT_DiscAllChars(conn,first,last,taskId)==SUCCESS;break;
     case Desc:issued=GATT_DiscAllCharDescs(conn,notifyId+1,notifyId+1,taskId)==SUCCESS;break;
     case Subscribe:issued=write(true);break;

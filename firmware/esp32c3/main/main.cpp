@@ -16,7 +16,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "bus.h"
 #include "ota.h"
-#include "bridge.h"
+#include "receiver_scan.h"
 #include "lian_settings.h"
 #include "cdg.h"
 #include "phone_time.h"
@@ -166,6 +166,8 @@ uint8_t list[50],scan[50];
 unsigned rounds,connections,errors;
 int lastError;
 la::Pair pair;
+ant_rx::Parser ant;
+bool antAck;
 la::Settings config;
 uint8_t pending[LA_CMD];
 bool queued,bqFresh;
@@ -179,7 +181,7 @@ void clear(){
         bus_publish(0xa8,config.reply);
     }
     queued=false;crypto_wipe(pending,sizeof pending);
-    pair={};first=last=writeId=notifyId=cccd=bqId=0;bqFresh=false;
+    ant.reset();antAck=false;pair={};first=last=writeId=notifyId=cccd=bqId=0;bqFresh=false;
     publish(1);
 }
 void idle(unsigned wait){
@@ -235,6 +237,15 @@ int descriptor(uint16_t h,const ble_gatt_error *err,uint16_t chr,const ble_gatt_
 int characteristic(uint16_t h,const ble_gatt_error *err,const ble_gatt_chr *c,void*){
     if(!valid(h))return 0;
     if(!err->status){
+        if(target[0]==ant_rx::brand){
+            if(ble_uuid_u16(&c->uuid.u)==ant_rx::characteristic &&
+               (c->properties & BLE_GATT_CHR_PROP_NOTIFY) &&
+               (c->properties & (BLE_GATT_CHR_PROP_WRITE_NO_RSP|BLE_GATT_CHR_PROP_WRITE))){
+                notifyId=writeId=c->val_handle;
+                antAck=!(c->properties & BLE_GATT_CHR_PROP_WRITE_NO_RSP);
+            }
+            return 0;
+        }
         if(c->uuid.u.type!=BLE_UUID_TYPE_128)return 0;
         auto u=c->uuid.u128.value;
         if(target[0]==1 && !memcmp(u,bridge::uuid,16) && (c->properties & BLE_GATT_CHR_PROP_READ))
@@ -260,7 +271,7 @@ int service(uint16_t h,const ble_gatt_error *err,const ble_gatt_svc *svc,void*){
 }
 int discover(uint16_t h,const ble_gatt_error*,uint16_t,void*){
     if(valid(h)){
-        const auto *uuid=target[0]==1?&bqService.u:&laService.u;
+        const auto *uuid=target[0]==3?&laService.u:&bqService.u;
         if(int rc=ble_gattc_disc_svc_by_uuid(h,uuid,service,nullptr))drop(rc);
     }
     return 0;
@@ -288,6 +299,15 @@ int bqRead(uint16_t h,const ble_gatt_error *err,ble_gatt_attr *attr,void*){
     ready(600);return 0;
 }
 void notification(os_mbuf *om){
+    if(target[0]==ant_rx::brand){
+        uint8_t data[la::size];
+        for(;om;om=SLIST_NEXT(om,om_next)){
+            if(ant.append(om->om_data,om->om_len,data)){
+                ++seq;publish(3,data);ready(900);break;
+            }
+        }
+        return;
+    }
     uint8_t data[69];
     unsigned n=OS_MBUF_PKTLEN(om);
     if(!n || n>sizeof data || os_mbuf_copydata(om,0,n,data)){drop(-5);return;}
@@ -311,10 +331,7 @@ int event(ble_gap_event*,void*);
 void advertiseReport(const ble_gap_disc_desc &d){
     if(phase!=Scanning || !enabled || !d.data)return;
     uint8_t id[10]{};
-    if(bridge::matches(d.data,d.length_data)){
-        id[0]=1;memcpy(id+1,d.addr.val,6);
-        la::put(id+8,d.addr.val[0]+256*d.addr.val[1]);
-    }else if(!la::identify(d.data,d.length_data,d.addr.val,id))return;
+    if(!receiver::identify(d.data,d.length_data,d.addr.val,id))return;
     unsigned i=0;
     while(i<scan[3] && memcmp(scan+4+i*11,id,10))++i;
     if(i<4){
@@ -357,7 +374,7 @@ int event(ble_gap_event *e,void*){
         if(link==e->disconnect.conn.conn_handle)idle(350);
         break;
     case BLE_GAP_EVENT_NOTIFY_RX:
-        if(link==e->notify_rx.conn_handle && phase==Waiting && target[0]==3 &&
+        if(link==e->notify_rx.conn_handle && phase==Waiting && (target[0]==3 || target[0]==ant_rx::brand) &&
            notifyId==e->notify_rx.attr_handle)notification(e->notify_rx.om);
         break;
     }
@@ -408,6 +425,13 @@ void tick(){
         if(int rc=ble_gattc_read(link,bqId,bqRead,nullptr))drop(rc);
         return;
     }
+    if(target[0]==ant_rx::brand){
+        ant.reset();
+        int rc=antAck?ble_gattc_write_flat(link,writeId,ant_rx::query,sizeof ant_rx::query,nullptr,nullptr):
+                      ble_gattc_write_no_rsp_flat(link,writeId,ant_rx::query,sizeof ant_rx::query);
+        if(rc)drop(rc);
+        return;
+    }
     uint8_t request[16]={};
     if(config.active){
         if(config.writing() && (now()-captured>1450 || now()-lease>1800)){drop(-9);return;}
@@ -444,7 +468,7 @@ void status(){
                 mobile::sharing,mobile::subscribed);
     for(unsigned i=0;i<central::list[3];i++){
         auto p=central::list+4+11*i;
-        len+=printf(" %s-%05u(%d)",p[0]==3?"LA":"BQ",unsigned(la::wide(p+6)&0xffffff),int(int8_t(p[10])));
+        len+=printf(" %s-%05u(%d)",p[0]==BMS_ANT?"ANT":p[0]==3?"LA":"BQ",unsigned(la::wide(p+6)&0xffffff),int(int8_t(p[10])));
     }
     // macOS CDC can hold a full last USB packet until another short packet.
     // Include CRLF in the byte count so a 128-byte line is flushed too.
@@ -462,7 +486,7 @@ void command(const char *s){
         unsigned suffix=atoi(s+5),matches=0;
         for(unsigned i=0;i<central::list[3];i++){
             auto p=central::list+4+11*i;
-            if(p[0]==3 && (la::wide(p+6)&0xffffff)==suffix){memcpy(id,p,10);++matches;}
+            if((la::wide(p+6)&0xffffff)==suffix){memcpy(id,p,10);++matches;}
         }
         if(matches!=1){puts("scan first: no unique match");return;}
     }

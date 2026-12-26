@@ -17,9 +17,9 @@
 // DC occupies 0..3, XT30 14..15 and theme 16. Keep the V7 record size.
 _Static_assert(sizeof(bms_id)==10 && sizeof(bms_peer)==11,"bridge layout");
 static uint8_t *slot(void){return g_sys_config.reserved_future+4;}
-static bool known(uint8_t b){return b==1 || b==3;}
+static bool known(uint8_t b){return b==1 || b==3 || b==BMS_ANT;}
 bool bt_mode(void){
-    return !g_sys_config.bq_connected && (slot()[0]==0xb0 || slot()[0]==0xb1 || slot()[0]==0xb3);
+    return !g_sys_config.bq_connected && (slot()[0]==0xb0 || ((slot()[0]&0xf0)==0xb0 && known(slot()[0]&15)));
 }
 bms_id bt_saved(void){
     bms_id id;

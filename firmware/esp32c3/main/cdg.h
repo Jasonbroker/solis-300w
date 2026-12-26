@@ -1,5 +1,6 @@
 #pragma once
 #include "bus.h"
+#include "profile.h"
 #include "phone_packet.h"
 
 namespace cdg {
@@ -8,7 +9,7 @@ namespace cdg {
 enum class Command { Invalid, Select, Phone, Settings };
 inline Command decode(const Message &m) {
     const auto *p=m.data;
-    if(m.reg==0xa3 && m.len==12 && (p[0]==0 || p[0]==1 || p[0]==3) &&
+    if(m.reg==0xa3 && m.len==12 && (p[0]==0 || p[0]==1 || p[0]==3 || p[0]==BMS_ANT) &&
        la::be(p+10)==la::crc(p,10))return Command::Select;
     if(m.reg==0xa6 && phone::valid(p,m.len))return Command::Phone;
     if(m.reg==0xa7 && (m.len==LA_SHORT || m.len==LA_CMD) && p[0]==3 &&

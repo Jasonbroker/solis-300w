@@ -67,7 +67,7 @@ def report(d):
         print(' target', int.from_bytes(p[58:61], 'big'))
     for i in range(p[36] if not p[57] else 0):
         pos = 37 + i*5
-        print(' ', {1: 'BQ', 3: 'LABMS'}.get(p[pos], '?'), int.from_bytes(p[pos+1:pos+4], 'big'),
+        print(' ', {1: 'BQ', 2: 'ANT', 3: 'LABMS'}.get(p[pos], '?'), int.from_bytes(p[pos+1:pos+4], 'big'),
               struct.unpack_from('b', p, pos+4)[0], 'dBm')
     if p[6] != 3:
         return
@@ -80,6 +80,10 @@ def report(d):
     cells = struct.unpack_from(f'>{r[15]}H', r, 31)
     print(' ', int.from_bytes(r[11:14], 'big'), 'seq', r[14], r[16], '%', mv, 'mV', ma, 'mA',
           left, '/', full*10, 'mAh', (temp-2731)/10, 'C', cells, 'mV', 'spread', max(cells)-min(cells), 'mV')
+    if r[4] == 2:
+        soh, state, mos, bal = struct.unpack_from('>BBbb', r, 43)
+        print('  ANT SOH', soh if soh<=100 else '--', 'MOS', mos if mos!=-128 else '--',
+              'balancer', bal if bal!=-128 else '--', 'mode', state>>4, 'charge/discharge', state&3, (state>>2)&3)
     if r[4] == 3:
         mos, t2 = struct.unpack_from('>HH', r, 43)
         print('  T2', (t2-2731)/10, 'C, MOS', (mos-2731)/10, 'C')

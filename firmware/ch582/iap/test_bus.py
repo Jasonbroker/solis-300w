@@ -65,10 +65,18 @@ def check(name, base):
     if name!='boot':
         def address(key):
             return sym['_ZN12_GLOBAL__N_1'+str(len(key))+key+'E']
-        cmd=bytes(range(42))
+        cmd=bytes([3])+bytes(range(1,42))
+        cpu.mem_write(address('target'),cmd[:10])
         write(0xa7,cmd)
         assert not cpu.mem_read(address('configPending'),1)[0]
         cpu.mem_write(address('status'),b'\x03')
+        # A delayed LiAn edit may not enter the mailbox while ANT is selected.
+        cpu.mem_write(address('target'),bytes([2]))
+        write(0xa7,cmd)
+        assert not cpu.mem_read(address('configPending'),1)[0]
+        cpu.mem_write(address('target'),cmd[:10])
+        write(0xa7,bytes([2])+cmd[1:])
+        assert not cpu.mem_read(address('configPending'),1)[0]
         for truncated in (cmd[:-1],cmd+b'!'):
             write(0xa7,truncated)
             assert not cpu.mem_read(address('configPending'),1)[0]
