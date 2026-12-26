@@ -141,12 +141,19 @@ def check(slot, loader):
 
     # Run actual owner scheduling for all ports. Keep each protocol and V/I group coherent.
     stamps=[]
+    protocol_reads=[]
     def wire(cpu,pc,size,name):
         result=0
         if name=='solis_sw6306_sample':
             mask=cpu.reg_read(UC_ARM_REG_R1)
             stamps.append((ms,mask))
             if ms==0 and bus==0:result=2
+        elif cpu.reg_read(UC_ARM_REG_R1)==0x0e:
+            assert cpu.reg_read(UC_ARM_REG_R3)==8
+            protocol_reads.append(ms)
+            # Include reserved bits that the normal SDK decoding discards.
+            cpu.mem_write(cpu.reg_read(UC_ARM_REG_R2),bytes((0xcf,0xf6+bus,2,3,4,5,6,7)))
+            result=int(ms==4000)
         else:
             cpu.mem_write(cpu.reg_read(UC_ARM_REG_R2),bytes(cpu.reg_read(UC_ARM_REG_R3)))
         cpu.reg_write(UC_ARM_REG_R0,result)
@@ -161,11 +168,19 @@ def check(slot, loader):
     clock=0x2005b200
     for bus in range(3):
         stamps.clear()
+        protocol_reads.clear()
         u.mem_write(clock,bytes(80))
         for ms in range(0,4100,50):
             tick(ms)
             put(u,clock,word(u,app['xTickCount']))
             call('port_sample',clock,bus,0)
+            if ms in (3000,4000):
+                row=struct.unpack('<16I',u.mem_read(call('sw1_snapshot',11+bus),64))
+                assert row[:3]==(0x31525053,ms//1000+1,word(u,clock)) and row[9]==bus,row
+                assert bool(row[3]&32)==(ms==3000)
+                assert row[5:7]==((0x0302f6cf+bus*256,0x07060504) if ms==3000 else (0,0))
+        assert protocol_reads==[0,1000,2000,3000,4000],protocol_reads
+        assert not call('sw1_snapshot',14)
         assert len(stamps)==82,stamps
         assert [t for t,m in stamps if m&1]==list(range(0,4100,200))
         assert [t for t,m in stamps if m&2]==([0,50,2050,4050] if bus==0 else [0,2000,4000])

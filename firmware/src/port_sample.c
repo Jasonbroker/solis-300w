@@ -55,6 +55,40 @@ static uint32_t profile_written_at;
 #ifdef SOLIS_DEV_SLOT
 // Page 0 startup, 1..4 USB1/2 transitions, 5..7 USB1 fault/ADC, 8..10 USB2 fault/ADC.
 static volatile uint32_t diag[SW_DIAG_PAGES][16];
+// Pages 11..13: capture the bytes before Power Core masks reserved bits.
+// Single owner per bus. No reads from USB, no extra I2C transactions.
+static struct { uint8_t bytes[8]; bool valid; } protocol_rx[3];
+static uint8_t observe_read(unsigned bus,uint8_t reg,uint8_t *buf,uint8_t len,uint8_t rc)
+{
+    if(!rc && reg==0x0e && len==8){
+        __builtin_memcpy(protocol_rx[bus].bytes,buf,8);
+        protocol_rx[bus].valid=true;
+    }
+    return rc;
+}
+
+static void protocol_snapshot(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,uint32_t ok)
+{
+    volatile uint32_t *p=diag[SW_PROTOCOL_PAGE+bus];
+    bool valid=(ok&PORT_PROTOCOL) && protocol_rx[bus].valid;
+    p[0]=0; // USB may interrupt the owner. A zero header means no complete sample.
+    p[1]++;
+    p[2]=now;
+    p[3]=valid?ok:ok&~PORT_PROTOCOL;
+    p[4]=(ok&PORT_DIRECTION)?*(const uint8_t *)&d->data.sys_state |
+          ((uint32_t)*(const uint8_t *)&d->data.typec_state<<8):0;
+    if(ok&PORT_LINK)p[4]|=(uint32_t)*(const uint8_t *)&d->data.port_state<<16;
+    for(unsigned i=0;i<2;i++){
+        uint32_t value=0;
+        if(valid)__builtin_memcpy(&value,protocol_rx[bus].bytes+4*i,4);
+        p[5+i]=value;
+        value=0;
+        if(ok&PORT_VI)__builtin_memcpy(&value,&d->data.adc_data[i],4);
+        p[7+i]=value;
+    }
+    p[9]=bus;
+    p[0]=0x31525053; // SPR1, snapshot format only, not a protocol verdict
+}
 static void init_result(uint8_t reg,uint8_t len,uint8_t rc,bool write)
 {
     volatile uint32_t *p=diag[0];
@@ -170,7 +204,12 @@ static uint8_t read_sw1(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
     bool telemetry=((reg==0x1c || reg==0x18 || reg==0x31) && len==2) ||
                    (reg==0x0e && len==8) || ((reg==0x1a || reg==0x99) && len==1);
     if(addr!=0x78 || !telemetry)return I2C2_ReadBytes(addr,reg,buf,len);
-    return read_sample(0,addr,reg,buf,len);
+    uint8_t rc=read_sample(0,addr,reg,buf,len);
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
+    return observe_read(0,reg,buf,len,rc);
+#else
+    return rc;
+#endif
 }
 
 #ifdef SOLIS_SERVICES
@@ -365,9 +404,20 @@ static void sample_context(unsigned bus,SW6306_DeviceTypeDef *d,uint32_t now,uin
 // USB2 only changes timing for the ADC result, never the channel selector.
 static uint8_t read_sw2(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
 {
+#ifdef SOLIS_DEV_SLOT
+    if(addr==0x78 && reg==0x0e && len==8)
+        return observe_read(1,reg,buf,len,I2C3_ReadBytes(addr,reg,buf,len));
+#endif
     if(addr!=0x78 || reg!=0x31 || len!=2)return I2C3_ReadBytes(addr,reg,buf,len);
     return read_sample(1,addr,reg,buf,len);
 }
+#ifdef SOLIS_DEV_SLOT
+static uint8_t read_sw3_status(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t len)
+{
+    uint8_t rc=I2C4_SW_ReadBytes(addr,reg,buf,len);
+    return addr==0x78?observe_read(2,reg,buf,len,rc):rc;
+}
+#endif
 #endif
 
 void port_sample(port_clock_t *c,unsigned bus,bool control_active)
@@ -460,11 +510,22 @@ void port_sample(port_clock_t *c,unsigned bus,bool control_active)
     if(bus==2 && protocol)bus_begin(P_PROTOCOL);
     power_result proto={0};
     uint32_t extra=mask&(PORT_PROTOCOL|PORT_FAULTS|PORT_COULOMB);
+#ifdef SOLIS_DEV_SLOT
+    bool tap3=protocol && bus==2 && original==I2C4_SW_ReadBytes;
+    if(protocol)protocol_rx[bus].valid=false;
+    if(tap3)dev->i2c_read=read_sw3_status;
+#endif
     if(extra)proto=power_read(bus,extra,v);
+#ifdef SOLIS_DEV_SLOT
+    if(tap3)dev->i2c_read=original;
+#endif
     uint8_t status=!!(proto.failed&PORT_PROTOCOL);
     if(bus==2 && protocol)bus_end(P_PROTOCOL);
     power_result result={link.ok|direction.ok|adc.ok|proto.ok,
                          link.failed|direction.failed|adc.failed|proto.failed};
+#ifdef SOLIS_DEV_SLOT
+    if(protocol)protocol_snapshot(bus,dev,c->start,result.ok);
+#endif
     port_profile(bus,mask,result.ok);
     acquisition_publish(bus,v,result,c->start);
 #else
