@@ -314,7 +314,7 @@ int main(void)
                 PRIO_TASK_I2C_HW1,
                 &task_i2c_hw1_handle);
 
-    // 4. USB MSC 任务（高优先级）
+    // 4. 低优先级存储任务，串行处理引导状态及 SPI 日志
     xTaskCreate(task_usb_msc_func,
                 "task_usb_msc",
                 STACK_TASK_USB_MSC,
@@ -945,11 +945,6 @@ void task_lvgl_gui_func(void *pvParameters)
 #ifdef SOLIS_SERVICES
             wall_service();
             energy_clock(now_sleep_tick,wall_now());
-#ifdef SOLIS_DEV_SLOT
-            if(solis_dev_ready && !log_device_busy())xt_counter_poll(now_sleep_tick);
-#else
-            xt_counter_poll(now_sleep_tick);
-#endif
 #endif
             lv_obj_t *act_scr = lv_scr_act();
             uint8_t on_home = (act_scr == guider_ui.screen_C);

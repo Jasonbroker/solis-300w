@@ -22,7 +22,7 @@
 - [蚂蚁 BLE 2–6S](docs/ant-ble.md) 只读支持。两款模块均可在「设置 → 保护板 → 蓝牙连接」切换蚂蚁与锂安，无需按品牌重刷。已使用 CH582F v13 或 C3 v15 时只需更新主板，手机查看请配套 Solis 1.3.0。
 - 在机身查看锂安 LABMS 的电芯、回路、均衡状态与保护记录。支持 LA-103 / B103-30A 的 37 项参数读取、逐项设置与核实，核实成功后可记住本板授权。
 - 在「设置 → 高级」独立开启手机查看。微信连接后可自动校时，不能更改充放电和保护板参数。
-- XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版仅记录本次上电，重启清零。
+- XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版的旧独立计数只保留本次上电。+100 新增的端口流水和电池统计另存到外置 SPI Flash，两种引导布局都支持。
 
 [图文教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md) · [C3 构建](firmware/esp32c3/README.md)
 

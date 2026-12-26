@@ -1,5 +1,8 @@
 #include "worker.h"
 #include <stdatomic.h>
+#ifdef SOLIS_SERVICES
+#include "xt30_counter.h"
+#endif
 #if defined(SOLIS_SERVICES) || defined(ARCHIVE_TEST)
 #include "energy_log.h"
 #include "incidents.h"
@@ -104,6 +107,11 @@ void log_worker(uint32_t now){
     atomic_store(&busy,true);
     if(!job.begun){
         job.begun=true;
+#if defined(SOLIS_SERVICES) && !defined(SOLIS_DEV_SLOT)
+        // The original layout keeps the legacy counter in RAM, independent
+        // of whether the external archive is available.
+        xt_counter_poll(now);
+#endif
 #ifdef SOLIS_DEV_SLOT
         journal_start(true);
 #else
@@ -111,6 +119,9 @@ void log_worker(uint32_t now){
 #endif
     }
     if(journal_scan()!=STORE_READY)goto done;
+#ifdef SOLIS_SERVICES
+    xt_counter_poll(now);
+#endif
     if(job.traces<4){
         unsigned k=job.traces++;
         bool choose=true;
@@ -131,6 +142,11 @@ void log_worker(uint32_t now){
     atomic_store(&flush,false);
 #endif
 done:
-    if(journal_state()>=STORE_OCCUPIED)atomic_store(&visible,journal_state());
+    if(journal_state()>=STORE_OCCUPIED){
+#if defined(SOLIS_SERVICES) && defined(SOLIS_DEV_SLOT)
+        xt_counter_storage_failed();
+#endif
+        atomic_store(&visible,journal_state());
+    }
     atomic_store(&busy,false);
 }
