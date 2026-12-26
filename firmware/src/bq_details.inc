@@ -278,11 +278,8 @@ static void build_protection(void){
     box(p,233,40,1,83,0,LINE);
 }
 
-static const char *protection(const char **code){
+static const char *safety_reason(uint32_t s,const char **code){
     *code="";
-    uint32_t s=have(SAFETY)?bv.d.safety:0;
-    uint32_t op=have(OP)?bv.d.op:0;
-    if((have(PF)&&bv.d.pf)||(op&BQ_BIT(12))){*code="PF";return "永久故障";}
     static const struct {int bit;const char *name,*code;} flags[]={
         {11,"放电短路锁定","ASCDL"},{10,"放电短路","ASCD"},
         {9,"充电短路锁定","ASCCL"},{8,"充电短路","ASCC"},
@@ -298,7 +295,14 @@ static const char *protection(const char **code){
     };
     for(unsigned i=0;i<sizeof flags/sizeof flags[0];i++)
         if(s&BQ_BIT(flags[i].bit)){*code=flags[i].code;return flags[i].name;}
-    if(s||(op&BQ_BIT(11)))return "已触发保护";
+    return s?"已触发保护":NULL;
+}
+static const char *protection(const char **code){
+    uint32_t op=have(OP)?bv.d.op:0;
+    if((have(PF)&&bv.d.pf)||(op&BQ_BIT(12))){*code="PF";return "永久故障";}
+    const char *cause=safety_reason(have(SAFETY)?bv.d.safety:0,code);
+    if(cause)return cause;
+    if(op&BQ_BIT(11))return "已触发保护";
     if(have(CHARGING)&&(bv.d.charging&BQ_BIT(13)))return "暂停充电";
     if(have(CHARGING)&&(bv.d.charging&BQ_BIT(12)))return "禁止启动充电";
     if(op&(BQ_BIT(13)|BQ_BIT(14)))return "充放电受限";
@@ -348,6 +352,10 @@ static void update_now(void){
     bool alert=(have(ALERT)&&bv.d.alert)||(have(PF_ALERT)&&bv.d.pf_alert);
     if(why)val(6,DANGER,"%s%s%s",why,*code?"  ":"",code);
     else if(alert)val(6,AMBER,"保护预警");
+    else if(status_known() && bv.d.last_safety){
+        safety_reason(bv.d.last_safety,&code);
+        val(6,AMBER,"上次保护  %s",*code?code:"查看记录");
+    }
     else val(6,SUB,"%s",status_known()?"保护与记录":"保护状态待更新");
     if(have(OP))val(8,INK,"充电开关 %s    放电开关 %s",
                     (bv.d.op&BQ_BIT(2))?"导通":"关闭",(bv.d.op&BQ_BIT(1))?"导通":"关闭");
@@ -423,7 +431,11 @@ static void update_archive(void){
 static void update_protection(void){
     const char *code,*why=protection(&code);
     if(why)val(0,DANGER,"%s %s",why,code);
-    else val(0,status_known()?GREEN:SUB,"%s",status_known()?"未触发保护":"保护状态待更新");
+    else if(status_known() && bv.d.last_safety){
+        const char *last=safety_reason(bv.d.last_safety,&code);
+        if(*code)val(0,AMBER,"上次 %s %s",last,code);
+        else val(0,AMBER,"上次保护 %08X",(unsigned)bv.d.last_safety);
+    }else val(0,status_known()?GREEN:SUB,"%s",status_known()?"未触发保护":"保护状态待更新");
     uint32_t op=bv.d.op;
     if(have(OP))val(1,INK,"充电%s   放电%s",op&4?"导通":"关闭",op&2?"导通":"关闭");
     else val(1,SUB,"--");

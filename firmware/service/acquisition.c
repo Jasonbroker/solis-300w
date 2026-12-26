@@ -5,6 +5,7 @@
 #include "../src/startup_stats.h"
 #include "../src/bus_profile.h"
 #include "../src/xt30.h"
+#include "../src/bq_view.h"
 #include "soc.h"
 #include "BQ40Z80.h"
 #include <string.h>
@@ -242,6 +243,7 @@ void acquisition_gauge_tick(void)
     bus_end(P_SBS);
     startup_mark(SBS_END);
     if(r.ok&BQ_FULL)startup_mark(SBS_CAPACITY);
+    bq_watch_sample(r.ok,v.gauge.ma,v.gauge.operation,now);
     acquisition_publish(GAUGE,&v,r,now);
 }
 

@@ -20,6 +20,32 @@ extern uint8_t I2C2_ReadBytes(uint8_t,uint8_t,uint8_t*,uint8_t);
 static acq_handle detail_handle,op_handle;
 static uint32_t once;
 static bool view_changed;
+// I2C2 owner only. A falling current can also mean unplugging a cable.
+// It only triggers a read, never a diagnosis or a change to charging.
+static struct {
+    uint32_t flags, last_ma_ms, started;
+    int last_ma;
+    unsigned pending;
+} watch;
+
+void bq_watch_sample(uint32_t ok,int ma,uint32_t operation,uint32_t now)
+{
+    bool check=false;
+    if(ok&BQ_AMPS){
+        check=watch.last_ma>=500 && ma<=50 && now-watch.last_ma_ms<=1000;
+        watch.last_ma=ma;
+        watch.last_ma_ms=now;
+    }
+    if(ok&BQ_OPER){
+        uint32_t flags=operation&(BQ_BIT(11)|BQ_BIT(14)); // SS, XCHG
+        check|=(flags&~watch.flags)!=0;
+        watch.flags=flags;
+    }
+    if(check){
+        watch.started=now;
+        watch.pending=2;
+    }
+}
 static void detail_changed(unsigned device,uint32_t mask,void *ctx)
 {
     (void)device;(void)mask;(void)ctx;
@@ -166,7 +192,9 @@ static bool decode(enum bq_field f,const uint8_t *v)
     unsigned scale=g_sys_config.bq_scale;
     if(!scale||scale>100)scale=1;
     switch(f){
-    case SAFETY:data.safety=read_le32(v);break;
+    case SAFETY:data.safety=read_le32(v);
+        if(data.safety)data.last_safety=data.safety;
+        break;
     case PF:data.pf=read_le32(v);break;
     case ALERT:data.alert=read_le32(v);break;
     case PF_ALERT:data.pf_alert=read_le32(v);break;
@@ -226,6 +254,7 @@ static bool needed(enum bq_field f)
 void bq_view_poll(bool online,bool slot)
 {
     tick++;
+    if(!online)data.last_safety=0;
     if(!online || requested==BQ_CLOSED){
         data.valid=0;attempted=0;active=BQ_CLOSED;return;
     }
@@ -263,6 +292,8 @@ void bq_view_poll(bool online,bool slot)
     taskENTER_CRITICAL();
     if(!online){
         data.valid=0;
+        data.last_safety=0;
+        memset(&watch,0,sizeof watch);
         once=0;
         epoch++;
     }
@@ -270,10 +301,14 @@ void bq_view_poll(bool online,bool slot)
     uint32_t todo=once;
     bool open=requested!=BQ_CLOSED;
     taskEXIT_CRITICAL();
-    if(!online || !open || !slot)return;
+    if(!online || !slot)return;
     uint32_t now=xTaskGetTickCount();
-    uint32_t due=acquisition_due(GAUGE,now)&0xfeu;
-    uint32_t jobs=due?due:todo;
+    uint32_t age=now-watch.started;
+    if(age>1000)watch.pending=0;
+    bool probe=watch.pending==2 || (watch.pending==1 && age>=250);
+    if(!open && !probe)return;
+    uint32_t due=open?acquisition_due(GAUGE,now)&0xfeu:0;
+    uint32_t jobs=probe?BQ_BIT(SAFETY):due?due:todo;
     if(!jobs)return;
     unsigned f=__builtin_ctz(jobs);
     uint32_t bit=BQ_BIT(f);
@@ -290,14 +325,22 @@ void bq_view_poll(bool online,bool slot)
     vTaskPrioritySet(NULL,previous);
     if(status<0)return;
     taskENTER_CRITICAL();
-    if(epoch==visit){
+    // Keep the historical result through a page change. Never publish it
+    // as live status for a different visit. One follow-up if zero or failed.
+    if(probe){
+        if(!status && read_le32(bytes)){
+            data.last_safety=read_le32(bytes);
+            watch.pending=0;
+        }else watch.pending--;
+    }
+    if(open && epoch==visit){
         bool ok=!status && decode(f,bytes);
         if(ok)data.valid|=bit;
         else data.valid&=~bit;
         if(f==MFG && (!ok || !(data.mfg&BQ_BIT(5))))
             once&=~(BQ_BIT(EXTREMA)|BQ_BIT(PEAKS)|BQ_BIT(COUNTS)|BQ_BIT(HEAT_COUNTS));
         once&=~bit;
-        if(due)acquisition_publish(GAUGE,NULL,(power_result){ok?bit:0,ok?0:bit},now);
+        if(due || probe)acquisition_publish(GAUGE,NULL,(power_result){ok?bit:0,ok?0:bit},now);
         else view_changed=true;
     }
     taskEXIT_CRITICAL();

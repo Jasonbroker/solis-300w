@@ -35,7 +35,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     v[0]=len-1;v[1]=command;
     uint8_t *p=v+3;
     switch(command){
-    case 0x51: p[0]=fault?16:0;break;
+    case 0x51: p[0]=fault;break;
     case 0x50:case 0x52:case 0x53:break;
     case 0x55:put(p,charging);break;
     case 0x57:p[0]=32;break;
@@ -45,7 +45,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
         for(int i=0;i<6;i++){put(p+i*2,4210);put(p+i*2+14,3160);}break;
     case 0x61:assert(len>=27);v[0]=27;put(p,4800);put(p+2,-12600);
         p[8]=47;p[9]=6;p[11]=46;p[13]=59;p[18]=9;p[19]=3;p[20]=6;break;
-    case 0x63:assert(len>=25);v[0]=34;put(p+4,2);put(p+8,3);put(p+20,5);break;
+    case 0x63:assert(len>=25);v[0]=34;put(p+4,2);put(p+8,3);put(p+16,1);put(p+20,5);break;
     case 0x64:assert(len>=13);v[0]=34;put(p+8,1);break;
     default:assert(0);
     }
@@ -133,13 +133,19 @@ void check_battery_pages(void){
         snap(n==3?"cells3":"cells6");
         hit(13,14);hit(390,20);advance();bq_view_copy(&d);
         assert(d.design_mah==10000 && d.peak_ma[1]==12600&&d.error_pct==3);snap("archive");
-        hit(138,245);fault=1;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
+        hit(138,245);fault=16;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
         hit(20,20);hit(20,20);snap("trip");
         assert(shown(lv_scr_act(),"放电过流保护")&&shown(lv_scr_act(),"OCD1"));
         assert(shown(lv_scr_act(),n==3?"放电中":"充电中"));
-        fault=0;malformed=1;advance();advance();advance();bq_view_copy(&d);
+        fault=4;advance();assert(shown(lv_scr_act(),"OCC1"));
+        fault=0;advance();assert(shown(lv_scr_act(),"上次保护  OCC1"));
+        hit(444,125);advance();assert(shown(lv_scr_act(),"上次 充电过流保护 OCC1"));
+        snap("last-charge-trip");
+        hit(20,20);
+        malformed=1;advance();advance();advance();bq_view_copy(&d);
         assert(!(d.valid&BQ_BIT(TEMP)));malformed=0;
         hit(20,20);assert(lv_scr_act()==guider_ui.screen_C);
+        bq_view_poll(false,false);bq_view_copy(&d);assert(!d.last_safety);
     }
     bq_view_copy(&d);assert(!d.valid);
 }
