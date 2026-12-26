@@ -1,6 +1,7 @@
 """Offline PD300 ARM -> CH582 RV32 peripheral -> WeChat JS, with mock sensors and radio."""
 import binascii
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -301,6 +302,8 @@ def receiver(slot, packets):
 
 
 def decode(a,rx_version=13):
+    build, = re.findall(r'^#define SOLIS_BUILD_NUMBER (\d+)$',
+                        (ROOT/'src/solis.h').read_text(),re.MULTILINE)
     subprocess.run(['node','-e',"""
       const assert = require('node:assert/strict')
       const read = require('./protocol').assembler()
@@ -312,7 +315,7 @@ def decode(a,rx_version=13):
       assert.equal(packet.ports[0].protocol,'PD FIX')
       assert.equal(packet.ports[3].mv,15814)
       assert.equal(packet.rx,Number(process.argv[2]))
-      assert.equal(packet.fw,94)
+      assert.equal(packet.fw,Number(process.argv[3]))
       const view = require('./view').display(packet)
       assert.equal(view.ports[0].watts,'42.7')
       assert.equal(view.pack.span,17)
@@ -331,7 +334,7 @@ def decode(a,rx_version=13):
         assert.equal(packet.ports[3].mv,15814)
       }
       console.log('ARM and RV32 telemetry decoded by WeChat JS',packet.fw,packet.rx)
-    """,a.hex(),str(rx_version)],cwd=ROOT.parent/'wechat/miniprogram',check=True)
+    """,a.hex(),str(rx_version),build],cwd=ROOT.parent/'wechat/miniprogram',check=True)
 
 
 if __name__=='__main__':

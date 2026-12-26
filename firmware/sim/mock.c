@@ -19,12 +19,15 @@ int TMR1_SetCh1Duty(void){return 0;}
 int battery_soc_ui_pause(void){return 0;}
 int battery_soc_ui_resume(void){return 0;}
 int bq40z80_charger_present(void){return 0;}
-int dc_ctrl_curr_dec(void){return 0;}
-int dc_ctrl_curr_inc(void){return 0;}
-int dc_ctrl_set_output(void){return 0;}
-int dc_ctrl_set_volt(void){return 0;}
-int dc_ctrl_volt_dec(void){return 0;}
-int dc_ctrl_volt_inc(void){return 0;}
+#include "dc_ctrl.h"
+void dc_ctrl_curr_dec(uint16_t step){g_dc_curr_ma-=step;}
+void dc_ctrl_curr_inc(uint16_t step){g_dc_curr_ma+=step;}
+void dc_ctrl_set_output(uint8_t on){g_dc_output_on=on;}
+void dc_ctrl_set_volt(uint16_t mv){
+    g_dc_volt_mv=mv<DC_VOLT_MIN_MV?DC_VOLT_MIN_MV:mv>DC_VOLT_MAX_MV?DC_VOLT_MAX_MV:mv;
+}
+void dc_ctrl_volt_dec(uint16_t step){dc_ctrl_set_volt(g_dc_volt_mv-step);}
+void dc_ctrl_volt_inc(uint16_t step){dc_ctrl_set_volt(g_dc_volt_mv+step);}
 #include "ertc.h"
 uint8_t ertc_set_datetime(const ertc_datetime_setting_t *s){
     g_ertc_datetime=(ertc_datetime_t){s->year,s->month,s->day,0,0,s->hour,s->min,s->sec};

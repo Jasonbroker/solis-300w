@@ -230,6 +230,16 @@ static void limit_card(void){
 // USB3 and the barrel jack share one converter. Tabs only change visibility.
 static lv_obj_t *dc_tabs[2],*usb_hint,*dc_hint,*usb_dc_key;
 static bool on_dc;
+static lv_obj_t *dc_step_panel,*dc_steps[2];
+
+static void choose_dc_step(lv_event_t *e){
+    dc_step_mv=e?(uintptr_t)lv_event_get_user_data(e):DC_FINE_MV;
+    for(int i=0;i<2;i++){
+        bool selected=dc_step_mv==(i?DC_VOLT_STEP_MV:DC_FINE_MV);
+        lv_obj_set_style_bg_color(dc_steps[i],sol(selected?ACTION:SOFT),0);
+        lv_obj_set_style_text_color(lv_obj_get_child(dc_steps[i],0),sol(selected?WHITE:INK),0);
+    }
+}
 static void limit_show(lv_obj_t *o,bool show){
     if(show)lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }
@@ -243,10 +253,7 @@ static void dc_visibility(void){
     limit_show(lv_obj_get_parent(UI(sw_MPPT)),on_dc && !g_dc_output_on);
     limit_show(dc_hint,on_dc && !g_dc_output_on);
     limit_show(UI(cont__CH3_FRC),on_dc && g_dc_output_on);
-    if(g_dc_output_on){
-        unsigned ma=port_dc_ma(limits_get(2),g_dc_volt_mv,g_dc_curr_ma);
-        lv_label_set_text_fmt(UI(label_DC_EST_I),"%u.%02uA",ma/1000,ma/10%100);
-    }
+    limit_show(dc_step_panel,on_dc && g_dc_output_on);
 }
 static void dc_switch_page(lv_event_t *e){
     on_dc=(intptr_t)lv_event_get_user_data(e)!=0;
@@ -265,6 +272,12 @@ static void channel_three(void){
     UI(sw_DC_OUT)=choice("DC OUT",8,138,150,45,g_dc_output_on,sw_dc_out_value_cb);
     UI(sw_DC_IN)=choice("DC IN",165,138,150,45,g_dc_in_on,sw_dc_in_value_cb);
     UI(sw_MPPT)=choice("MPPT",322,138,150,45,g_mppt_in_on,sw_mppt_value_cb);
+    dc_step_panel=panel(detail,165,138,307,45);
+    limit_label(dc_step_panel,solis_tr("电压步进","電壓步進","V step"),12,12,SUB);
+    for(int i=0;i<2;i++)
+        dc_steps[i]=limit_button(dc_step_panel,i?"0.10 V":"0.01 V",102+101*i,3,98,39,
+                                 SOFT,INK,choose_dc_step,i?DC_VOLT_STEP_MV:DC_FINE_MV);
+    choose_dc_step(NULL);
     UI(label_DCIN)=lv_obj_get_parent(UI(sw_DC_IN));
     dc_hint=panel(detail,8,190,464,122);
     UI(label_VIN_TISHI)=limit_label(dc_hint,lang_dc_input_warning(),0,0,AMBER);

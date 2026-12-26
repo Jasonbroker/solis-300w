@@ -1,10 +1,6 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-#ifdef SOLIS_DEV_SLOT
-#define SOLIS_BUILD_NUMBER 96
-#else
-#define SOLIS_BUILD_NUMBER 95
-#endif
+#define SOLIS_BUILD_NUMBER 98
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
 #define SOLIS_APP_VERSION "v0.3.0-beta.7+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)

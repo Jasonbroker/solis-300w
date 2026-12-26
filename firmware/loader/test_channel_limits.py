@@ -259,6 +259,24 @@ def check(slot, startup=None):
     assert bus[2][0x43]==60 and bus[2][0x40]==0xe5
     dc(24000)
     assert bus[2][0x43]==54
+    # Run actual linked DC setters and the service task against simulated I2C.
+    def adjust(sign,step,mv):
+        call('dc_ctrl_volt_'+sign,step)
+        assert struct.unpack('<H',u.mem_read(s['g_dc_volt_mv'],2))[0]==mv
+        call('dc_ctrl_poll')
+        assert int.from_bytes(bus[2][0x41:0x43],'little')==mv//10
+        assert bus[2][0x43]==min(60,65000000//mv//50)
+    adjust('inc',10,24010)
+    adjust('dec',10,24000)
+    dc(12790)
+    adjust('inc',10,12800)  # carry between REG41 and REG42
+    adjust('inc',100,12900)
+    dc(27290)
+    adjust('inc',100,27300)
+    adjust('inc',10,27300)
+    dc(5010)
+    adjust('dec',100,5000)
+    adjust('dec',10,5000)
     print('factory' if slot is None else 'AB'[slot],'limits: USB1 45 W, split RX, partial DMA, mismatch, diagnostics, three converters, rollback, bounds, auto, persistence, DC conflict and floor OK')
 
 if __name__=='__main__':
