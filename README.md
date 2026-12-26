@@ -6,6 +6,12 @@ Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 
 
 [产品介绍](https://jasonbroker.github.io/LBDZ-300w/) · [固件介绍](https://jasonbroker.github.io/LBDZ-300w/firmware.html) · **[在线体验与使用手册](https://jasonbroker.github.io/LBDZ-300w/manual.html)** · [图文指南](docs/product.md) · [蓝牙 Beta 与接线教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
+### [Solis Beta 8 +100 · 微信设置三路 USB](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.8)
+
+微信小程序 Solis 1.4.0 配合 CH582F v14 或 ESP32-C3 v16，可分别设置三路 USB 的输入、输出功率，调整 IBUS、IBAT 和小电流模式。USB1、USB2 还支持协议开关。首次控制在 PD300 上核对配对码，写入后回读。新功能已完成离线回放，尚待实机验证。
+
+**Beta 的 APP.BIN 仅适用于原厂 BL，已安装 Next BL 请勿刷入。** [安装与接线](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#install) · [手机绑定和设置](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control) · [Beta 源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta.8)
+
 [![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/LBDZ-300w/manual.html)
 
 > 配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。
