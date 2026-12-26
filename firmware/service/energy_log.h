@@ -37,6 +37,22 @@ typedef struct {
     uint8_t learning_from;
     bool live,learning;
 } energy_view;
+/* Read-only display snapshot. Not part of the journal. A single conversion
+ * lane can represent USB3, DC or MPPT, and an internal XT30 is not a load. */
+typedef struct {
+    uint16_t mv,ma;
+    uint8_t port,kind;
+    bool valid;
+} energy_lane;
+typedef struct {
+    energy_lane lane[4];
+    uint32_t in_mw,out_mw,pack_mw;
+    int32_t pack_ma;
+    uint16_t pack_mv;
+    uint8_t source,soc,in_count,out_count,unknown;
+    bool pack_valid;
+} energy_bus;
+void energy_bus_read(uint32_t now,energy_bus *out);
 /* The measurement callbacks run under the publisher lock. No RTC or storage IO. */
 void energy_clock(uint32_t now,uint32_t local_seconds);
 uint32_t energy_stamp(uint32_t now,bool *dated);

@@ -279,10 +279,11 @@ static void report_tap(lv_event_t *e){
     incident top;
     if(incident_head(&top))report_detail(&top,false);
 }
+static bool energy_visible(void);
 void solis_incident_tick(void){
     // Repaint only on a new event or an acknowledgement. No home timers
     // write the banner's text. The snapshot is taken before reading a code.
-    if(lv_scr_act()!=home || reports.sheet || solis_modal_active())return;
+    if(lv_scr_act()!=home || reports.sheet || energy_visible() || solis_modal_active())return;
     uint32_t now=lv_tick_get();
     if(reports.checked && now-reports.checked<200)return;
     reports.checked=now;

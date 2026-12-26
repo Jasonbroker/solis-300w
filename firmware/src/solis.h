@@ -1,7 +1,7 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
 #define SOLIS_PANEL 1
-#define SOLIS_BUILD_NUMBER 100
+#define SOLIS_BUILD_NUMBER 101
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
 #define SOLIS_APP_VERSION "v0.3.0-beta.7+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
@@ -65,6 +65,7 @@ void solis_core_temperature(int tenths);
 bool solis_fan_command(void);
 void solis_incident_log(lv_event_t *e);
 void solis_energy_log(lv_event_t *e);
+void solis_port_log(lv_event_t *e);
 void solis_clock_open(lv_event_t *e);
 LV_FONT_DECLARE(meter_12);
 LV_FONT_DECLARE(meter_14);

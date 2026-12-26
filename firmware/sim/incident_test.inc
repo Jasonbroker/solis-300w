@@ -10,6 +10,8 @@ static void check_incident_ui(void){
     incident selected;
     solis_incident_log(NULL);snap("meter-log-empty");
     report_hit(22,20);
+    report_hit(292,130);
+    unsigned layers=lv_obj_get_child_cnt(lv_scr_act());
     // Two input sources, then the BQ charge-current deviation safety bit.
     uint32_t now=182200;
     incident_link(true,true,now);
@@ -23,6 +25,10 @@ static void check_incident_ui(void){
     incident_result(SAFETY,true,1u<<23,true,now+225);
     assert(incident_head(&selected) && selected.flags==(1u<<23) &&
            selected.sources==3 && selected.before_dw==1970 && selected.charging_ma==7660);
+    lv_tick_inc(1010);solis_incident_tick();snap("use-new-alert");
+    assert(lv_obj_get_child_cnt(lv_scr_act())==layers);
+    report_hit(22,22);
+    assert(incident_head(&selected)); // Opening records must not acknowledge it.
     port_sample(0);
     for(int i=0;i<2;i++){
         lv_label_set_text(g_scui.ch_dir[i],"IN");lv_label_set_text(g_scui.ch_pill[i],"PD FIX");

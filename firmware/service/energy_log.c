@@ -9,7 +9,7 @@
 #define LOCK() ((void)0)
 #define UNLOCK() ((void)0)
 #endif
-enum { HOLD_MS=2000, MIN_START=90, MIN_DROP=60, MAX_END=30 };
+enum { HOLD_MS=2000, BUS_MS=900, MIN_START=90, MIN_DROP=60, MAX_END=30 };
 typedef struct {
     energy_event row;
     uint32_t rem,last,ma,mw;
@@ -19,6 +19,8 @@ typedef struct {
     run active,candidate;
     uint32_t changed;
     bool changing;
+    energy_lane sample;
+    uint32_t sampled;
 } path;
 static struct {
     uint32_t tick,wall,seconds,rem,dirty,flushed,saved,round_id;
@@ -32,6 +34,7 @@ static struct {
     uint32_t last,ma_mv,live_mv;
     int32_t ma;
     bool valid,started;
+    uint8_t live_soc;
     uint64_t covered_ms,missing_ms;
     struct {
         uint64_t base,paid,loss;
@@ -88,6 +91,7 @@ static void note(run *s,uint32_t mv,uint32_t ma,uint32_t now){
 }
 static void stale(path *p,uint32_t now){
     run *s=&p->active;
+    if(p->sample.valid && elapsed(now,p->sampled)>BUS_MS)p->sample.valid=false;
     if((s->valid || s->row.flags&E_GAP) && elapsed(now,s->last)>HOLD_MS){
         s->row.flags|=E_GAP;
         finish(p,END_LOST);
@@ -103,11 +107,17 @@ void energy_port_sample(unsigned channel,unsigned port,unsigned kind,bool valid,
     stale(p,now);
     run *s=&p->active;
     bool active=s->valid || (s->row.flags&E_GAP);
+    // A brief failed read can retain the previous display value only on
+    // the same physical path. The integrator below never bridges that gap.
+    if(p->sample.port!=port)p->sample=(energy_lane){.port=port};
     if(!valid || mv>60000 || ma>40000 || (kind!=FLOW_IDLE && mv<1000)){
         if(active){s->valid=false;s->row.flags|=E_GAP;}
         p->changing=false;
         return;
     }
+    p->sample=(energy_lane){.port=port,.kind=kind,.mv=mv,.ma=ma,
+                            .valid=kind!=FLOW_IDLE || ma<10};
+    p->sampled=now;
     bool absent=kind==FLOW_IDLE&&!mv;
     if(kind==FLOW_IDLE)ma=0;
     if((!active && absent) || (active && !absent && s->row.port==port && s->row.kind==kind)){
@@ -250,7 +260,39 @@ void energy_pack_sample(unsigned source,unsigned profile,unsigned scale,unsigned
     r->seconds=(uint32_t)((book.covered_ms+book.missing_ms)/1000);
     r->covered=(uint32_t)(book.covered_ms/1000);
     book.ma=ma;book.ma_mv=mw;book.live_mv=mv;book.last=now;book.valid=true;
+    book.live_soc=soc>=0 && soc<=100?soc:UNKNOWN_SOC;
     learn(soc,ma);
+}
+
+void energy_bus_read(uint32_t now,energy_bus *out){
+    *out=(energy_bus){.soc=UNKNOWN_SOC};
+    LOCK();
+    for(unsigned i=0;i<4;i++){
+        const path *p=&book.inputs[i];
+        out->lane[i]=p->sample;
+        if(!p->sample.valid || elapsed(now,p->sampled)>BUS_MS){
+            out->lane[i]=(energy_lane){.port=p->sample.port?p->sample.port:i};
+        }
+    }
+    out->source=book.pack.source;
+    if(book.started && book.valid && elapsed(now,book.last)<=HOLD_MS){
+        out->pack_valid=true;
+        out->pack_mv=book.live_mv;
+        out->pack_ma=book.ma;
+        out->pack_mw=book.ma_mv;
+        out->soc=book.live_soc;
+    }
+    UNLOCK();
+    // Do the arithmetic outside the critical section. Never infer battery
+    // power from these totals, or count the same shunt on both sides.
+    for(unsigned i=0;i<4;i++){
+        energy_lane *s=&out->lane[i];
+        if(s->port==E_INTERNAL)continue;
+        if(!s->valid){out->unknown|=1u<<i;continue;}
+        uint32_t mw=((uint32_t)s->ma*s->mv+500u)/1000u;
+        if(s->kind==FLOW_IN){out->in_mw+=mw;out->in_count++;}
+        if(s->kind==FLOW_OUT){out->out_mw+=mw;out->out_count++;}
+    }
 }
 
 void energy_wireless(uint32_t session,bool selected,bool valid,uint8_t sequence,

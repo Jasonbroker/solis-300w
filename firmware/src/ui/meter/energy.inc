@@ -5,22 +5,31 @@
 #include "../../../storage/worker.h"
 #define ET solis_tr
 #define et report_text
-enum { USE_FLOW, USE_BATTERY, USE_LEARNING, USE_ALERT, USE_EVENT };
+enum { USE_FLOW, USE_BATTERY, USE_LEARNING, USE_ALERT, USE_EVENT, USE_NOW };
 static struct {
-    lv_obj_t *sheet,*amount[2],*work[2],*note,*balance,*notice,*summary;
+    lv_obj_t *sheet,*amount[2],*work[2],*note,*balance,*notice,*summary,*alert;
     lv_timer_t *timer;
     energy_event row[ENERGY_HISTORY+4],picked;
     energy_view view;
     incident nearby;
+    lv_obj_t *span;
+    uint8_t start_soc,end_soc;
     int filter;
-    bool explaining;
+    bool explaining,from_bus;
     unsigned tab,page,count,round;
 } use;
+static bool energy_visible(void){return use.sheet!=NULL;}
 static void use_render(void);
 static void use_back(lv_event_t *e){
     (void)e;
     if(use.tab==USE_EVENT){use.tab=USE_FLOW;use_render();return;}
+    if(use.from_bus){
+        use.from_bus=false;use.tab=USE_NOW;use.round=use.page=0;
+        use_render();return;
+    }
     if(use.sheet)lv_obj_del(use.sheet);
+    reports.checked=0;
+    solis_incident_tick();
 }
 static void use_deleted(lv_event_t *e){
     if(lv_event_get_target(e)!=use.sheet)return;
@@ -73,6 +82,7 @@ static void use_capacity(char *buf,size_t n,uint64_t charge){
     else snprintf(buf,n,"%u mAh",(v+5)/10);
 }
 static void use_click(lv_event_t *e);
+#include "bus.inc"
 static lv_obj_t *use_key(int x,int y,int w,int h,const char *title,int role,int fg,
                          const lv_font_t *font,int tag){
     lv_obj_t *k=report_key(use.sheet,x,y,w,h,role,use_click,(void*)(intptr_t)tag);
@@ -86,9 +96,10 @@ static const char *use_storage(void){
     default:return "";
     }
 }
+static bool use_related(const energy_event *e);
 static void use_list(void){
     lv_obj_t *p=use.sheet;
-    const char *filters[]={ET("全部","全部","All"),"USB1","USB2","USB3","XT30"};
+    const char *filters[]={ET("全部","全部","All"),"USB1","USB2","USB3 / DC","XT30"};
     for(int i=0;i<5;i++){
         bool chosen=use.filter==i-1;
         use_key(8+i*94,53,88,40,filters[i],chosen?SOFT:PANEL,chosen?ACCENT:SUB,&meter_14,10+i);
@@ -113,9 +124,16 @@ static void use_list(void){
         int tone=s->kind==FLOW_IN?AMBER:s->kind==FLOW_OUT?ACCENT:SUB;
         const char *flow=s->kind==FLOW_IN?"IN":s->kind==FLOW_OUT?"OUT":"IDLE";
         et(o,187,10,43,&meter_14,tone,flow,0);
-        use_span(buf,sizeof buf,s->seconds);
-        et(o,234,10,90,&meter_14,active?ACCENT:SUB,
-           active?ET("进行中","進行中","Live"):buf,0);
+        if(use_related(s)){
+            // Timing is a clue, not proof of causality. The full record
+            // retains the duration and links to the actual captured flags.
+            et(o,228,12,20,&lv_font_montserrat_14,AMBER,LV_SYMBOL_WARNING,1);
+            et(o,251,10,75,&meter_14,AMBER,ET("同期异常","同期異常","Near alert"),0);
+        }else{
+            use_span(buf,sizeof buf,s->seconds);
+            et(o,234,10,90,&meter_14,active?ACCENT:SUB,
+               active?ET("进行中","進行中","Live"):buf,0);
+        }
         use_power(buf,sizeof buf,s->mw_ms);
         et(o,326,9,107,&meter_16,INK,s->kind?buf:"--",2);
         et(o,436,12,22,&lv_font_montserrat_14,SUB,LV_SYMBOL_RIGHT,1);
@@ -137,7 +155,7 @@ static void use_list(void){
 
 static const char *ended(const energy_event *e){
     switch(e->end){
-    case END_LIVE:return ET("进行中 · 点开时的读数","進行中 · 點開時的讀數","Live · Snapshot");
+    case END_LIVE:return ET("进行中 · 列表刷新时","進行中 · 列表重新整理時","Live · At list refresh");
     case END_IDLE:return ET("电流停止或已断开","電流停止或已斷開","Idle or removed");
     case END_FLIP:return ET("方向改变","方向改變","Reversed");
     case END_PATH:return ET("通道用途改变","通道用途改變","Path changed");
@@ -210,6 +228,37 @@ static void use_event(void){
 static void use_set(lv_obj_t *o,const char *s){
     if(o && strcmp(lv_label_get_text(o),s))lv_label_set_text(o,s);
 }
+// A full 0..100 scale for both the observed and the completed span. The
+// bar measures percentage points, not time or completion of a 60% target.
+static void soc_track(lv_event_t *e){
+    lv_obj_t *o=lv_event_get_target(e);
+    lv_area_t a;
+    lv_obj_get_coords(o,&a);
+    lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
+    int left=a.x1+37,right=a.x2-51,y=a.y1+11;
+    int start=left+((right-left)*use.start_soc+50)/100;
+    int end=left+((right-left)*use.end_soc+50)/100;
+    bus_line(ctx,left,y,right,y,LINE,6);
+    if(start!=end){
+        bus_line(ctx,LV_MIN(start,end),y,LV_MAX(start,end),y,WATER,6);
+        bus_line(ctx,start,y,start+1,y,SUB,10);
+        bus_line(ctx,start,y,start+1,y,lv_obj_get_parent(o)==use.sheet?PAPER:PANEL,5);
+    }
+    bus_line(ctx,end,y,end+1,y,ACCENT,11);
+}
+static void soc_span(unsigned first,unsigned last){
+    bool valid=first<=100 && last<=100;
+    visibility(use.span,valid);
+    if(!valid || (first==use.start_soc && last==use.end_soc))return;
+    use.start_soc=first;use.end_soc=last;
+    lv_obj_invalidate(use.span);
+}
+static void soc_ruler(lv_obj_t *p,int x,int y,int w){
+    use.span=box(p,x,y,w,22,0,p==use.sheet?PAPER:PANEL);
+    lv_obj_add_event_cb(use.span,soc_track,LV_EVENT_DRAW_MAIN,NULL);
+    et(use.span,0,3,28,&meter_12,SUB,"0%",0);
+    et(use.span,w-45,3,45,&meter_12,SUB,"100%",2);
+}
 static void use_values(void){
     energy_round *r=&use.view.value;
     char buf[96],span[30];
@@ -221,15 +270,16 @@ static void use_values(void){
     snprintf(buf,sizeof buf,"%s  %s",ET("已统计","已統計","Counted"),span);
     use_set(use.summary,buf);
     if(r->first<=100 && r->last<=100)snprintf(buf,sizeof buf,"%u%%  →  %u%%",r->first,r->last);
-    else snprintf(buf,sizeof buf,"%s",supply(r->source));
+    else snprintf(buf,sizeof buf,"%s",ET("电量未知","電量未知","SOC --"));
     use_set(use.balance,buf);
+    soc_span(r->first,r->last);
     if(r->flags&E_GAP){
         unsigned m=r->missing_ms/1000+(r->missing_ms%1000!=0);
         snprintf(buf,sizeof buf,ET("缺测 %u 秒","缺測 %u 秒","Gap %u s"),m);
     }else if(r->source==PACK_CALC)snprintf(buf,sizeof buf,"%s",ET("端口推算","連接埠推算","Approx."));
     else if(r->source==PACK_BQ && r->scale>1)snprintf(buf,sizeof buf,"BQ   x%u",r->scale);
     else snprintf(buf,sizeof buf,"%s",supply(r->source));
-    use_set(use.note,buf);
+    bq_text(use.note,r->flags&E_GAP?AMBER:SUB,buf);
     const char *s=use_storage();
     if(!*s){
         if(r->flags&E_RESTART)s=ET("上次开机 · 截至最后保存","上次開機 · 截至最後儲存","Past boot · Last checkpoint");
@@ -264,16 +314,17 @@ static void use_round(void){
         return;
     }
     for(unsigned i=0;i<2;i++){
-        lv_obj_t *c=box(p,8+i*235,102,229,112,12,PANEL);
+        lv_obj_t *c=box(p,8+i*235,100,229,100,12,PANEL);
         int tone=i?ACCENT:RED;
         box(c,14,15,9,9,2,tone);
         et(c,30,10,180,&meter_14,SUB,i?ET("充入","充入","Charged"):ET("放出","放出","Discharged"),0);
-        use.amount[i]=et(c,13,34,210,&meter_28,INK,"",0);
-        use.work[i]=et(c,14,79,202,&meter_16,tone,"",0);
+        use.amount[i]=et(c,13,31,210,&meter_28,INK,"",0);
+        use.work[i]=et(c,14,69,202,&meter_16,SUB,"",0);
     }
-    use.summary=et(p,12,230,167,&meter_14,SUB,"",0);
-    use.balance=et(p,167,230,146,&meter_14,INK,"",1);
-    use.note=et(p,317,230,151,&meter_14,SUB,"",2);
+    use.summary=et(p,12,209,167,&meter_14,SUB,"",0);
+    use.balance=et(p,167,208,146,&meter_16,INK,"",1);
+    use.note=et(p,317,209,151,&meter_14,SUB,"",2);
+    soc_ruler(p,12,233,456);
     use.notice=et(p,12,280,281,&meter_14,log_device_state()>=STORE_OCCUPIED?DANGER:SUB,"",0);
     if(use.round)use_key(299,266,173,46,ET("回到本轮","回到本輪","Current round"),SOFT,ACCENT,&meter_16,42);
     else use_key(299,266,173,46,ET("开始新一轮","開始新一輪","New round"),SOFT,ACCENT,&meter_16,43);
@@ -299,28 +350,32 @@ static void use_learning(void){
         }
     }
     char buf[110];
-    lv_obj_t *c=box(p,8,56,464,119,12,PANEL);
+    lv_obj_t *c=box(p,8,54,464,145,12,PANEL);
     if(reference){
         et(c,15,10,228,&meter_14,SUB,past?ET("上次参考容量","上次參考容量","Prior estimate"):ET("参考容量","參考容量","Capacity estimate"),0);
         snprintf(buf,sizeof buf,"%u mAh",r.reference_mah);
-        et(c,14,38,242,&meter_28,ACCENT,buf,0);
-        box(c,254,14,1,60,0,LINE);
-        snprintf(buf,sizeof buf,"%u%%  →  %u%%",r.from,r.to);
-        et(c,273,10,183,&meter_14,SUB,buf,0);
+        et(c,14,32,230,&meter_28,ACCENT,buf,0);
+        box(c,241,14,1,49,0,LINE);
+        et(c,259,10,196,&meter_14,SUB,ET("区间净放出","區間淨放出","Net discharge"),0);
         snprintf(buf,sizeof buf,"%u mAh",r.sample_mah);
-        et(c,273,41,180,&meter_24,INK,buf,0);
-        snprintf(buf,sizeof buf,ET("%s  ·  实测净放出 %u%%，按比例折算","%s  ·  實測淨放出 %u%%，按比例換算",
-                "%s  ·  Measured over %u%% of charge"),supply(r.source),r.from-r.to);
-        et(c,15,87,440,&meter_14,SUB,buf,0);
+        et(c,258,35,196,&meter_24,INK,buf,0);
+        snprintf(buf,sizeof buf,"%s   %u%%  →  %u%%",supply(r.source),r.from,r.to);
+        et(c,15,78,252,&meter_14,SUB,buf,0);
+        snprintf(buf,sizeof buf,ET("覆盖 %u%%","涵蓋 %u%%","Span %u%%"),r.from-r.to);
+        et(c,266,78,182,&meter_14,INK,buf,2);
+        soc_ruler(c,15,108,434);
+        soc_span(r.from,r.to);
     }else if(tracking && r.last<=100){
         unsigned drop=a.learning_from>r.last?a.learning_from-r.last:0;
         et(c,15,10,224,&meter_14,SUB,ET("正在记录放电区间","正在記錄放電區間","Learning discharge"),0);
         snprintf(buf,sizeof buf,"%u%%  →  %u%%",a.learning_from,r.last);
         et(c,15,37,330,&meter_28,INK,buf,0);
-        snprintf(buf,sizeof buf,"%u%%",drop);
-        et(c,317,42,131,&meter_20,ACCENT,buf,2);
-        box(c,15,89,434,8,4,LINE);
-        if(drop)box(c,15,89,434*LV_MIN(60,drop)/60,8,4,ACCENT);
+        snprintf(buf,sizeof buf,ET("覆盖 %u%%","涵蓋 %u%%","Span %u%%"),drop);
+        et(c,292,42,156,&meter_20,ACCENT,buf,2);
+        et(c,15,78,430,&meter_14,SUB,a.live?supply(r.source):
+             ET("等待新采样","等待新取樣","Waiting for readings"),0);
+        soc_ruler(c,15,108,434);
+        soc_span(a.learning_from,r.last);
     }else{
         et(c,10,23,444,&meter_20,INK,can?ET("等待合适的放电区间","等待合適的放電區間","Waiting for discharge"):
                 ET("需要保护板电量","需要保護板電量","BMS charge level needed"),1);
@@ -331,26 +386,43 @@ static void use_learning(void){
              ET("从 90% 以上连续放电至 30% 以下，覆盖至少 60%。",
                 "從 90% 以上連續放電至 30% 以下，涵蓋至少 60%。",
                 "From 90% or higher to 30% or less. Minimum span 60%.");
-    et(p,12,188,456,&meter_14,past?AMBER:INK,a1,0);
+    et(p,12,208,456,&meter_14,past?AMBER:INK,a1,0);
     if(past)use_time(buf,sizeof buf,r.start,r.flags,false);
     else snprintf(buf,sizeof buf,"%s",ET("补电或长时间缺测会中止学习，不改保护参数。","補電或長時間缺測會中止學習，不改保護參數。",
                                          "Gaps or recharge stop learning. No settings changed."));
-    et(p,12,222,456,&meter_14,SUB,buf,0);
+    et(p,12,234,456,&meter_14,SUB,buf,0);
     use_key(8,266,220,46,ET("看电池统计","看電池統計","Battery totals"),PANEL,INK,&meter_16,1);
     use_key(234,266,238,46,ET("了解算法","瞭解算法","How it works"),SOFT,ACCENT,&meter_16,44);
+}
+static void use_alert(void){
+    incident a;
+    bool pending=incident_head(&a);
+    visibility(use.alert,pending);
+    if(pending && lv_obj_get_style_bg_color(use.alert,0).full!=sol(severity(a.kind)).full)
+        lv_obj_set_style_bg_color(use.alert,sol(severity(a.kind)),0);
 }
 static void use_render(void){
     use.explaining=false;
     if(!use.sheet)return;
     lv_obj_t *p=use.sheet;
+    if(use.timer)lv_timer_set_period(use.timer,use.tab==USE_NOW?500:1000);
     lv_obj_clean(p);
     solis_back(p,use_back,0,0,49,48);
     if(use.tab==USE_EVENT){use_event();return;}
-    const char *names[]={ET("端口流水","連接埠記錄","Ports"),ET("电池","電池","Battery"),
-                         ET("容量学习","容量學習","Capacity"),ET("异常","異常","Alerts")};
-    for(unsigned i=0;i<4;i++)use_key(52+i*106,4,102,42,names[i],
-                  use.tab==i?ACTION:PANEL,use.tab==i?WHITE:SUB,&meter_16,i);
-    if(use.tab==USE_FLOW)use_list();
+    const char *names[]={ET("流向","流向","Flow"),ET("端口流水","連接埠記錄","Ports"),
+                         ET("电池","電池","Battery"),ET("容量学习","容量學習","Capacity"),
+                         ET("异常","異常","Alerts")};
+    const unsigned tags[]={USE_NOW,USE_FLOW,USE_BATTERY,USE_LEARNING,USE_ALERT};
+    const int x[]={52,126,219,301,394,476};
+    for(unsigned i=0;i<5;i++){
+        bool active=use.tab==tags[i];
+        lv_obj_t *label=use_key(x[i],4,x[i+1]-x[i]-4,42,names[i],
+                 active?ACTION:PANEL,active?WHITE:SUB,&meter_16,tags[i]);
+        if(tags[i]==USE_ALERT)use.alert=box(lv_obj_get_parent(label),63,6,8,8,4,DANGER);
+    }
+    use_alert();
+    if(use.tab==USE_NOW)bus_build();
+    else if(use.tab==USE_FLOW)use_list();
     else if(use.tab==USE_BATTERY)use_round();
     else use_learning();
 }
@@ -382,7 +454,10 @@ static void use_start(void){
 static void use_click(lv_event_t *e){
     unsigned cmd=(uintptr_t)lv_event_get_user_data(e);
     if(cmd==USE_ALERT){solis_incident_log(NULL);return;}
-    if(cmd<3){use.tab=cmd;use.round=0;use.page=0;}
+    if(cmd<3 || cmd==USE_NOW){
+        if(use.tab==cmd)return;
+        use.from_bus=false;use.tab=cmd;use.round=0;use.page=0;
+    }
     else if(cmd>=10 && cmd<=14){use.filter=(int)cmd-11;use.page=0;}
     else if(cmd>=20 && cmd<=23){
         unsigned i=4*use.page+cmd-20;
@@ -404,13 +479,22 @@ static void use_click(lv_event_t *e){
         return;
     }else if(cmd==44){learning_explain();return;}
     else if(cmd==45){report_detail(&use.nearby,false);return;}
+    else if(cmd>=50 && cmd<=54){
+        use.from_bus=true;
+        use.tab=cmd==50?USE_BATTERY:USE_FLOW;
+        if(cmd>50)use.filter=cmd-51;
+        use.round=use.page=0;
+    }
     else return;
     use_render();
 }
 static void use_poll(lv_timer_t *t){
     (void)t;
     if(!use.sheet || reports.sheet || use.explaining || civil_ui.sheet ||
-       solis_modal_active() || use.round || (use.tab!=USE_BATTERY && use.tab!=USE_LEARNING))return;
+       solis_modal_active() || use.tab==USE_EVENT || lv_scr_act()!=lv_obj_get_screen(use.sheet))return;
+    use_alert();
+    if(use.tab==USE_NOW){bus_refresh();return;}
+    if(use.round || (use.tab!=USE_BATTERY && use.tab!=USE_LEARNING))return;
     energy_view v;
     bool exists=energy_pack_at(0,view_ticks(),&v);
     bool reset=exists!=(use.view.value.source!=0) || v.value.start!=use.view.value.start ||
@@ -419,22 +503,30 @@ static void use_poll(lv_timer_t *t){
         // SOC updates slowly. Keep the help screen and idle sheet untouched.
         if(reset || v.learning!=use.view.learning || v.learning_from!=use.view.learning_from ||
            v.value.reference_mah!=use.view.value.reference_mah ||
-           (v.learning && v.value.last!=use.view.value.last))use_render();
+           (v.learning && (v.live!=use.view.live || v.value.last!=use.view.value.last)))use_render();
         return;
     }
     use.view=v;
     if(reset)use_render();
     else if(exists)use_values();
 }
-void solis_energy_log(lv_event_t *e){
-    (void)e;
+static void use_open(unsigned tab,int filter){
+    // A related alert may have taken us directly from a log to a different
+    // screen. Don't keep a hidden singleton blocking that screen's shortcut.
+    if(use.sheet && lv_obj_get_screen(use.sheet)!=lv_scr_act())lv_obj_del(use.sheet);
     if(use.sheet)return;
     use.sheet=box(lv_scr_act(),0,0,480,320,0,PAPER);
     lv_obj_add_flag(use.sheet,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(use.sheet,use_deleted,LV_EVENT_DELETE,NULL);
-    use.filter=-1;use.round=use.page=use.tab=0;
+    use.filter=filter;use.round=use.page=0;use.tab=tab;use.from_bus=false;
     use.timer=lv_timer_create(use_poll,1000,NULL);
     use_render();
 }
+void solis_energy_log(lv_event_t *e){(void)e;use_open(USE_FLOW,-1);}
+void solis_port_log(lv_event_t *e){
+    unsigned i=(uintptr_t)lv_event_get_user_data(e);
+    if(i<4)use_open(USE_FLOW,i);
+}
+static void solis_bus_open(lv_event_t *e){(void)e;use_open(USE_NOW,-1);}
 #undef et
 #undef ET

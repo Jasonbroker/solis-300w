@@ -14,6 +14,7 @@ static void meter_dial(lv_event_t *e){
     if(!charge || charge>100)return;
     arc.color=sol(charge<=15?RED:charge<=30?AMBER:WATER);
     lv_draw_arc(ctx,&arc,&center,39,129,(129+(charge*282+50)/100)%360);
+    if(!meter_charging)return;
     lv_draw_line_dsc_t mark;
     lv_draw_line_dsc_init(&mark);
     mark.color=arc.color;
@@ -39,6 +40,13 @@ static void meter_cards(lv_event_t *e){
         d.radius=12;
         d.bg_color=sol(PANEL);
         lv_draw_rect(ctx,&d,&tile);
+        if(connected[i] && direction[i]<2){
+            int left=i==3?61:32;
+            lv_area_t badge={x+left,a.y1+7,x+left+(i==3?45:29),a.y1+25};
+            d.radius=5;
+            d.bg_color=lv_color_mix(sol(direction[i]?AMBER:GREEN),sol(PANEL),40);
+            lv_draw_rect(ctx,&d,&badge);
+        }
         if(!connected[i]){
             // A recessed connector outline makes an idle slot identifiable.
             lv_area_t slot={x+43,a.y1+12,x+72,a.y1+22};

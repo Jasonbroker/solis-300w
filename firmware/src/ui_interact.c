@@ -818,6 +818,11 @@ void solis_details(lv_event_t*e){
     label(detail,titles[current],57,15,INK);
     readout=label(detail,"",0,0,ACCENT);lv_obj_align(readout,LV_ALIGN_TOP_RIGHT,-12,15);
     if(current<2)proto(current);else if(current==2)dc_page();else if(current==3)sensors();else battery_page();
+#ifdef SOLIS_PANEL
+    if(current<4)
+        limit_button(detail,solis_tr("本口日志","本埠日誌","Port log"),238,4,84,39,
+                     SOFT,ACCENT,solis_port_log,current);
+#endif
     sync_panel(NULL);monitor=lv_timer_create(sync_panel,500,NULL);lv_scr_load(detail);
 }
 void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
@@ -840,6 +845,15 @@ void check_ports(void){
  }
  for(int i=0;i<4;i++){
  lv_event_send(lv_obj_get_parent(g_scui.ch_p[i]),LV_EVENT_CLICKED,NULL);
+#ifdef SOLIS_PANEL
+ if(meter_style()){
+    unsigned n=lv_obj_get_child_cnt(detail);
+    limit_tap(276,23);
+    assert(lv_obj_get_child_cnt(detail)==n+1);
+    limit_tap(25,22);
+    assert(lv_scr_act()==detail && lv_obj_get_child_cnt(detail)==n);
+ }
+#endif
 #ifdef CHANNEL_LIMITS
  if(i<3){
     if(meter_style())check_port_tools(i);

@@ -402,7 +402,7 @@ static void update_cells(void){
         val(1,SUB,"%s",have(MFG)&&!lifetime()?BQ_TX("寿命记录未开启","壽命記錄未開啟","Lifetime log off"):BQ_TX("计算时长仅供比较，累计时长每两小时记一次","計算時長僅供比較，累計時長每兩小時記一次","Estimates only. Totals update every two hours."));
     }
     for(int i=0;i<bv.count;i++){
-        int v=mv[i],color=!complete||high==low?INK:v==high?GREEN:v==low?DANGER:INK;
+        int v=mv[i],color=!complete||high==low?INK:v==high?GREEN:v==low&&!meter_style()?DANGER:INK;
         if(v>0&&v<=6000)val(12+i,color,"%d.%03d V",v/1000,v%1000);
         else val(12+i,SUB,"--");
         if(!detail){
@@ -655,7 +655,7 @@ static void bt_update(const bms_info *s){
     }
     val(5,INK,"%d mV",hi-lo);
     for(int i=0;i<s->cells;i++){
-        int v=s->cell[i],role=lo==hi?INK:v==hi?GREEN:v==lo?DANGER:INK;
+        int v=s->cell[i],role=lo==hi?INK:v==hi?GREEN:v==lo&&!meter_style()?DANGER:INK;
         val(6+i,role,"%d mV",v);
         val(12+i,SUB,"+%d mV",v-lo);
     }

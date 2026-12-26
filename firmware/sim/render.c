@@ -85,6 +85,7 @@ static void bench_home(void){
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
 #ifdef SOLIS_PANEL
 static void check_incident_ui(void);static void check_energy_ui(void);
+static void check_bus_ui(void);
 #endif
 int main(int argc,char **argv){
 #ifdef SOLIS_PANEL
@@ -132,7 +133,7 @@ int main(int argc,char **argv){
 #ifdef SOLIS_PANEL
  if(argc==2 && !strcmp(argv[1],"--meter")){
    extern void run_meter(void);
-   run_meter();check_incident_ui();check_energy_ui();return 0;
+   run_meter();check_bus_ui();check_incident_ui();check_energy_ui();return 0;
  }
  if(argc==2 && !strcmp(argv[1],"--meter-bench")){bench_home();return 0;}
 #endif

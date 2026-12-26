@@ -131,7 +131,49 @@ static void concurrent(void){
     assert(energy_pack_at(0,(uint32_t)4300000000ULL,&v) && v.value.seconds==4300000);
     assert(energy_events(1,events,36)==1 && events[0].seconds==v.value.seconds);
 }
+static void board_display(void){
+    energy_bus v;
+    uint32_t t=0xffffff00u;
+    energy_wipe_sim();
+    energy_bus_read(t,&v);
+    assert(v.unknown==15 && !v.pack_valid && v.soc==UNKNOWN_SOC);
+    for(unsigned i=0;i<4;i++)assert(v.lane[i].port==i && !v.lane[i].valid);
+    energy_port_sample(0,E_USB1,FLOW_OUT,true,20000,3250,t);
+    energy_port_sample(1,E_USB2,FLOW_IN,true,20000,5000,t);
+    energy_port_sample(2,E_DC,FLOW_OUT,true,9000,2000,t);
+    energy_port_sample(3,E_INTERNAL,FLOW_IN,true,24000,2000,t);
+    energy_pack_sample(PACK_BQ,0,1,6,78,true,570,23640,t);
+    energy_bus_read(t-1,&v);
+    assert(!v.unknown && v.in_count==1 && v.out_count==2 && v.in_mw==100000 && v.out_mw==83000);
+    assert(v.pack_valid && v.pack_mw==13475 && v.soc==78 && v.pack_mv==23640 && v.pack_ma==570);
+    assert(v.lane[3].port==E_INTERNAL && v.lane[2].port==E_DC);
+    assert(!energy_events(-1,events,36)); // no fabricated transfers on display refresh
+    energy_port_sample(0,E_USB1,FLOW_OUT,false,0,0,t+200);
+    energy_bus_read(t+300,&v);
+    assert(!v.unknown && v.out_mw==83000);
+    energy_port_sample(2,E_MPPT,FLOW_IN,false,0,0,t+400);
+    energy_bus_read(t+450,&v);
+    assert(v.unknown==4 && v.lane[2].port==E_MPPT && v.out_mw==65000);
+    energy_port_sample(3,E_XT30,FLOW_IN,true,12000,2100,t+500);
+    energy_port_sample(2,E_MPPT,FLOW_IN,true,18000,3000,t+500);
+    energy_pack_sample(PACK_BQ,0,1,6,-1,true,-2500,23700,t+500);
+    energy_bus_read(t+501,&v);
+    assert(!v.unknown && v.in_count==3 && v.in_mw==179200);
+    assert(v.pack_valid && v.pack_ma==-2500 && v.pack_mw==59250 && v.soc==UNKNOWN_SOC);
+    energy_bus_read(t+901,&v);
+    assert(v.unknown==3 && v.in_mw==79200 && !v.out_mw);
+    energy_bus_read(t+2501,&v);
+    assert(v.unknown==15 && !v.pack_valid && !v.pack_ma && !v.pack_mw);
+    energy_port_sample(0,E_USB1,FLOW_IDLE,true,5000,1800,t+2600);
+    energy_port_sample(1,E_USB2,FLOW_IDLE,true,5000,0,t+2600);
+    energy_port_sample(2,E_USB3,FLOW_IDLE,true,0,0,t+2600);
+    energy_port_sample(3,E_INTERNAL,FLOW_IDLE,false,0,0,t+2600);
+    energy_bus_read(t+2601,&v);
+    assert(v.unknown==1 && v.lane[1].mv==5000 && v.lane[2].valid && !v.lane[3].valid);
+    assert(!v.in_count && !v.out_count && !v.in_mw && !v.out_mw);
+}
 int main(void){
+    board_display();
     concurrent();
     telemetry();directional();reject();
     puts("Flows + battery: dual input, direction changes, mAh, Wh, stale, learning, XT30, BLE, RTC & wrap OK");

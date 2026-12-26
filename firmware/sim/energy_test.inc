@@ -29,6 +29,101 @@ static void clock_test(void){
 static void flow_mock(unsigned i,unsigned dir,unsigned mv,unsigned ma,unsigned sec){
     energy_port_sample(i,i,dir,true,dir?mv:0,ma,sec*1000u);
 }
+static void check_bus_ui(void){
+    lv_obj_t *root=lv_scr_act();
+    unsigned before=lv_obj_get_child_cnt(root);
+    for(int k=0;k<4;k++){
+        energy_wipe_sim();
+        uint32_t t=lv_tick_get();
+        // Keep the home, the rail and each tapped port on one simulated
+        // 20-minute session so watts, accumulated energy and direction agree.
+        uint32_t start=wall_now()-1200;
+        for(int dt=1200000;dt>=0;dt-=1000){
+            if(dt%60000==0)energy_clock(t-dt,start+1200-dt/1000);
+            energy_port_sample(0,E_USB1,FLOW_OUT,true,20000,3250,t-dt);
+            energy_port_sample(1,E_USB2,FLOW_IN,true,20000,5000,t-dt);
+            energy_port_sample(2,E_USB3,FLOW_OUT,true,9000,2000,t-dt);
+            energy_port_sample(3,E_XT30,FLOW_IDLE,true,0,0,t-dt);
+            energy_pack_sample(PACK_BQ,1,1,6,78-(dt+299999)/600000,true,568,23640,t-dt);
+        }
+        language_set(((language_t[]){LANG_ZH,LANG_ZH,LANG_EN,LANG_ZH_TW})[k]);
+        solis_set_night(k!=1);
+        report_hit(240,132);
+        assert(lv_obj_get_child_cnt(root)==before+1);
+        snap(((const char*[]){"use-live","use-live-light","use-live-en","use-live-tw"})[k]);
+        if(!k){
+            for(int i=0;i<4;i++){
+                report_hit(65+i*117,240);
+                snap(((const char*[]){"bus-c1","bus-c2","bus-c3","bus-xt"})[i]);
+                if(i!=3){
+                    report_hit(272,120);
+                    snap(((const char*[]){"bus-c1-record","bus-c2-record","bus-c3-record"})[i]);
+                    report_hit(24,24);
+                }
+                report_hit(21,21);
+                assert(lv_obj_get_child_cnt(root)==before+1);
+            }
+            report_hit(229,91);snap("bus-pack");report_hit(23,20);
+            report_hit(171,22);report_hit(42,73);snap("bus-ports");
+            report_hit(340,20);snap("bus-study");report_hit(257,20);
+            assert(lv_obj_get_child_cnt(root)==before+1);
+        }
+        report_hit(18,25);
+        assert(lv_obj_get_child_cnt(root)==before);
+    }
+    language_set(LANG_ZH);
+    uint32_t t=lv_tick_get();
+    energy_wipe_sim();
+    energy_port_sample(0,E_USB1,FLOW_OUT,true,20000,3250,t);
+    energy_port_sample(1,E_USB2,FLOW_IDLE,true,0,0,t);
+    energy_port_sample(2,E_DC,FLOW_OUT,true,9000,2000,t);
+    energy_port_sample(3,E_INTERNAL,FLOW_IN,true,23640,3750,t);
+    energy_pack_sample(PACK_XT,1,1,6,-1,true,-3750,23640,t);
+    report_hit(241,126);snap("use-internal");report_hit(27,27);
+    energy_wipe_sim();
+    energy_port_sample(0,E_USB1,FLOW_OUT,true,9000,3000,t);
+    energy_port_sample(1,E_USB2,FLOW_IDLE,false,0,0,t);
+    energy_port_sample(2,E_MPPT,FLOW_IN,true,15300,3000,t);
+    energy_port_sample(3,E_XT30,FLOW_IDLE,true,0,0,t);
+    report_hit(239,133);snap("use-gaps");report_hit(23,24);
+    energy_wipe_sim();
+    for(int i=0;i<4;i++)energy_port_sample(i,i==2?E_MPPT:i,FLOW_IN,true,20000,1000,t);
+    energy_pack_sample(PACK_BT,2,1,6,100,true,3000,24300,t);
+    report_hit(239,133);snap("bus-four");
+    t=lv_tick_get();
+    for(int i=0;i<4;i++)energy_port_sample(i,i,FLOW_IDLE,true,0,0,t);
+    energy_pack_sample(PACK_BT,2,1,6,100,true,0,24300,t);
+    lv_tick_inc(501);snap("bus-idle");
+    lv_tick_inc(2100);snap("bus-stale");
+    energy_port_sample(0,E_USB1,FLOW_IN,true,20000,3250,lv_tick_get());
+    energy_port_sample(1,E_USB2,FLOW_OUT,true,9000,2000,lv_tick_get());
+    energy_port_sample(2,E_DC,FLOW_OUT,true,12000,2000,lv_tick_get());
+    energy_port_sample(3,E_XT30,FLOW_IDLE,true,0,0,lv_tick_get());
+    unsigned old_mode=g_sys_config.power_type_idx;
+    g_sys_config.power_type_idx=2;
+    lv_tick_inc(501);snap("bus-desk");
+    g_sys_config.power_type_idx=old_mode;
+    report_hit(24,24);
+    energy_wipe_sim();
+    report_hit(297,135);snap("home-log-empty");
+    // LVGL should not flush any rectangles when only an unchanged
+    // measurement-cache poll elapsed.
+    report_hit(91,24);snap("bus-empty");
+    pixels_sent=0;
+    lv_tick_inc(501);lv_timer_handler();lv_refr_now(NULL);
+    assert(!pixels_sent);
+    report_hit(24,24);
+    assert(lv_obj_get_child_cnt(root)==before);
+    lv_mem_monitor_t start,end;
+    lv_mem_monitor(&start);
+    for(int i=0;i<24;i++){
+        report_hit(241,128);report_hit(66+117*(i%4),252);
+        report_hit(19,22);report_hit(19,22);
+        assert(lv_obj_get_child_cnt(root)==before);
+    }
+    lv_mem_monitor(&end);
+    assert(end.free_size+128>=start.free_size);
+}
 static void energy_demo(void){
     energy_wipe_sim();
     for(unsigned t=0;t<=5400;t++){
@@ -51,8 +146,8 @@ static void check_energy_ui(void){
     lv_obj_t *root=lv_scr_act();
     unsigned start=lv_obj_get_child_cnt(root);
     solis_energy_log(NULL);snap("use-empty");
-    report_hit(208,21);snap("pack-empty");
-    report_hit(313,21);snap("learn-empty");report_hit(27,19);
+    report_hit(255,21);snap("pack-empty");
+    report_hit(345,21);snap("learn-empty");report_hit(27,19);
     // The earlier CHGC event belongs to both input sessions. The user can
     // reach the captured detail from either of them and back out safely.
     for(unsigned t=120;t<=185;t++){
@@ -92,26 +187,26 @@ static void check_energy_ui(void){
         report_hit(233,160);snap(lang==0?"use-one":"use-one-alt");
         report_hit(23,22);report_hit(451,292);snap(lang==0?"use-page":"use-page-alt");
         report_hit(321,296);report_hit(226,72);snap(lang==0?"use-filter":"use-filter-alt");
-        report_hit(198,20);snap(lang==0?"use-battery":"use-battery-alt");
-        report_hit(311,20);snap(lang==0?"use-learn":"use-learn-alt");
+        report_hit(255,20);snap(lang==0?"use-battery":"use-battery-alt");
+        report_hit(345,20);snap(lang==0?"use-learn":"use-learn-alt");
         report_hit(311,290);snap(lang==0?"use-method":"use-method-alt");
         report_hit(25,23);
-        report_hit(401,23);snap(lang==0?"use-alerts":"use-alerts-alt");report_hit(26,18);
-        report_hit(200,25);report_hit(388,282);snap(lang==0?"use-reset":"use-reset-alt");
+        report_hit(434,23);snap(lang==0?"use-alerts":"use-alerts-alt");report_hit(26,18);
+        report_hit(255,25);report_hit(388,282);snap(lang==0?"use-reset":"use-reset-alt");
         solis_test_answer(false);
         report_hit(23,23);
         assert(lv_obj_get_child_cnt(root)==start);
     }
     language_set(LANG_ZH);
-    solis_energy_log(NULL);report_hit(204,25);report_hit(360,282);solis_test_answer(true);
+    solis_energy_log(NULL);report_hit(255,25);report_hit(360,282);solis_test_answer(true);
     report_hit(28,76);snap("use-prior");report_hit(21,22);
     energy_wipe_sim();
     for(unsigned i=0;i<1800;i++)
         energy_pack_sample(PACK_BQ,1,1,6,98-i/60,true,-5100,23600,lv_tick_get()-1800000+i*1000);
-    solis_energy_log(NULL);report_hit(305,18);snap("use-progress");report_hit(20,20);
+    solis_energy_log(NULL);report_hit(345,18);snap("use-progress");report_hit(20,20);
     energy_wipe_sim();
     energy_pack_sample(PACK_CALC,0,1,6,-1,true,-2500,22400,lv_tick_get()-2000);
     energy_pack_sample(PACK_CALC,0,1,6,-1,true,-2600,22400,lv_tick_get()-1000);
-    solis_energy_log(NULL);report_hit(204,20);snap("use-no-bq");report_hit(20,22);
+    solis_energy_log(NULL);report_hit(255,20);snap("use-no-bq");report_hit(20,22);
     assert(lv_obj_get_child_cnt(root)==start);
 }

@@ -329,30 +329,77 @@ static void sync_cells(void)
 #ifdef SOLIS_PANEL
 #include "ui/incidents.inc"
 #include "ui/meter/energy.inc"
+static lv_obj_t *meter_shortcut[2],*meter_caption[2],*home_time;
+static bool meter_charging;
+static void meter_words(void){
+    home_text(meter_caption[0],solis_tr("流向","流向","Flow"));
+    home_text(meter_caption[1],solis_tr("日志","日誌","Log"));
+}
 #endif
 static lv_obj_t *id_label[6];
+#ifdef SOLIS_PANEL
+// Ranking is informational. A low rank alone isn't a protection event.
+static int8_t cell_rank[6];
+static void rank_marks(lv_event_t *e){
+    if(!meter_style())return;
+    lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
+    for(int i=0;i<6;i++)if(cell_rank[i] && !lv_obj_has_flag(id_label[i],LV_OBJ_FLAG_HIDDEN)){
+        lv_area_t a;
+        lv_obj_get_coords(id_label[i],&a);
+        int x=a.x1+(lv_area_get_width(&a)>24?lv_area_get_width(&a)/2-15:-4);
+        int d=cell_rank[i],y=a.y1+8-d;
+        // Small solid arrowhead stays legible between adjacent columns.
+        int color=d>0?GREEN:SUB;
+        for(int j=0;j<3;j++)
+            bus_line(ctx,x-j,y+j*d,x+j+1,y+j*d,color,2);
+    }
+}
+#endif
 static void home_balance(bool on){
+#ifdef SOLIS_PANEL
+    if(meter_style()){
+        bq_text(bal_text,on?GREEN:SUB,on?solis_tr("均衡中","均衡中","Bal. on"):
+                                            solis_tr("未均衡","未均衡","Bal. off"));
+        return;
+    }
+#endif
     bq_text(bal_text,on?GREEN:SUB,on?"BL ON":"BL OFF");
 }
 static void home_battery(bool online,int valid,int min,int max,int wireless,unsigned flags){
     char buf[24];
     bool in=pack_ma>50, out=pack_ma< -50;
+#ifdef SOLIS_PANEL
+    bool charging=in&&!pack_missing;
+    if(charging!=meter_charging){
+        meter_charging=charging;
+        if(meter_style())lv_obj_invalidate(orb);
+    }
+#endif
     unsigned a=pack_ma<0?-pack_ma:pack_ma;
     a=(a+5)/10;
     snprintf(buf,sizeof buf,"%u.%02uA",a/100,a%100);
     bq_text(home_current,INK,pack_missing?"--":buf);
     bq_text(flow_text,INK,pack_missing?"--":in?"IN":out?"OUT":"IDLE");
-    lv_color_t color=in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB);
+    lv_color_t color=pack_missing?sol(SUB):in?lv_color_hex(0x23b46a):out?lv_color_hex(0xea5144):sol(SUB);
     if(lv_obj_get_style_bg_color(direction_badge,0).full!=color.full)
         lv_obj_set_style_bg_color(direction_badge,color,0);
     visibility(cell_strip,online);
     visibility(fallback,!online);
     if(wireless && !online){
+#ifdef SOLIS_PANEL
+        if(meter_style())bq_text(bal_text,SUB,solis_tr("蓝牙离线","藍牙離線","BLE lost"));
+        else
+#endif
         bq_text(bal_text,SUB,"BLE offline");
         bq_text(cycles,INK,"--");bq_text(estimated,INK,"--");bq_text(bq_status,INK,"--");
         return;
     }
     if(!online){
+#ifdef SOLIS_PANEL
+        if(meter_style())bq_text(bal_text,SUB,g_sys_config.bq_connected?
+            solis_tr("BQ 离线","BQ 離線","Offline"):xt30_internal()?"XT30":solis_tr("估算","估算","Estimate"));
+        else
+#endif
         bq_text(bal_text,SUB,g_sys_config.bq_connected?"BMS offline":"BMS off");
         bq_text(cycles,INK,lv_label_get_text(g_scui.cap_val[2]));
         unsigned n=g_sys_config.cell_count;
@@ -386,7 +433,7 @@ static void home_battery(bool online,int valid,int min,int max,int wireless,unsi
                 lv_obj_set_pos(id_label[i],x,9);lv_obj_set_width(id_label[i],w);
                 lv_obj_set_pos(cell_value[i],x,33);lv_obj_set_width(cell_value[i],w);
             }else{
-                int x=5+87*(i%2),y=1+(i/2)*20;
+                int x=(meter_style()?8:5)+87*(i%2),y=1+(i/2)*20;
                 lv_obj_set_pos(id_label[i],x,y);lv_obj_set_width(id_label[i],20);
                 lv_obj_set_pos(cell_value[i],x+21,y);lv_obj_set_width(cell_value[i],56);
             }
@@ -461,6 +508,16 @@ static void show_cells(lv_obj_t *const value[6],
         bool high=valid>=2 && max>min && mv[i]==max;
         bool low=valid>=2 && max>min && mv[i]==min;
         int role=high?GREEN:low?DANGER:compact?SUB:INK;
+#ifdef SOLIS_PANEL
+        if(meter_style()){
+            if(low)role=INK;
+            int rank=high?1:low?-1:0;
+            if(compact && cell_rank[i]!=rank){
+                cell_rank[i]=rank;
+                lv_obj_invalidate(cell_strip);
+            }
+        }
+#endif
         if(lv_obj_get_style_text_color(value[i],0).full!=sol(role).full)
             lv_obj_set_style_text_color(value[i],sol(role),0);
         char buf[16]="--";
@@ -520,6 +577,9 @@ static void cell_grid(lv_obj_t *battery)
     bq_status=txt(inset,131,6,46,12,INK,"--",1);
     box(inset,8,28,162,1,0,LINE);
     cell_strip=box(inset,2,30,174,64,0,INSET);
+#ifdef SOLIS_PANEL
+    lv_obj_add_event_cb(cell_strip,rank_marks,LV_EVENT_DRAW_MAIN,NULL);
+#endif
     fallback=box(inset,2,30,174,64,0,INSET);
     txt(fallback,9,8,80,12,SUB,"Cell avg",0);
     estimated=txt(fallback,85,6,80,16,INK,"--",2);
@@ -569,7 +629,10 @@ void verify_cells(unsigned high_mask,unsigned low_mask,const char *summary){
     assert(lv_obj_has_flag(fallback,LV_OBJ_FLAG_HIDDEN)==connected);
     for(int i=0;i<6;i++){
         unsigned bit=1U<<i;
-        lv_color_t expected=sol((bit&high_mask)?GREEN:(bit&low_mask)?DANGER:SUB);
+        lv_color_t expected=sol((bit&high_mask)?GREEN:(bit&low_mask)?(meter_style()?INK:DANGER):SUB);
+#ifdef SOLIS_PANEL
+        if(meter_style())assert(cell_rank[i]==((bit&high_mask)?1:(bit&low_mask)?-1:0));
+#endif
         assert(lv_obj_get_style_text_color(cell_value[i],0).full==expected.full);
         assert(lv_obj_get_parent(cell_value[i])==cell_strip);
         assert(!lv_obj_get_style_border_width(cell_strip,0));
@@ -967,7 +1030,10 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
  format_pack_power(buf,sizeof buf,watts,valid);
  const lv_font_t *power_font=strlen(buf)>5?&home_montserrat_16:&pack_font;
 #ifdef SOLIS_PANEL
- if(meter_style())power_font=strlen(buf)>5?&meter_20:&meter_28;
+ if(meter_style()){
+    power_font=strlen(buf)>5?&meter_20:&meter_28;
+    meter_words();
+ }
 #endif
  if(lv_obj_get_style_text_font(battery_watts,0)!=power_font)
   lv_obj_set_style_text_font(battery_watts,power_font,0);
@@ -980,7 +1046,8 @@ void solis_live(float watts,bool measured,bool valid,unsigned minutes,unsigned h
 #endif
  bool timed=active && minutes && minutes<65535;
  if(timed){
-  snprintf(buf,sizeof(buf),"%uh %02um",minutes/60,minutes%60);
+  if(meter_style() && minutes>=6000)snprintf(buf,sizeof buf,"%ud %02uh",minutes/1440,minutes/60%24);
+  else snprintf(buf,sizeof(buf),"%uh %02um",minutes/60,minutes%60);
   if(lv_obj_has_flag(eta_clock,LV_OBJ_FLAG_HIDDEN))lv_obj_clear_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
  }else{
   lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
@@ -1104,6 +1171,12 @@ static void arrange_home(void){
  position_label(battery_watts,layout->watts);
 #ifdef SOLIS_PANEL
  bool m=meter_style();
+ for(int i=0;i<2;i++)visibility(meter_shortcut[i],m);
+ visibility(net_dir,!m);visibility(net_source,!m);
+ if(home_time)lv_obj_set_x(home_time,m?122:99);
+ lv_obj_set_style_text_font(bal_text,m?&meter_14:&home_OPPO_12,0);
+ lv_obj_set_y(bal_text,m?4:6);
+ meter_words();
  lv_obj_set_style_text_font(g_scui.cap_val[0],m?&meter_20:&home_montserrat_24,0);
  lv_obj_set_style_text_font(g_scui.cap_val[1],m?&meter_14:&home_montserrat_14,0);
   lv_obj_set_height(g_scui.cap_val[1],m?meter_14.line_height:home_montserrat_14.line_height);
@@ -1382,12 +1455,25 @@ void screen_C_ui_build(lv_ui*ui){
  net_dir=txt(power,60,119,39,12,SUB,"",0);
 #if BMS_LINK
  lv_obj_t *clock_label=txt(power,99,119,50,12,INK,"--:--",1);
+#ifdef SOLIS_PANEL
+ home_time=clock_label;
+#endif
  lv_timer_ready(lv_timer_create(refresh_clock,500,clock_label));
 #endif
 
  eta_clock=glyph(power,157,118,&clock_icon,SUB);
  lv_obj_add_flag(eta_clock,LV_OBJ_FLAG_HIDDEN);
  g_scui.cap_val[4]=txt(power,149,119,101,12,SUB,"--",2);
+#ifdef SOLIS_PANEL
+ for(int i=0;i<2;i++){
+    lv_obj_t *key=meter_shortcut[i]=report_key(power,5+i*59,103,58,41,PANEL,
+                                          i?solis_energy_log:solis_bus_open,NULL);
+    lv_obj_set_style_bg_opa(key,LV_OPA_TRANSP,0);
+    lv_obj_set_style_bg_opa(key,LV_OPA_70,LV_STATE_PRESSED);
+    lv_obj_t *pill=box(key,2,7,54,28,8,SOFT);
+    meter_caption[i]=report_text(pill,0,4,54,&meter_14,ACCENT,"",1);
+ }
+#endif
  lv_obj_t *heat=thermal=home_panel(root,layout->heat,PANEL);
  lv_obj_add_flag(heat,LV_OBJ_FLAG_CLICKABLE);
  lv_obj_add_event_cb(heat,solis_details,LV_EVENT_CLICKED,(void*)(intptr_t)3);
