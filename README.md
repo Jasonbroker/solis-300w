@@ -2,22 +2,25 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
 
-**[v0.3.0-beta.5+93 · 双蓝牙模块预发布版](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.5)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
+**[v0.3.0-beta.6+94 · 新增蚂蚁 BLE 保护板](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.6)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
 **推荐有线 BQ40Z80 2–6S。** 仅用机身屏幕和有线保护板无需蓝牙模块。要用微信查看或连接开放生态的蓝牙保护板，选一块即可。两款都已装机验证。
 
 | 可选模块 | PD300 的 C / D | 首刷与更新 |
 | --- | --- | --- |
-| [CH582F Super Mini v12](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ch582) | B13 / B12 | 独立版使用 USB |
-| [ESP32-C3 4 MB v14](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) | GPIO7 / GPIO6 | USB 首刷，可用配套小程序蓝牙升级 |
+| [CH582F Super Mini v13](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ch582) | B13 / B12 | 独立版使用 USB |
+| [ESP32-C3 4 MB v15](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#c3) | GPIO7 / GPIO6 | USB 首刷，可用配套小程序蓝牙升级 |
 
+- 新增[蚂蚁 BLE 2–6S](docs/ant-ble.md) 只读支持。两款模块均可在「设置 → 保护板 → 蓝牙连接」切换蚂蚁与锂安，无需按品牌重刷。使用蓝牙保护板时请同时更新主板和所选模块，手机查看请配套 Solis 1.3.0。
 - 在机身查看锂安 LABMS 的电芯、回路、均衡状态与保护记录。支持 LA-103 / B103-30A 的 37 项参数读取、逐项设置与核实，核实成功后可记住本板授权。
 - 在「设置 → 高级」独立开启手机查看。微信连接后可自动校时，不能更改充放电和保护板参数。
 - XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版仅记录本次上电，重启清零。
 
 [图文教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md) · [C3 构建](firmware/esp32c3/README.md)
 
-主板 +93 和 CH582F v12 通过离线回放，C3 v14 核对了首刷镜像、签名与微信配套包。本次未在实机刷入 +93。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
+![PD300 日光配色仿真，蚂蚁 6S 电池详情](docs/bluetooth/ant-6s.png)
+
+主板 +94 已实机启动。蚂蚁 6S 数据已通过离线回放，实物兼容性待验证。C3 v15 已核对整片镜像和小程序内置签名包。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
 
 ### 已知限制与历史模拟风险
 
@@ -80,15 +83,15 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 5 +93（原厂 BL） |
+| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 6 +94（原厂 BL） |
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
 默认编译 v0.2.2 原厂库版。公开蓝牙版使用 `python3 build.py --power beta --services`。仅加 `--power beta` 仍为旧版 +44。两者均使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
-**公开主板固件是适配原厂 BL的普通 `APP.BIN`，无需安装 Next BL。** 上述构建的起始地址为 `0x08020000`。`--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+**公开主板固件是适配原厂 BL 的普通 `APP.BIN`，无需安装 Next BL。** `--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 
-在 `firmware` 下执行 `bash ch582/build.sh` 生成 `ch582/build/host-phone.bin`，发布时命名为 `CH582F-PD300-v12.bin`。两端都构建后，安装 Unicorn、pyelftools、cryptography 和 Node.js，执行 `python3 loader/test_factory.py` 做离线联调。见[小板构建说明](firmware/ch582/README.md)。
+在 `firmware` 下执行 `bash ch582/build.sh` 生成 `ch582/build/host-phone.bin`，发布时命名为 `CH582F-PD300-v13.bin`。两端都构建后，安装 Unicorn、pyelftools、cryptography 和 Node.js，执行 `python3 loader/test_factory.py` 做离线联调。见[小板构建说明](firmware/ch582/README.md)。
 
 ## 文档与许可
 

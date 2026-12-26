@@ -1,11 +1,11 @@
-# 蓝牙 Beta 5 · 原厂 BL 安装指南
+# 蓝牙 Beta 6 · 原厂 BL 安装指南
 
 <a id="features"></a>
 
 ## 功能介绍
 
 - **手机查看**　[微信小程序](https://jasonbroker.github.io/LBDZ-300w/firmware.html#wechat)实时显示电池、各路功率、电压和电流。连接后自动校时，充放电记录可看到开始日期。手机不能改充放电和保护板参数。
-- **开放生态**　通过蓝牙同步锂安 LABMS 电量、电芯电压、回路和均衡状态。使用有线 BQ40Z80 时，手机查看仍可独立开启。
+- **开放生态**　新增[蚂蚁 BLE 2–6S](#ant) 只读支持，保留锂安 LABMS。两款模块均可按品牌和编号选板，换品牌无需重刷。使用有线 BQ40Z80 时，手机查看仍可独立开启。
 - **锂安设置**　LA-103 / B103-30A 支持在机身读取 37 项参数、逐项修改并回读，还能看设备信息和最近 24 个保护记录槽位。
 - **XT30 容量积分**　选为内置电源后可开启，分别累计充入、放出和净值。原厂 BL 版只记录本次上电，重启清零。
 
@@ -20,14 +20,14 @@
 
 *上图为 +78 经典与苹果风格的 480 × 320 LVGL 仿真。*
 
-- **一块小板，两个连接。** PD300 可以连锂安 LABMS，手机同时连 PD300。继续用有线 BQ40Z80 时也能开手机查看。没有保护板时，仍可查看端口功率和 DC、MPPT 状态。
-- **多块电池，按编号认。** 选中锂安并收到有效数据后，PD300 会记住这块板。下次进入蓝牙模式自动重连。点首页左上角电量，看整包电压、电流、容量、每节电压和最大压差。通过机身屏幕进入锂安设置。
+- **一块小板，两个连接。** PD300 可以连蚂蚁或锂安 LABMS，手机同时连 PD300。继续用有线 BQ40Z80 时也能开手机查看。没有保护板时，仍可查看端口功率和 DC、MPPT 状态。
+- **多块电池，按编号认。** 选中保护板并收到有效数据后，PD300 会记住这块板。下次进入蓝牙模式自动重连。点首页左上角电量，看整包电压、电流、容量、每节电压和最大压差。锂安另有独立设置页。
 - **两套布局，各自配色。** 「设置 → 界面样式」可选经典或苹果风格。底部四个通道按实物排列，空闲时显示接口名，工作时突出功率、方向和协议。MOS 和 IC 温度集中在风扇区。设置左右两栏能分别滑动。
 - **功率设置有回读。** 改进 USB1 输入限额保存时的校验，覆盖空载设为 45 W 的场景。没有蓝牙小板也能使用新界面和功率设置。
 
-> **适用范围**　v0.3.0-beta.5+93 仅适用于使用原厂 BL 的 PD300。已装 Next BL 的机器请勿刷本页 APP.BIN，会覆盖分区引导。其他版本主板请勿使用。
+> **适用范围**　v0.3.0-beta.6+94 仅适用于使用原厂 BL 的 PD300。已装 Next BL 的机器请勿刷本页 APP.BIN，会覆盖分区引导。其他版本主板请勿使用。
 
-两种模块都已在 PD300 装机验证。+93 主板与 CH582F v12 已通过离线回放，C3 v14 已核对首刷镜像、签名升级包和微信配套数据。未覆盖满载、温控保护及 DC、MPPT 异常工况。请勿用于无人值守充放电。[下载正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
+两种模块均有装机验证记录。主板 +94 已实机启动，蚂蚁数据已通过离线回放，尚待实板验证。未覆盖满载、温控保护及 DC、MPPT 异常工况。请勿用于无人值守充放电。[下载正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
 ## 安装教程
 
@@ -44,17 +44,19 @@
 | 后续更新 | 小板 USB，给插头留空间 | [微信蓝牙升级](#ota)，适合内置 |
 | 共同功能 | 双连接、校时 | 双连接、校时 |
 
-另备 **4 根细绝缘线、USB-C 数据线、绝缘固定材料**。两款模块的 I²C 地址相同，不可并接。刷小板时断开它与 PD300 的全部连线。
+另备 **4 根细绝缘线、USB-C 数据线、绝缘固定材料**。两款模块的 I²C 地址相同，不可并接。用 USB 单独刷小板时断开它与 PD300 的全部连线。
 
 <a id="install"></a>
 
 ### 2. 先更新 PD300 主板
 
-在 [Beta 5 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.5) 下载 [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.5/APP.BIN)，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.5/SHA256SUMS) 核对文件。所有小板文件都不能复制到主板升级盘。
+**已有蓝牙模块也要更新。** 先升级主板至 +94，再将所用模块升级至 CH582F v13 或 ESP32-C3 v15。已装 Solis C3 v10 或更新版本的用户可直接用 [Solis 1.3.0 体验版升级](#ota)，保留机内接线。只用有线保护板且不需要手机查看，更新主板即可。
+
+在 [Beta 6 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.6) 下载 [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.6/APP.BIN)，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.6/SHA256SUMS) 核对文件。所有小板文件都不能复制到主板升级盘。
 
 1. 确认主板使用原厂 BL，记录原设置。保持供电稳定，端口空载，关闭 DC 和 MPPT，用数据线把 **USB3** 接到电脑。
 2. 已有对应菜单的 Solis 用户，在「设置 → 开发者选项 → 重启进入原厂 BL」确认。使用原厂固件时按原厂升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
-3. 在 Windows 上把 **APP.BIN** 单独复制到升级盘根目录一次，保留原文件名。macOS 请按 [PD300 原生工具说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.5/tools/pd300/README.md) 先预检，避免用 Finder 拖放。保持供电，等待设备完成接收并重启，核对「关于」显示 **v0.3.0-beta.5+93**。遇到 Failed.TXT、写入错误或超时，停止操作，保留屏幕提示。
+3. 在 Windows 上把 **APP.BIN** 单独复制到升级盘根目录一次，保留原文件名。macOS 请按 [PD300 原生工具说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.6/tools/pd300/README.md) 先预检，避免用 Finder 拖放。保持供电，等待设备完成接收并重启，核对「关于」显示 **v0.3.0-beta.6+94**。遇到 Failed.TXT、写入错误或超时，停止操作，保留屏幕提示。
 
 
 **只用主板到此完成。加装蓝牙请按型号二选一。**
@@ -63,10 +65,10 @@
 
 ### 方案 A · CH582F 首刷
 
-下载 [CH582F-PD300-v12.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.5/CH582F-PD300-v12.bin)。这是独立 USB 版，已装分区引导的小板请勿混刷。
+下载 [CH582F-PD300-v13.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.6/CH582F-PD300-v13.bin)。这是独立 USB 版，已装分区引导的小板请勿混刷。
 
 1. 小板先不接 PD300。按住 **BOOT**，只用小板 USB-C 接电脑，约一秒后松开。下方正面照片中，靠近 A10 的是 BOOT。
-2. 打开 [沁恒 WCHISPTool](https://www.wch.cn/downloads/WCHISPTool_Setup_exe.html)，选 CH582F 和 USB 下载，确认识别到目标板。选择 **CH582F-PD300-v12.bin** 作为程序文件，从地址 `0x00000000` 下载并校验。写入会覆盖小板原程序，已装分区引导的小板请勿混刷。
+2. 打开 [沁恒 WCHISPTool](https://www.wch.cn/downloads/WCHISPTool_Setup_exe.html)，选 CH582F 和 USB 下载，确认识别到目标板。选择 **CH582F-PD300-v13.bin** 作为程序文件，从地址 `0x00000000` 下载并校验。写入会覆盖小板原程序，已装分区引导的小板请勿混刷。
 3. 校验通过后拔掉小板 USB，断开 PD300 电池和外部供电。本版小板后续仍用自己的 USB 更新，安装时给插头留出空间。
 
 
@@ -78,7 +80,7 @@
 
 ### 方案 B · ESP32-C3 首刷
 
-下载 [ESP32-C3-PD300-v14-factory.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.5/ESP32-C3-PD300-v14-factory.bin)。这是 **4 MB 整片镜像**，会覆盖原程序和配置。仅用于未启用安全启动和 Flash 加密的匹配开发板。原板有数据请先备份。
+下载 [ESP32-C3-PD300-v15-factory.bin](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.6/ESP32-C3-PD300-v15-factory.bin)。这是 **4 MB 整片镜像**，会覆盖原程序和配置。仅用于未启用安全启动和 Flash 加密的匹配开发板。原板有数据请先备份。
 
 **① 进入下载模式**　只接 C3 自己的 USB。按住 BOOT，点按一次 RST / EN，再松开 BOOT。没有复位键时，按住 BOOT 插入 USB 后松开。
 
@@ -92,7 +94,7 @@ python -m esptool --chip esp32c3 --port COM5 flash_id
 **③ 写入并校验**　确认芯片为 ESP32-C3 且 Flash 为 4 MB。再次进入下载模式，复核串口，执行下面一条命令。若型号不符或工具报保护错误，停止操作。
 
 ```
-python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v14-factory.bin
+python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v15-factory.bin
 ```
 
 看到 `Hash of data verified` 后拔掉小板 USB，再按下表接线。若串口未出现，先换数据线，关闭占用串口的软件，参照[乐鑫下载模式说明](https://docs.espressif.com/projects/esptool/en/release-v4/esp32c3/advanced-topics/boot-mode-selection.html)和[烧录命令](https://docs.espressif.com/projects/esptool/en/release-v4/esp32c3/esptool/basic-commands.html)排查。
@@ -120,14 +122,26 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v14-
 
 <a id="pair"></a>
 
-### 4. 在 PD300 上连接锂安
+### 4. 在 PD300 上选择蓝牙保护板
 
-1. 先让手机上的锂安小程序断开保护板。
-2. 打开 **设置 → 保护板 → 蓝牙连接**，等附近设备出现。多块同品牌设备按编号区分，例如 `LABMS-46343G38065` 对应「锂安 38065」。
+1. 先让手机上的原厂 App 或小程序断开目标保护板。
+2. 打开 **设置 → 保护板 → 蓝牙连接**，等附近设备出现。按品牌和编号点选，切换时只需重新选择，例如 `LABMS-46343G38065` 对应「锂安 38065」。
 3. 点选后等待读数，返回首页，点**左上角电量**查看每节电压。核对串数和总压。保护板设置页只负责连接和设置。
 4. 使用有线 BQ40Z80 时，在同一页改选「有线连接」。已记住的蓝牙保护板会保留。
 
-![PD300 仿真界面，按编号选择锂安保护板](bluetooth/scan.png)
+![PD300 日光配色仿真，锂安、蚂蚁和 BQ40Z80 同屏选板](bluetooth/multi-scan.png)
+
+<a id="ant"></a>
+
+### 蚂蚁 BLE · 只读
+
+支持 2–6 串、使用 FFE0 / FFE1 和 `7E A1` 状态帧的蚂蚁蓝牙保护板。设备名以 ANT、AntBMS 或蚂蚁等受支持的前缀开头时列为候选，收到有效状态帧后才记住。五位编号由蓝牙地址生成，和板上序列号可能不同。
+
+点首页左上角电量，查看单节电压、压差、健康度（SOH）、充放电回路、均衡模式和温度。均衡「自动」只代表工作模式，不能据此判断此刻有均衡电流。未知值显示横线。蚂蚁暂不支持改参数或切换回路。
+
+![蚂蚁 6S 电池详情，Beta 6 日光配色仿真](bluetooth/ant-6s.png)
+
+以上为 480 × 320 仿真，数值来自模拟帧。[兼容协议与验证范围](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.6/docs/ant-ble.md)
 
 <a id="lian"></a>
 
@@ -150,7 +164,7 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v14-
 ### 5. 用手机看 PD300（可选）
 
 1. 在 PD300 打开 **设置 → 高级 → 手机查看**。可在左栏上滑找到「高级」，再在右栏上滑找到「手机查看」。点「开启」并确认。看到「停止共享」表示已开启。
-2. 按[微信小程序说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.5/wechat/README.md)打开开发预览，点「搜索设备」，允许蓝牙访问，选择 **Solis-xxxx**。核对小板尾号，手机无需再连接 LABMS。收到数据后会自动同步手机时间。
+2. 使用 Solis 1.3.0 体验版，或按[微信小程序说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.6/wechat/README.md)打开开发预览，点「搜索设备」，允许蓝牙访问，选择 **Solis-xxxx**。核对小板尾号，手机无需直连保护板。收到数据后会自动同步手机时间。
 3. 共享不限时，重启后保留。一次可接入一部手机，附近其他蓝牙设备也可能读取数据。只在可信环境开启，用完可点「停止共享」。
 
 ![PD300 仿真界面，手机查看已开启](bluetooth/phone.png)
@@ -160,10 +174,10 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v14-
 ### 6. ESP32-C3 后续蓝牙升级
 
 1. 适用于已安装 Solis C3 v10 及以上版本的小板。打开「手机查看」后 **3 分钟内** 发起升级。若已超时，停止共享，等 5 秒再开启。平时查看不限时。
-2. 在配套小程序底部第二个标签「设备 → 蓝牙固件」核对版本。仅在内置包较新时点「升级蓝牙固件」。保持供电，手机靠近，微信留在前台。
+2. 在配套小程序底部第二个标签「设备 → 蓝牙固件」核对版本。1.3.0 内置 v15，若当前为 v14，页面会显示 v14 → v15。仅在内置包较新时点「升级蓝牙固件」。保持供电，手机靠近，微信留在前台。
 3. 完成后等约 15 秒，重新连接原设备，核对版本和自检状态。若传输中断，重新连接并从头传输。未通过启动确认的固件会回退。
 
-小程序使用随版本内置的签名包，不自动从 GitHub 下载。发布页的 [Solis-C3-v14.sota](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.5/Solis-C3-v14.sota) 供配套升级工具使用，不能用作 USB 首刷，也无需在微信手动导入。[查看设备页截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#device)
+小程序使用随版本内置的签名包，不自动从 GitHub 下载。发布页的 [Solis-C3-v15.sota](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.6/Solis-C3-v15.sota) 供配套升级工具使用，不能用作 USB 首刷，也无需在微信手动导入。[查看设备页截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#device)
 
 <a id="help"></a>
 
@@ -173,5 +187,6 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v14-
 | --- | --- |
 | 等待蓝牙模块 | 检查供电和共地，[对照接线](#wiring)核对 C、D 是否接反 |
 | 正在搜索，列表为空 | 确认保护板有蓝牙、已唤醒，并断开其他手机与保护板的连接 |
+| 找不到蚂蚁或没有读数 | 核对主板 +94 和模块版本、广播名称及协议。仅有 FFE0 或已改成自定义名称的设备可能无法识别 |
 | 已看到电芯，手机搜不到 | 检查「高级 → 手机查看」、小程序蓝牙权限和小板固件版本 |
 | 想更新已装机的小板 | [CH582F 用小板 USB](#ch582)，[C3 用微信升级](#ota) |
