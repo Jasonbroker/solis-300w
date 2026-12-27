@@ -1,6 +1,6 @@
-# 仪表盘与用电记录 · v0.3.0-beta.8+102
+# 仪表盘与用电记录 · v0.3.0-beta.9+103
 
-这是 feature/sw6306-ui 分支的开发版，已合入 Beta 8 的手机设置功能。下载仓库后用浏览器打开 [feature/index.html](feature/index.html)，点击屏幕上的控件走一遍。首页点「对照 +101」可在同一位置切换版本。点「双口停充」或「端口 → 恢复自动」可试用排查和设置流程。设计依据见[面板复查](panel-review.md)。演示取自 LVGL 模拟器，使用示例读数，不能连接或修改设备。预览和实际 LCD 的色彩可能因 RGB565 量化和面板差异而不同。
+从 [Beta 9 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9) 下载原厂 BL 版。已装 Next BL 请勿使用该 APP.BIN。可直接[在线试用](https://jasonbroker.github.io/LBDZ-300w/feature/)，或下载仓库后用浏览器打开 [feature/index.html](feature/index.html)。首页点「对照 +101」可比较两次仪表盘设计。+101 是开发样式，上一公开版为 Beta 8 +100。点「双口停充」或「端口 → 恢复自动」可试用排查和设置流程。设计依据见[面板复查](panel-review.md)。演示取自 LVGL 模拟器，使用示例读数，不能连接或修改设备。预览和实际 LCD 的色彩可能因 RGB565 量化和面板差异而不同。
 
 ![仪表盘首页，模拟器 480 × 320](feature/frames/meter-home.png)
 

@@ -554,7 +554,7 @@ static void render(void){
         lv_label_set_text(stats[1],"-- mAh");
 #ifdef SOLIS_PANEL
         lv_label_set_text(log_note,busy?solis_tr("离开本页仍会继续，需有有效电压","離開本頁仍會繼續，需有有效電壓","Continues in background with a valid voltage"):
-            solis_tr("选择间隔后点开始，断电保留最近一组","選擇間隔後點開始，斷電保留最近一組","Set a step and start. Only the latest log is saved."));
+            solis_tr("选择间隔后点开始，共四组记录","選擇間隔後點開始，共四組記錄","Choose an interval and start. Four log slots."));
 #endif
         lv_label_set_text(empty,busy?solis_tr("等待首次采样","等待首次採樣","Waiting for first sample"):
             solis_tr("暂无记录","暫無記錄","No samples"));
@@ -946,6 +946,9 @@ void check_chart(void){
     lv_obj_scroll_to_y(scroll,200*SCROLL_STEP+10,LV_ANIM_OFF);
     if(first_row!=200)abort();
     tap(110,289);snap("chart-empty");
+#ifdef SOLIS_PANEL
+    tap(330,20);snap("chart-ready");tap(400,20);
+#endif
     tap(152,289);
     if(first_row!=507)abort();
     tap(322,290);if(g_interval_min!=2)abort();
@@ -977,6 +980,9 @@ void check_chart(void){
 #endif
     tap(400,290);
     if(g_vc_state.recording)abort();
+#ifdef SOLIS_PANEL
+    snap("chart-stopped");
+#endif
     g_vc_state.groups[2].count=1;
     tap(400,290);snap("replace");solis_test_answer(false);
     if(g_vc_state.recording || g_vc_state.groups[2].count!=1)abort();

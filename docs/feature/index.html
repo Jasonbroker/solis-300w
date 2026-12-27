@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Solis · 480 × 320 仪表盘交互预览</title>
+<title>Solis Beta 9 · 480 × 320 仪表盘交互演示</title>
+<meta name="description" content="模拟操作狼兵电子 PD300W 上的 Solis Beta 9 固件。从首页看功率流向、停充原因、容量学习和三路 USB 设置。">
 <style>
 :root{color-scheme:light dark}
 body{margin:0;color:var(--foreground,CanvasText);font:14px/1.5 var(--font-sans,system-ui,sans-serif)}
@@ -37,12 +38,24 @@ p{margin:7px 1px 4px;font-size:14px;min-height:3em;line-height:1.55}
 footer{justify-content:space-between;color:var(--muted-foreground,GrayText);font-size:12px}
 footer button{font-size:12px}
 @media(max-width:410px){button,select{padding:3px 6px}nav button{font-size:12px;padding:3px 0}#compare{font-size:12px}p{font-size:13px}}
+body{min-height:0;background:transparent}
+*{scrollbar-width:thin}
+#about{font-size:12px;color:var(--muted-foreground,GrayText);margin-top:8px;border-top:1px solid var(--border,ButtonFace);padding-block:10px}
+#about a{color:inherit;text-underline-offset:3px}
+#about .guide-nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:7px}
+#about .guide-nav a{font-size:13px;color:var(--foreground,CanvasText);padding:6px 0}
+#about a:focus-visible{outline:2px solid var(--ring,Highlight);outline-offset:3px}
+@media screen {body{padding:clamp(6px,2vw,24px) 8px}}
 </style>
 <main>
 <header><button id="prev" aria-label="返回上个画面">← 返回</button><select id="choose" aria-label="选择画面"></select><button id="compare" hidden aria-pressed="false">对照 +101</button><button id="hint" aria-pressed="false">可点区域</button></header>
 <div id="panel"><img id="lcd" width="480" height="320" alt="仪表盘"><div id="hit"></div></div>
 <nav aria-label="场景"></nav><div id="samples" role="group" aria-label="切换模拟读数"></div><p id="tip" aria-live="polite"></p>
-<footer><span id="source">+102 · LVGL 仿真 · 480 × 320</span><button id="other">更多场景 →</button></footer>
+<footer><span id="source">+103 · LVGL 仿真 · 480 × 320</span><button id="other">更多场景 →</button></footer>
+<div id="about">
+ <div class="guide-nav"><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">← 固件功能</a><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#download">下载与安装</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9">Beta 9 更新说明 ↗</a></div>
+ 点「可点区域」查看入口。演示根据模拟器画面跳转，输入和保存只展示示例，不会操作设备。RGB565 量化和屏幕校色会影响颜色，以实机为准。
+</div>
 <noscript>请启用 JavaScript 体验页面跳转。</noscript>
 </main>
 <script>
@@ -161,8 +174,12 @@ for(const [id,title,n] of [['use-learn','容量学习','use-progress'],['use-pro
  page(id,title,'固定 0–100% 刻度。空心点是起点，实心点是终点。学习只提供参考值，不改动保护板。',[...tabs,['use-battery',8,266,220,46],['use-method',234,266,238,46]],n,'usage')
 page('use-method','如何算容量','先扣除期间补入的电量，再按百分比下降比例折算。实际放出多少看电池统计。',[back],'use-battery')
 for(const [id,name] of [['chart-timed','手动曲线'],['chart-pick','读取采样点'],['samples-timed','采样明细'],['chart-legacy','旧记录']])
- page(id,name,'手动记录和端口流水互相独立。曲线可读点，新记录看用时，缺少时间信息的旧记录才显示采样编号。',[back,['use-flows',51,4,75,42],['chart-note',130,1,45,45],['chart-timed',288,3,89,42],['samples-timed',383,3,89,42],['chart-pick',13,117,445,126],['replace',350,262,123,52]],id==='chart-legacy'?'chart-timed':'chart-legacy','plot')
-page('chart-note','记录说明','新曲线记录时长、来源和缺测区间。四组数据均存入片外 SPI。',[back])
+ page(id,name,'手动记录和端口流水互相独立。曲线可读点，新记录看用时，缺少时间信息的旧记录才显示采样编号。',[back,['use-flows',51,4,75,42],['chart-note',130,1,45,45],['chart-timed',288,3,89,42],['samples-timed',383,3,89,42],['chart-pick',13,117,445,126],['chart-ready',89,262,46,52],['record',350,262,123,52]],id==='chart-legacy'?'chart-timed':'chart-legacy','plot')
+page('chart-note','记录说明','新曲线记录时长、来源和缺测区间。四组曲线需要兼容的片外 SPI 才能持久保存。',[back])
+page('chart-ready','G2 · 空白曲线','示例每分钟记录一次。点开始，等待首个采样点。',[back,['use-flows',51,4,75,42],['chart-timed',7,262,45,52],['record',350,262,123,52]],'record','plot')
+page('record','G2 · 等待采样','录制会在后台进行。点下方「首个样点」快进到 1 分钟后的模拟画面。',[back,['use-flows',51,4,75,42],['chart-ready',350,262,123,52]],'chart-first','plot')
+page('chart-first','G2 · 首个样点','第一个点在开始 1 分钟后采集。点「停止」结束本次手动记录。',[back,['use-flows',51,4,75,42],['chart-stopped',350,262,123,52]],'chart-stopped','plot')
+page('chart-stopped','G2 · 本次结束','示例已停止。下一组已有数据时，点开始会先确认是否覆盖。',[back,['use-flows',51,4,75,42],['chart-timed',7,262,45,52],['replace',350,262,123,52]],'chart-ready','plot')
 page('replace','覆盖提示','这里只展示覆盖提示。点击取消回到记录。',[['@',51,186,185,60]])
 section='端口'
 const port=(i,limit,protocol,diag,check)=>[back,['bus-c'+i,238,4,84,39],[limit,313,48,159,84],[protocol,8,140,150,104],[diag,165,140,150,104],[check,322,140,150,104],...(i===3?[['dc',142,2,95,43]]:[])]
@@ -310,6 +327,7 @@ page('bq4','维护','倍率和重读入口放在一起。这里只展示维护�
 // Scenario switches live outside the device screen. These are simulated
 // conditions, not extra buttons on the hardware or commands to the device.
 const samples=[
+ { 'chart-timed':'完整曲线', 'chart-ready':'空白组', 'record':'录制中', 'chart-first':'首个样点', 'chart-stopped':'停止后' },
  { 'meter-home':'充电', 'meter-light':'浅色', 'meter-discharge':'放电', 'meter-low':'低电量', 'meter-full':'满电', 'meter-missing':'断联' },
  { 'meter-trip':'双口停充', 'meter-trip-light':'浅色', 'meter-reason':'原因', 'meter-evidence':'快照', 'meter-falling':'仅功率下降' },
  { 'port1':'USB1', 'port2':'USB2', 'port3':'USB3', 'meter-limits-manual':'恢复自动' },
@@ -361,15 +379,15 @@ function version(old){
  if(!p)return
  old=old && previous.has(current)
  compare.hidden=!previous.has(current)
- compare.textContent=old?'回 +102':'对照 +101'
+ compare.textContent=old?'回 +103':'对照 +101'
  compare.setAttribute('aria-pressed',String(old))
  $('#hint').disabled=old
  main.classList.toggle('earlier',old)
  const inline=document.getElementById((old?'prior-':'image-')+current)
  lcd.src=inline?inline.src:(old?'previous/':'frames/')+current+'.png'
- lcd.alt=p.title+' · LVGL 模拟画面 '+(old?'+101':'+102')
- $('#source').textContent=(old?'+101':'+102')+' · LVGL 仿真 · 480 × 320'
- $('#tip').textContent=old?'上一版模拟器截屏。点屏幕切回新版，比较相同位置的变化。':p.tip
+ lcd.alt=p.title+' · LVGL 模拟画面 '+(old?'+101':'+103')
+ $('#source').textContent=(old?'+101':'+103')+' · LVGL 仿真 · 480 × 320'
+ $('#tip').textContent=old?'开发版 +101 模拟截屏。点屏幕切回新版，比较相同位置的变化。':p.tip
 }
 compare.onclick=()=>version(!main.classList.contains('earlier'))
 lcd.onclick=()=>version(false)
@@ -459,6 +477,8 @@ $('#prev').onclick=goBack
 $('#hint').onclick=()=>{pins=!pins;pin(pins)}
 chooser.onchange=()=>enter(chooser.value,true)
 document.addEventListener('keydown',e=>{if(e.key==='Escape')goBack()})
-enter('meter-home',true)
+// Accept only scene names present in this build's LVGL capture list.
+const initial=new URLSearchParams(location.search).get('view')
+enter(pages.has(initial)?initial:'meter-home',true)
 </script>
 </html>
