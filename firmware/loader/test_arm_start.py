@@ -1,4 +1,4 @@
-"""Trace the built BL2's slot selection and handoff, stopping before peripheral init.
+"""Trace the built BL's slot selection and handoff, stopping before peripheral init.
 
 Optional: Unicorn 2.1.4, pyelftools and a completed A/B build. This cannot
 test the factory BL, physical state journal, hardware UID or clock startup.
@@ -66,7 +66,16 @@ def trace(slot,loader=out,before_jump=None):
     cpu.mem_map(0x08000000, 0x400000)
     cpu.mem_map(0x20000000, 0x60000)
     cpu.mem_map(0xe000e000, 0x2000)
-    cpu.mem_write(0x08020000, (loader/'boot.bin').read_bytes())
+    # The resident ELF includes a 4 KiB fixed entry before its vector table.
+    origin=boot['g_pfnVectors']
+    assert origin in (0x08002000,0x08020000)
+    if origin==0x08002000:
+        cpu.mem_write(0x08001000,(loader/'Next-BL-U02-08001000.bin').read_bytes())
+        # Keep the whole flash mapping for later MPU tests. No secondary access during handoff.
+        cpu.mem_write(0x08020000,b'\xff'*0x20000)
+        cpu.mem_protect(0x08020000,0x20000,0)
+    else:
+        cpu.mem_write(origin,(loader/'boot.bin').read_bytes())
     cpu.mem_write(base, (out/f"slot-{'AB'[slot]}.sdev").read_bytes())
     cpu.mem_write(boot['_sdata'], bytes(cpu.mem_read(boot['_sidata'],boot['_edata']-boot['_sdata'])))
     cpu.reg_write(UC_ARM_REG_SP, 0x2005fff8)
@@ -86,13 +95,20 @@ def trace(slot,loader=out,before_jump=None):
     vtor, = struct.unpack('<I', cpu.mem_read(0xe000ed08,4))
     assert vtor == base+1024 and cpu.reg_read(UC_ARM_REG_PC)==init
     assert cpu.reg_read(UC_ARM_REG_SP)==app['_estack']
-    # Feed the P02 clock configuration to the real application startup.
+    # Feed the BL clock configuration to the real application startup.
     # Model the HICK PLL as stable. Actual analogue stability needs a board.
     crm=struct.pack('<3I',3|(3<<24),1|(144<<6)|(2<<16),10|(4<<10)|(4<<13))
     cpu.mem_write(0x40023800,crm)
+    map_fan='fan_pin_init' in app and not any(lo<=0x40021c00<=hi for lo,hi,_ in cpu.mem_regions())
+    if map_fan:
+        cpu.mem_map(0x40021000,0x1000)
     end=app['crm_flag_clear']&~1
     copy_size=app['_edata']-app['_sdata']
     cpu.emu_start(init|1,end,count=30000+copy_size*2)
+    if 'fan_pin_init' in app:
+        assert cpu.mem_read(0x40021c00,1)[0] & 0x30 == 0x10
+    if map_fan:
+        cpu.mem_unmap(0x40021000,0x1000)
     if app.get('lv_obj_get_style_prop',0)>=0x20000000:
         # Compare the actual SRAM instructions after Reset_Handler, before
         # changing any state for the peripheral tests.

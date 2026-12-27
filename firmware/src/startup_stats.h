@@ -1,5 +1,12 @@
 #pragma once
 
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES) && !defined(SOLIS_SIM)
+enum fan_sample { FAN_INHERITED, FAN_ON, FAN_HELD, FAN_OFF };
+void startup_fan_sample(enum fan_sample phase);
+#else
+#define startup_fan_sample(phase) ((void)0)
+#endif
+
 // Both service targets use DWT timing and bounded DMA waits. Only Next BL
 // exposes the diagnostic pages over USB.
 #if defined(SOLIS_DEV_SLOT) || defined(SOLIS_SERVICES)

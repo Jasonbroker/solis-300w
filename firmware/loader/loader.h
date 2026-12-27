@@ -2,8 +2,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// All bounds are exclusive. A V7 factory install places BL2 and slot A
-// together at the old application address. No command accepts a raw address.
+// All bounds are exclusive. Slot addresses are shared by the resident BL,
+// signed apps and the host. BL2_BASE only describes historical installations.
 #define BL2_BASE 0x08020000u
 #define SLOT_A   0x08040000u
 #define SLOT_B   0x08200000u

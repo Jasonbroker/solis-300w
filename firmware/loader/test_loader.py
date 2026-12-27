@@ -28,6 +28,9 @@ if control:
     build_loader.OUT=OUT
     build_loader.first_manifest((OUT/'slot-A.sdev').read_bytes())
     (OUT/'signer.h').write_text('static const unsigned char signer[32]={'+','.join(map(str,pub))+'};\n')
+resident=not control and (OUT/'Next-BL-U02-08001000.bin').is_file()
+if resident:
+    boot=OUT/'Next-BL-U02-08001000.bin'
 test=OUT/'tests'
 test.mkdir(exist_ok=True)
 cc=['clang','-std=c11','-O2','-fPIC','-Wall','-Wextra','-Werror','-Iloader/test','-Iloader',
@@ -367,35 +370,23 @@ class TestLoader(unittest.TestCase):
                 self.assertIn('<developer_request>',manual)
                 self.assertIn('<developer_switch>',manual)
                 self.assertNotIn('<firmware_upgrade_trigger>',manual)
+                self.assertNotIn('flash_sector_erase',manual)
+                self.assertNotIn('flash_unlock',manual)
             self.assertNotIn('factory_bl_restart',entry)
             self.assertNotIn('factory_bl_restart',calls)  # usb_upgrade.c
-            code=subprocess.check_output([prefix+'objdump','-d',OUT/target/'app.elf'],text=True)
-            owner=None
-            callers=[]
-            for line in code.splitlines():
-                if line.endswith('>:'):
-                    owner=line.split('<')[1][:-2]
-                if line.endswith('<factory_bl_restart>'):
-                    callers.append(owner)
+            names=subprocess.check_output([prefix+'nm',OUT/target/'app.elf'],text=True)
+            self.assertNotIn('factory_bl_restart',names)
+            self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/target/'app.bin').read_bytes())
             if control:
-                self.assertEqual(callers,[])
-                self.assertNotIn(struct.pack('<I',0x0839e000),(OUT/target/'app.bin').read_bytes())
                 for bus in (2,3):
                     for fn,wrapped in [(f'I2C{bus}_ReadBytes','i2c_wait_end'),
                                        (f'I2C{bus}_ERR_IRQHandler','i2c_err_irq_handler')]:
                         asm=subprocess.check_output([prefix+'objdump','-d','--disassemble='+fn,
                                                      OUT/target/'app.elf'],text=True)
                         self.assertIn('<__wrap_'+wrapped+'>',asm)
-                continue
-            self.assertEqual(callers,['restart_confirm'])
-            factory=subprocess.check_output([prefix+'objdump','-d',
-                '--disassemble=factory_bl_restart',OUT/target/'app.elf'],text=True)
-            self.assertIn('0839e000',factory)
-            self.assertIn('flash_sector_erase',factory)
-            self.assertNotIn('developer_request',factory)
-            self.assertEqual((OUT/target/'app.bin').read_bytes().count(struct.pack('<I',0x0839e000)),1)
         self.assertNotIn(struct.pack('<I',0x0839e000),boot.read_bytes())
-        v=struct.unpack_from('<131I',boot.read_bytes())
+        raw=boot.read_bytes()
+        v=struct.unpack_from('<131I',raw,4096 if resident else 0)
         self.assertEqual({i for i,x in enumerate(v) if x and x!=v[2]}, {0,1,15,83})
 
     def test_factory_preflight_is_opt_in(self):
@@ -411,7 +402,7 @@ class TestLoader(unittest.TestCase):
                 path.write_bytes(binary)
                 with self.assertRaises(ValueError):
                     flash.firmware(path,digest)
-                if binary==bl+a:
+                if binary==bl+a and not resident:
                     self.assertEqual(flash.firmware(path,digest,True),binary)
                 else:
                     with self.assertRaises(ValueError):
@@ -428,7 +419,11 @@ class TestLoader(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             p=Path(tmp)/'p02.bin'
             p.write_bytes(data)
-            self.assertEqual(flash.firmware(p,sha,loader_bl2=True),data)
+            if resident:
+                with self.assertRaises(ValueError):
+                    flash.firmware(p,sha,loader_bl2=True)
+            else:
+                self.assertEqual(flash.firmware(p,sha,loader_bl2=True),data)
             with self.assertRaises(ValueError):flash.firmware(p,sha)
             with self.assertRaises(ValueError):flash.firmware(p,sha,probe_bl2=True)
             bad=data[:-1]+bytes([data[-1]^1])

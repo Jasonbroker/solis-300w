@@ -1,24 +1,27 @@
-"""Build BL2 and slot images offline. Does not enumerate USB or access a disk device."""
+"""Compatibility CLI. Build the resident BL by default. Historical BL2 needs explicit opt-in."""
 from pathlib import Path
 import re, argparse, hashlib, json, os, struct, subprocess as sp, sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
 ROOT=Path(__file__).resolve().parents[1]
+if __name__ == '__main__' and '--legacy-secondary' not in sys.argv:
+    # Do not silently regenerate a second loader or a first-install bundle.
+    # The new entry point reads only a public key and never signs an APP.
+    if any(arg.split('=')[0] in ('--key','--services') for arg in sys.argv[1:]):
+        raise SystemExit('For the common signed APP use firmware/build.py --key KEY --out DIR. '
+                         'For the resident BL use bootloader/build.py --public-key signer.pub --out DIR.')
+    sp.run([sys.executable,'-B',ROOT.parent/'bootloader/build.py',*sys.argv[1:]],check=True)
+    sys.exit(0)
 sys.path.insert(0,str(ROOT))
 from prepare import linker_script
 import glyphs
 
 OUT=Path('build/loader')
 from mono_source import crypto
-BASES=(0x08040000,0x08200000)
+from layout import BASES
+from package_app import signed
 BL2=0x08020000
-
-def signed(key,slot,data):
-    n=1024+len(data)
-    if n>0x19c000 or n%4: raise ValueError('Slot length')
-    body=struct.pack('<8sII',b'SLV7BL2\1',BASES[slot],n).ljust(960,b'\0')+data
-    return key.sign(body)+body
 
 def run(*cmd): sp.run(cmd,check=True)
 
@@ -153,6 +156,7 @@ def build(key,install=False,probe_pub=None,standalone=False,entry=False,inherit=
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--legacy-secondary',required=True,action='store_true',help='Reproduce archived second-stage builds only')
     parser.add_argument('--key',type=Path,help='External Ed25519 PEM file, never stored in the project')
     sw = parser.add_mutually_exclusive_group()
     sw.add_argument('--sw1-probe',action='store_true',help='Instrument SW1 only in the signed A/B applications')

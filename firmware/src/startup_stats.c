@@ -24,6 +24,18 @@ typedef struct {
 } stamp;
 static volatile stamp logbook[STARTUP_COUNT];
 static uint32_t reference;
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+// SST1 word 15, formerly zero. One writer, IRQ reads a single aligned word.
+// Each nibble holds PH2 mode[1:0], output latch and input level. No RPM.
+static volatile uint32_t fan_trace;
+void startup_fan_sample(enum fan_sample phase)
+{
+    __DSB();
+    uint32_t bits=((GPIOH->cfgr>>4)&3u) | (GPIOH->odt&4u) | ((GPIOH->idt&4u)<<1);
+    fan_trace=0xfa200000u | ((phase+1u)<<16) |
+              (fan_trace & 0xffffu) | (bits<<(4*phase));
+}
+#endif
 // The first four passes share I2C2 with the pack before its first SBS poll.
 // Preserve the return codes without an extra transaction or any retries.
 static volatile uint32_t sw1_init, passes, codes[4];
@@ -283,7 +295,11 @@ uint8_t *startup_page(unsigned page)
         reply[9]=sw1_init;
         reply[10]=passes;
         for(unsigned i=0;i<4;i++)reply[11+i]=i<passes?codes[i]:0;
+#ifdef SOLIS_SERVICES
+        reply[15]=fan_trace;
+#else
         reply[15]=0;
+#endif
     }else if(page>=STAMP_PAGES){
         unsigned i=page-STAMP_PAGES;
         const volatile uint32_t *src;

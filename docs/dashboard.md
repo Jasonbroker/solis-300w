@@ -128,7 +128,7 @@
 
 ## 复现
 
-在 firmware 下使用项目原有工具链和 SDK。运行以下命令生成普通服务版、Next BL 开发测试包并核对模拟器帧。开发测试签名不可当作实机安装包。演示校验还需要 Pillow 和 Node.js。
+内部 +105 在仓库根目录运行 `python3 -B bootloader/test.py` 和 `python3 -B firmware/sim.py --next B`。下列命令针对正式版 +103 对应的 `v0.3.0` 标签，在 firmware 下生成当时的应用包并核对模拟器帧。开发测试签名不可当作实机安装包。演示校验还需要 Pillow 和 Node.js。
 
 ~~~sh
 python3 build.py --power beta --services

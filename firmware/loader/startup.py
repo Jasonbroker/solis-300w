@@ -29,10 +29,22 @@ def rtc(raw):
     return (tens*10+units)*256+255-fraction
 
 
+def fan_samples(word):
+    """Return only captured PH2 states. Old APPs leave this word zero."""
+    if word >> 20 != 0xfa2:
+        return []
+    count = (word >> 16) & 15
+    send.require(1 <= count <= 4, 'Invalid PH2 sample count')
+    return [((word >> n) & 3, (word >> (n+2)) & 1, (word >> (n+3)) & 1)
+            for n in range(0, count*4, 4)]
+
+
 def report(header, rows):
     _, slot, clock, load, div, period, reference = header[:7]
     print(f'Next BL-{"AB"[slot]}  HCLK 配置 {clock/1e6:g} MHz  '
           f'SysTick LOAD {load}  TMR2 DIV {div} PR {period}')
+    for label, (mode, latch, level) in zip(('接手', '开启', '关前', '关闭'), fan_samples(header[15])):
+        print(f'风扇 PH2 {label}  模式 {mode}  输出 {latch}  引脚 {level}（无测速）')
     send.require(header[10] <= 4, 'Invalid SW1 pass count')
     if rows[5][3]:
         codes = ['/'.join(map(str, word.to_bytes(4, 'little'))) for word in header[11:11+header[10]]]

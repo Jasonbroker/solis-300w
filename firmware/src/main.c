@@ -23,10 +23,7 @@ extern void trace_boot(unsigned stage);
 #ifdef SOLIS_BETA
 #include "bq_view.h"
 #endif
-/* APP固件入口: FreeRTOS各任务实现+USB底层。经IAP引导, 发布版链接在Flash 0x08020000
- * (老IAP布局的板子用oldIAP工程编译, 链接0x08006000, 见下面APP_BASE_OLDIAP) */
-
-
+/* The signed application inherits the BL clock and enters its own slot. */
 #include "at32f435_437_board.h"
 #include "at32f435_437_clock.h"
 #include "stdio.h"
@@ -138,9 +135,7 @@ void usb_low_power_wakeup_config(void);
 volatile u8 TEST = 0;
 INA226 ina226_dev;
 
-/* APP链接基址: 默认0x08020000(新IAP布局, IAP占前128KB); 定义APP_BASE_OLDIAP则链接0x08006000
- * (老IAP布局, IAP仅占前24KB)。oldIAP工程(APP_300W_SW3606X3_oldIAP.uvprojx)的Define里定义
- * APP_BASE_OLDIAP, 给仍刷老IAP固件的板子出兼容APP */
+/* Development and distribution use the same signed slot and vector offset. */
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
 #ifndef SOLIS_BOOT_TRACE
@@ -205,6 +200,25 @@ static void home_changed(unsigned device,uint32_t fields,void *context)
 }
 #endif
 
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+// A resident BL only guarantees the power latch. Do not reconfigure PH0,
+// the keys, the touch interrupt or the DC trigger while preparing the fan.
+static __attribute__((noinline)) void fan_pin_init(void)
+{
+    gpio_init_type pin;
+    crm_periph_clock_enable(CRM_GPIOH_PERIPH_CLOCK,TRUE);
+    startup_fan_sample(FAN_INHERITED);
+    gpio_bits_reset(GPIOH,GPIO_PINS_2); // preload off before enabling output
+    gpio_default_para_init(&pin);
+    pin.gpio_pins=GPIO_PINS_2;
+    pin.gpio_mode=GPIO_MODE_OUTPUT;
+    pin.gpio_out_type=GPIO_OUTPUT_PUSH_PULL;
+    pin.gpio_pull=GPIO_PULL_NONE;
+    pin.gpio_drive_strength=GPIO_DRIVE_STRENGTH_STRONGER;
+    gpio_init(GPIOH,&pin);
+}
+#endif
+
 int main(void)
 {
     /* 发布版本：设置中断向量表偏移（IAP 方式） */
@@ -214,6 +228,9 @@ int main(void)
 
     BOOT_STEP(2);
     wk_system_clock_config();
+#if defined(SOLIS_DEV_SLOT) && defined(SOLIS_SERVICES)
+    fan_pin_init();
+#endif
 
     /* 清CRM复位标志(读后清除, 防下次上电误判) */
     crm_flag_clear(CRM_ALL_RESET_FLAG);
@@ -1747,14 +1764,15 @@ void task_system_aux_func(void *pvParameters)
     soc_init();
     startup_mark(SOC_INIT_END);
 
-
-
-    /* 风扇自检逻辑: 上电时先开3秒,再关,确认风扇可正常驱动
-     * 若直接上电不开 => 风扇/驱动异常,后续温度到也无法启动
-     * 若上电即常转 => 可通过Fan_Enable/Fan_Disable正常控制 */
+    // The two-wire fan has no tachometer. Report the command, not RPM.
     Fan_Enable();
+    fan_state=1;
+    startup_fan_sample(FAN_ON);
     vTaskDelay(pdMS_TO_TICKS(3000));
+    startup_fan_sample(FAN_HELD);
     Fan_Disable();
+    fan_state=0;
+    startup_fan_sample(FAN_OFF);
     startup_mark(FAN_TEST_END);
 #ifdef SOLIS_SERVICES
     thermal_subscription fan_feed=thermal_subscribe(THERMAL_FAN_MS,fan_temperature_changed);

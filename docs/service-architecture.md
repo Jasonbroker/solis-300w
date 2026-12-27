@@ -151,17 +151,10 @@ GUI 任务在 `acquisition_dispatch()` 后调用 `bq_view_dispatch()`。周期�
 
 [power_api.h](../firmware/service/power_api.h) 定义共享契约。库导出 `power_strategy`、`power_read`、`power_detail_read`、`power_execute` 和 `power_config_write`。读结果分成功、失败两组位掩码，两组都未置位表示未执行。配置写入为异步请求。原 V7 ABI 仍提供控制、配置状态和兼容缓存。公开依赖仅包含混淆库、摘要清单及字体许可。
 
-在 firmware 目录使用已有签名环境执行，禁止将私钥加入项目。
+在 firmware 目录运行以下命令。回归使用临时密钥，日常开发和发布都通过 [B 区签名流程](../bootloader/README.md)构建，私钥保存在仓库外。历史版本的独立测试使用对应 Git 标签。
 
 ```sh
-python3 loader/build_loader.py --services --key "$SOLIS_SIGNING_KEY"
-python3 loader/test_services.py
-python3 loader/test_startup.py
-python3 loader/test_latency.py
-python3 loader/test_bq_deadline.py
-python3 loader/test_sw1_guard.py
-python3 loader/test_loader.py
-python3 loader/test_panel.py
+python3 ../bootloader/test.py
 cc -std=c11 -Wall -Wextra -Werror service/subscriptions.c service/test_subscriptions.c -o /tmp/solis-subscriptions
 /tmp/solis-subscriptions
 cc -std=c11 -Wall -Wextra -Werror service/test_thermal.c -o /tmp/solis-thermal
