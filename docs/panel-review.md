@@ -8,12 +8,12 @@
 
 ## 哪些参考真正改变了界面
 
-Pinterest 部分作品详情弹出登录提示。我从作品页打开了各自公开的图片，下面只评价静态画面。Dribbble 的动态案例来自作品页里的演示视频。演示能说明设计者如何呈现状态变化，不能证明成品的触控、刷新速度或可用性。
+首次查看时，部分 Pinterest 作品只看到了公开图片。随后登录回访了明暗主题和 Shop Dashboard 两件作品，并在 Pinterest 补看了储能监控视频和车载电源面板。静态图只用于核对布局，动态变化以作品页视频为准。两者都不能证明成品的触控响应速度。
 
 | 实际查看的作品 | 画面中的具体处理 | 在小屏上怎么用 |
 | --- | --- | --- |
-| Pinterest · [Manikanth Acharya](https://www.pinterest.com/pin/289989663525083958/) · [公开原图](https://i.pinimg.com/736x/b6/a0/c9/b6a0c914a319b615901f51964841d6c7.jpg) | 同一组图表并排比较亮暗两种方案。主图、环形指标和下方卡片的位置能一一对照 | 两种主题共用布局和触摸坐标。特别检查浅色模式下的方向、箭头、低电量和告警对比 |
-| Pinterest · [Shop Dashboard](https://www.pinterest.com/pin/624170829580362698/) · [公开原图](https://i.pinimg.com/736x/16/7d/29/167d290765f0dc171e8af95e778a4eb3.jpg) | 顶部三组趋势与大数字使用相同构图。下方曲线以单点提示具体时刻 | 首页两条趋势保持同尺度。点功率图进入可读点的曲线，方向标签和准确读数不随曲线移动 |
+| Pinterest · [Manikanth Acharya](https://www.pinterest.com/pin/289989663525083958/) · [作品页标注的来源](https://www.behance.net/gallery/70041107/DASHBOARD-DESIGN) | 同一组图表上下排列，分别展示暗色和亮色方案。主图、环形指标和下方卡片的位置能一一对照 | 两种主题共用布局和触摸坐标。特别检查浅色模式下的方向、箭头、低电量和告警对比 |
+| Pinterest · [Shop Dashboard](https://www.pinterest.com/pin/624170829580362698/) · [Eryk Piecuch 的 Dribbble 原稿](https://dribbble.com/shots/4101298-Shop-Dashboard) | 顶部三张卡片把趋势放在左边，最新值右对齐。下方大图单独展示具体时刻的读数 | 首页两条趋势保持同尺度。点功率图进入可读点的曲线，方向标签和准确读数不随曲线移动 |
 | Pinterest · [Abhishek Gupta](https://www.pinterest.com/pin/31947478603262716/) · [公开原图](https://i.pinimg.com/736x/db/2d/24/db2d2412d5f9d469dddd1a69cfc1d2fd.jpg) | 摘要卡按同一基线排列，时间选择独立成组，表格整行显示选中状态 | 底部端口顺序固定。流水按整行点选，筛选栏留在原处，当前选项用实色区分 |
 | Pinterest · [Anna Sazonova](https://www.pinterest.com/pin/308215168231094037/) | 时间、车型筛选留在所解释的数据上方 | 从流向点某口时直接选中该口的过滤条件。第三路标作 USB3 / DC，具体记录仍区分 USB3、DC、MPPT |
 | Pinterest · [Natalia Mikichura](https://www.pinterest.com/pin/9499849195375802/) | 以单个大数字建立读数顺序，其他图表重复使用规则尺寸 | 容量学习先给参考容量，旁边明列实测净放出，避免把推算量误读为已经放出的电量 |
@@ -23,6 +23,14 @@ Pinterest 部分作品详情弹出登录提示。我从作品页打开了各自�
 | Dribbble · [Shubo 车机充电界面](https://dribbble.com/shots/19742927-HMI-Smart-Car-Charging-UI) | 主视图明确展示剩余时间和充电记录入口 | 日志从设置移到首页可直接点到的位置，同时保留曲线、设置中的入口。端口详情增加「本口日志」 |
 
 还对照了 [Electra 的车身电量图](https://dribbble.com/shots/26624578-EV-Charging-Dashboard-UI)、[Home Energy 的单柱强调](https://dribbble.com/shots/27780856-Home-Energy-Management-Dashboard)和 [Pinterest 上的多套深色大屏](https://www.pinterest.com/pin/841891724128261429/)。设备的首要任务是判断电流方向和异常。在 480 × 320 像素里，装饰性背景、复杂 3D 物体和持续运动的光点会占用文字空间和重绘预算。保留可读的数字、短箭头和局部高亮。
+
+## 用储能设备的例子复核 +101
+
+**负载变了，哪一路在补电？** [STREAM 监控视频](https://www.pinterest.com/pin/965740713884275297/)约第 2 秒，光伏 29 W，电池放电 747 W，住宅用电 776 W。约第 7 秒，光伏仍为 29 W，电池放电降至 740 W，住宅用电降至 769 W。数据变了，位置和放电标记都没动。对照 Solis 的[实时流向](feature/frames/use-live.png)时，先看电池方向，再核对每个口。视频中数字刚好相加，不能据此要求不同测量点的读数永远相等。
+
+**插上了，为什么没在充？** REACH 的[总览图](https://www.pinterest.com/pin/376191375150762873/)把电量、剩余能量、负载和预计时间放在一起，底部用整块颜色突出已开启的设备。[太阳能页](https://www.pinterest.com/pin/376191375150762872/)把 29 W 和时段信息放在一起。两张图能看出信息分层，不能验证滑动手势。Solis 更要区分端口已连接和电池正在充电。[双口停充画面](feature/frames/meter-trip.png)保留两口的 IN 和 20 V，同时显示 0 A、0 W 和保护信息。仅有协议和电压不能证明电池有电流。
+
+**时长是多久充满，还是还能用多久？** [Delta 2 面板截图](https://www.pinterest.com/pin/4598175296617173056/)把充满所需的 32 分钟和电量 63% 放在一起，下方另列输入、输出和各来源。[本版首页](feature/frames/meter-home.png)里，`21:37` 是当前时刻，`1h 08m` 需要结合左侧电池的方向理解。两边都有功率时尤其容易混淆。下一次实机试用应先请使用者解释这两个时间，再考虑给时长加「充满」或「可用」短标。方向取自[电池侧电流](../firmware/src/main.c)，不能只看有无 USB 输入。此项是待验证的改进建议。
 
 ## 按真实问题走一遍
 
