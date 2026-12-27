@@ -18,6 +18,14 @@ Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 
 
 [下载与选型](https://jasonbroker.github.io/LBDZ-300w/firmware.html#download) · [功能指南](https://jasonbroker.github.io/LBDZ-300w/firmware.html#features) · [点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/) · [安装与接线](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#install) · [Beta 9 源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta.9)
 
+### 微信小程序与蓝牙模块
+
+[小程序截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#wechat) · [绑定与设置 USB](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control) · [按模块选择升级方式](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ota)
+
+Solis 小程序 1.4.2 体验版将端口状态排成两列，并支持匹配的 CH582 分区接收端升级。CH582F 独立版 v14 仍使用小板 USB。查看[小程序说明与源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta/wechat)。
+
+[开发分支](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta)持续更新，[版本标签](https://github.com/Jasonbroker/solis-300w/tags)对应各次发布。产品页、购买与打印指南统一维护在 [LBDZ-300w](https://github.com/Jasonbroker/LBDZ-300w)。
+
 ## 经典界面与正式版
 
 [![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/LBDZ-300w/manual.html)
