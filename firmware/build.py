@@ -103,7 +103,7 @@ if args.dev_slot:
     origin=(0x08200000 if slot else 0x08040000)+1024
     flags+=['-Iloader',f'-DSOLIS_DEV_SLOT={slot}']
 exclude = {'games_menu.c','power_waveform.c','battery_soc_ui.c','flip_clock.c'}
-sources = []
+sources = [Path('storage/journal.c'),Path('storage/worker.c')]
 for entry in project.iter('FilePath'):
     src = sdk_path(entry.text)
     if src.suffix.lower() != '.c' or src.name in exclude or src.name.startswith('setup_scr_screen_'):
@@ -164,7 +164,7 @@ if beta:
         sources.extend([mono/'monocypher.c',mono/'optional/monocypher-ed25519.c',Path('service/phone_settings.c')])
         variant='power-core-services'
         flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
-        sources.extend([Path('src/bms_link.c'),Path('src/wall_clock.c'),Path('service/acquisition.c'),Path('service/xt30_counter.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c')])
+        sources.extend([Path('src/bms_link.c'),Path('src/wall_clock.c'),Path('service/acquisition.c'),Path('service/xt30_counter.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c'),Path('service/port_settings.c'),Path('service/incidents.c'),Path('service/energy_log.c')])
     library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled, args.bq_profile, args.bq_paced, args.services)
     if args.scheduled:
         flags.append('-DSOLIS_SCHEDULED=1')
@@ -182,7 +182,7 @@ else:
     library = out/'power.a'
 write_icons(out/'home_icons.h')
 write_home_fonts(sdk/'LBDZ_APP_300W', out / 'home_fonts.h')
-subprocess.run(['python3','theme_font.py',out/'picker_font.h'],check=True)
+subprocess.run(['python3','theme_font.py',out/'picker_font.h']+(['--panel'] if args.services else []),check=True)
 subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
 

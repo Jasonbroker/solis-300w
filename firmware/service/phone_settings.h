@@ -9,6 +9,7 @@ void phone_settings_gui(void);
 void phone_port_poll(unsigned i);
 bool phone_editing(unsigned i);
 bool phone_bound(void);
+bool phone_binding_unsaved(void);
 bool phone_pending(unsigned *code);
 void phone_accept(void);
 void phone_revoke(void);

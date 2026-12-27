@@ -6,7 +6,7 @@ const {crc}=require('../miniprogram/protocol')
 
 async function run(){
   const storage={},parts=[]
-  let code,pub,head,bad=false,changed=false,writes=0
+  let code,pub,head,bad=false,changed=false,writes=0,status=0
   const seed=Uint8Array.from({length:32},(_,i)=>i)
   const api={
     getRandomValues:r=>r.success({randomValues:seed.buffer}),
@@ -32,6 +32,7 @@ async function run(){
         if(bad)reply[4]++
         writes++
       }
+      reply[3]|=status
       if(changed)reply[5]=74
       if(pub)reply[3]|=32
       reply[11]=9
@@ -56,6 +57,11 @@ async function run(){
   assert.equal(writes,1)
   changed=false;bad=true
   await assert.rejects(client.write(0,old,next),/回读/)
+  for(const [reason,text] of [[10,/分开设置/],[11,/自动管理 PPS/],[12,/断开该端口/],[13,/UFCS 档位/]]){
+    status=reason
+    await assert.rejects(client.read(0),text)
+  }
+  status=0
   assert.deepEqual(parse(form(next).limits,false),next.slice(0,6))
   assert.deepEqual(parse(form(old).limits,true),old.slice(0,6))
   assert.match(changes(old,next),/45 W/)

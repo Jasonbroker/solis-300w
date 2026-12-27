@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solis Beta 9 · 480 × 320 仪表盘交互演示</title>
+<meta name="description" content="模拟操作狼兵电子 PD300W 上的 Solis Beta 9 固件。从首页看功率流向、停充原因、容量学习和三路 USB 设置。">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;color:var(--foreground,CanvasText);font:14px/1.5 var(--font-sans,system-ui,sans-serif)}
+main{max-width:480px;margin:auto}
+*{box-sizing:border-box}
+header,footer,nav{display:flex;align-items:center;gap:4px}
+button,select{cursor:pointer;border:none;background:none;color:inherit;font:inherit;border-radius:var(--radius,7px);min-height:35px;white-space:nowrap;padding:4px 9px}
+button:disabled{opacity:.34;cursor:auto}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ring,Highlight)}
+button:hover,select:hover,button[aria-pressed=true],select{background:var(--secondary,ButtonFace)}
+button[aria-pressed=true]{font-weight:650}
+select{font-weight:550;flex:1;min-width:0;text-overflow:ellipsis}
+option{color:CanvasText;background:Canvas}
+#panel{position:relative;aspect-ratio:3/2;margin:8px 0;touch-action:manipulation}
+#panel img{display:block;width:100%;height:auto;user-select:none;pointer-events:none}
+#hit{position:absolute;inset:0}
+#hit button{position:absolute;min-height:0;padding:0;line-height:1;outline-offset:-2px}
+#hit button:hover,#hit button:focus-visible,#hit.on button{outline:2px dashed var(--chart-2,#57dcbb);background:color-mix(in srgb,var(--chart-2,#57dcbb) 10%,transparent)}
+#hit button:active{outline-style:solid}
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:4px 0}
+#compare{color:var(--muted-foreground,GrayText);font-size:13px}
+#compare[aria-pressed=true]{color:inherit}
+#panel.earlier #lcd{pointer-events:auto;cursor:pointer}
+#panel.earlier #hit{display:none}
+nav button{font-size:13px;padding:3px}
+#samples{display:flex;gap:4px;padding-top:3px}
+#samples:empty{display:none}
+#samples button{flex:auto;font-size:12px;padding:3px 5px;min-height:32px;color:var(--muted-foreground,GrayText);border:1px solid var(--border,ButtonFace)}
+#samples button[aria-pressed=true]{color:var(--foreground,CanvasText);border-color:currentColor}
+@media(max-width:345px){#samples{flex-wrap:wrap}#samples button{font-size:11px}footer{flex-wrap:wrap}}
+p{margin:7px 1px 4px;font-size:14px;min-height:3em;line-height:1.55}
+footer{justify-content:space-between;color:var(--muted-foreground,GrayText);font-size:12px}
+footer button{font-size:12px}
+@media(max-width:410px){button,select{padding:3px 6px}nav button{font-size:12px;padding:3px 0}#compare{font-size:12px}p{font-size:13px}}
+body{min-height:0;background:transparent}
+*{scrollbar-width:thin}
+#about{font-size:12px;color:var(--muted-foreground,GrayText);margin-top:8px;border-top:1px solid var(--border,ButtonFace);padding-block:10px}
+#about a{color:inherit;text-underline-offset:3px}
+#about .guide-nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:7px}
+#about .guide-nav a{font-size:13px;color:var(--foreground,CanvasText);padding:6px 0}
+#about a:focus-visible{outline:2px solid var(--ring,Highlight);outline-offset:3px}
+@media screen {body{padding:clamp(6px,2vw,24px) 8px}}
+</style>
+<main>
+<header><button id="prev" aria-label="返回上个画面">← 返回</button><select id="choose" aria-label="选择画面"></select><button id="compare" hidden aria-pressed="false">对照 +101</button><button id="hint" aria-pressed="false">可点区域</button></header>
+<div id="panel"><img id="lcd" width="480" height="320" alt="仪表盘"><div id="hit"></div></div>
+<nav aria-label="场景"></nav><div id="samples" role="group" aria-label="切换模拟读数"></div><p id="tip" aria-live="polite"></p>
+<footer><span id="source">+103 · LVGL 仿真 · 480 × 320</span><button id="other">更多场景 →</button></footer>
+<div id="about">
+ <div class="guide-nav"><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">← 固件功能</a><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#download">下载与安装</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9">Beta 9 更新说明 ↗</a></div>
+ 点「可点区域」查看入口。演示根据模拟器画面跳转，输入和保存只展示示例，不会操作设备。RGB565 量化和屏幕校色会影响颜色，以实机为准。
+</div>
+<noscript>请启用 JavaScript 体验页面跳转。</noscript>
+</main>
+<script>
+'use strict'
+// These screens are complete, lossless simulator captures. Coordinates
+// are in LCD pixels. No redraw, hardware I/O or live settings here.
+const pages=new Map()
+const back=['@',0,0,50,45]
+const row=(ids,x,y,w,h,dx=0,dy=0)=>ids.split(' ').map((id,i)=>[id,x+dx*i,y+dy*i,w,h]).filter(a=>a[0]!=='-')
+let section
+function page(id,title,tip,links=[],alternate='',group=''){
+  if(pages.has(id))throw Error('Duplicate '+id)
+  pages.set(id,{id,title,tip,links:links.filter(a=>a[0]!==id),alternate,group,section})
+}
+const quick=[
+ ['全局','首页','meter-home'],['流向','流向','use-live'],['排查','双口停充','meter-trip'],
+ ['用电','记录','use-flows'],['端口','端口','port1'],['系统','设置','meter-settings']
+]
+section='全局'
+// The 480 x 320 coordinates below follow the physical keys, including
+// their extra touch area. The alert replaces the whole shortcut row.
+const foot=[['chart-timed',208,6,264,103],['temperature',207,156,209,64],['meter-settings',422,156,51,64],...row('port1 port2 port3 temperature',8,225,116,89,116)]
+const battery=['meter-live-pack',8,6,194,213]
+const shortcuts=[['use-live',211,109,80,41],['bus-ports',291,109,80,41],['meter-set-clock',371,109,101,41]]
+for(const light of [false,true]){
+ const steps=shortcuts.map(k=>light&&k[0]==='use-live'?['use-live-light',...k.slice(1)]:k)
+ page(light?'meter-light':'meter-home',light?'浅色首页':'仪表盘','点电池看还要充多久，点「流向」看 100 W 去了哪里。点任一端口可以排查功率。',[battery,...foot,...steps],light?'meter-home':'meter-light')
+}
+const clockKey=shortcuts[2]
+const settingsKey=foot[2]
+page('meter-set-clock','首页校时','点击时钟可设置本地时间。校时只影响此后的记录，演示中可以直接返回。',[back],'clock-pad')
+page('meter-live-pack','本轮充电','电池在这 20 分钟从 76% 充到 78%。点电芯卡片看每节电压，点顶部电池档案看历史。',[back,['archive',300,0,178,40],['fault',8,87,464,62],['meter-live-cells',7,154,272,159],['archive',285,154,187,159]],'battery6')
+page('meter-live-cells','电芯 · 本轮充电','和首页的 #1 到 #6 一一对应。当前压差 4 mV，历史最大压差另列。',[back],'cells6')
+page('meter-discharge','4S · 放电中','电池正在放电。「可用」表示预计续航。C1 是端口，#1 到 #4 是电芯。',[clockKey,settingsKey,['port1',8,225,116,89]],'meter-low')
+page('meter-low','3S · 低电量','剩余 12%，预计可用 13 分钟。电量条变红，三节电芯仍全部可见。',[clockKey,settingsKey,['port1',8,225,116,89]],'meter-full')
+page('meter-full','已充满','充满后不再显示倒计时。电池侧电流是 0.00 A，和断联时的横线有区别。',[clockKey,settingsKey],'meter-missing')
+page('meter-missing','无电池读数','点左侧「保护板设置」检查连接。横线表示缺测，不能当成零。',[clockKey,settingsKey,['meter-reconnect',23,152,164,52]],'meter-estimate')
+page('meter-estimate','离线 · 可估算','仍有有效的备用读数时，左侧标明估算。平均电压无法反映单节压差。',[...foot,...shortcuts.slice(1)],'meter-reconnect')
+page('meter-reconnect','保护板 · 连接检查','有线连接已开启，当前离线。点「蓝牙连接」查看另一种连接方式。这里只做演示。',[back,['meter-settings',8,54,120,48],['meter-pack',8,105,120,48],['use-flows',8,207,120,48],['meter-advanced',8,258,120,48],['bms-scan',305,7,165,41]],'meter-bms')
+page('meter-home-en','Home · English','Charging time and wall time are shown separately. Tap Flow to see where the power goes.',[['use-live-en',211,109,80,41]],'meter-home-tw')
+page('meter-home-tw','首頁 · 繁體','點「流向」查看供電路徑。',[['use-live-tw',211,109,80,41]],'meter-home')
+page('battery6','电池详情','点电芯看均衡，点温度看历史极值。当前保护与已结束的事件分开查看。',[back,['archive',300,0,178,40],['fault',8,87,464,62],['cells6',7,154,272,159],['archive',285,154,187,159]],'battery3')
+page('battery3','三串电池','只显示当前电池包含的电芯。',[back,['cells3',7,154,272,159],['fault',8,87,464,62]],'battery6')
+for(const n of [3,6])page('cells'+n,n+'S 电芯与均衡','单体电压、压差和均衡状态放在一起，便于查找异常电芯。',[back])
+page('archive','电池档案','历史极值和累计次数由保护板提供。点下方保护记录看明细。',[back,['fault',8,226,464,86]])
+page('fault','保护与记录','保护板的累计次数和本机记录各自独立。点右上角查看本机捕获的异常。',[back,['use-alerts',300,2,172,41]],'last-charge-trip')
+page('last-charge-trip','上次保护','上一次读到的标志单独标为历史，不能据此判定当前仍在保护。',[back,['use-alerts',300,2,172,41]],'fault')
+page('temperature','XT30 与散热','点本口日志查 XT30 记录。温度与风扇控制指令在各通道下方。',[back,['use-xt30',238,4,84,39]],'meter-advanced')
+section='排查'
+for(const light of [false,true])page(light?'meter-trip-light':'meter-trip',light?'浅色 · 输入骤降':'双口停充','两口仍有电压，输入功率跌至零。点红色提示查看原因和处理建议。',[settingsKey,['meter-reason',208,109,264,42]],light?'meter-trip':'meter-trip-light')
+page('meter-falling','功率骤降 · 原因未确认','USB2 的输入从此前峰值 94 W 降到 8.2 W。没有保护证据，无法确认原因。',[back,['use-alerts',8,264,206,48],['port2',220,264,252,48]],'meter-reason')
+page('meter-reason-en','Three inputs · English','A separate three-input example. Only measured values appear in the event card.',[back],'meter-reason-tw')
+page('meter-reason-tw','三路輸入 · 繁體','另一個三路輸入的模擬場景。合計輸入與電池電流分開顯示。',[back],'meter-reason')
+const detail=[back,['meter-evidence',8,47,464,99],['use-alerts',8,264,206,48],['fault',220,264,252,48]]
+page('meter-reason','为什么停充','点「现场快照」还原两口功率与电池电流。遇到保护先暂停充电，避免反复触发。',detail,'use-dual')
+page('meter-evidence','现场快照','两路各 98.5 W。保护之后读到请求值为零，不代表故障发生前为零。点右上角看保护码。',[back,['meter-codes',299,3,174,40]],'use-dual')
+page('meter-codes','CHGC 解释','CHGC 检查电流相对请求的偏差。调高 OCC 固定过流阈值无法解决这种偏差。',[back],'bq-current-guide')
+page('use-dual','停充前的两笔输入','两路在同一时刻停止。任选一笔，点底部「同期异常」返回 CHGC 现场。未校时以开机时长显示。',[back,['use-alerts',394,4,78,42],...row('use-linked use-second',8,99,464,40,0,43),['clock-pad',198,270,100,46],['use-live',52,4,70,42],['use-battery',219,4,78,42],['use-learn',301,4,89,42]],'use-flows')
+for(const [i,id] of ['use-linked','use-second'].entries())page(id,'USB'+(2-i)+' · 停充流水','这里统计本口的流入。结束前后 5 秒且涉及本口的异常会在下方出现，时间相关只能作为线索。',[back,['meter-reason',8,266,464,46]],'use-dual')
+page('use-new-alert','查记录时收到告警','红点提示有未读告警。当前列表保持原位，点「异常」可去查看。',[back,['use-alerts',394,4,78,42]],'meter-trip')
+page('use-alerts','异常记录','点每条记录看原因与建议。未校时显示开机时长，带星号的是之前开机的记录。',[back,...row('meter-wrong-pack meter-port-trip meter-bq-lost meter-reason',8,48,456,49,0,54)],'use-new-alert')
+for(const [id,title,tip,to] of [
+ ['meter-wrong-pack','电池串数不符','模块设置和电芯读数冲突时提醒核对，避免自动切换到错误的充电电压。','fault'],
+ ['meter-port-trip','端口保护关断','端口的历史标志有可能早于本次停充，请结合当时的电流和线缆状态判断。','port1'],
+ ['meter-bq-lost','保护板数据中断','区分数据中断和电池停止供电。没有保护板证据时保留不确定性。','fault']])
+ page(id,title,tip,[back,['use-alerts',8,264,206,48],[to,220,264,252,48]],'use-alerts')
+section='用电'
+function energyTabs(active=false){
+ const xs=[52,126,219,301,394,476]
+ const ids=active?'use-live bus-ports bus-pack bus-study use-alerts':'use-live use-flows use-battery use-learn use-alerts'
+ return [back,...ids.split(' ').map((id,i)=>[id,xs[i],4,xs[i+1]-xs[i]-4,42])]
+}
+const tabs=energyTabs()
+section='流向'
+const live=energyTabs(true)
+const mapLinks=[...live,['bus-pack',148,54,184,103],...row('bus-c1 bus-c2 bus-c3 bus-xt',9,207,112,83,117)]
+const mapTip='点 USB2 看输入记录，点 USB1 或 USB3 看输出。中间为电池侧独立计量，端口功率差还包含板上用电和转换损耗。'
+for(const [id,title,n] of [['use-live','实时流向','use-live-light'],['use-live-light','流向 · 浅色','use-live']])
+ page(id,title,mapTip,mapLinks,n,'live')
+for(const [id,title,tip,n] of [
+ ['use-internal','XT30 内置供电','XT30 的电流属于内置电池，端口合计不会再把这一路算作外部输入。','use-gaps'],
+ ['use-gaps','一路缺测','第二路数据缺失。保留其他端口的已知读数，合计显示横线。','bus-stale'],
+ ['bus-stale','读数过期','没有新数据时隐藏箭头和合计，避免误读成 0 W。','bus-idle'],
+ ['bus-idle','已知空闲','检测到各端口没有电流，合计为 0 W。对比缺测场景。','bus-desk'],
+ ['bus-desk','桌充模式','此模式只统计端口。图中展示模拟的 USB1 输入、USB2 与 DC 输出。','use-internal'],
+ ['use-live-en','Flow · English','英文布局，示例读数和中文相同。','use-live-tw'],
+ ['use-live-tw','流向 · 繁體','繁体中文布局，示例读数和简体中文相同。','use-live']])
+ page(id,title,tip,id==='bus-desk'?[back,['bus-desk-log',148,54,184,103]]:[back],n)
+page('bus-desk-log','桌充 · 三路记录','从流向中间的在用端口进入。这一刻 USB1 输入、USB2 和 DC 输出，三路分别累计。',[back],'bus-ports')
+const liveFilter=[...live,...row('bus-ports bus-c1 bus-c2 bus-c3 bus-xt',8,53,88,40,94),['clock-pad',201,273,94,42]]
+for(const [id,title,ids] of [
+ ['bus-ports','本次三口记录','bus-c1-record bus-c2-record bus-c3-record'],
+ ['bus-c1','本次 USB1 输出','bus-c1-record'],['bus-c2','本次 USB2 输入','bus-c2-record'],
+ ['bus-c3','本次 USB3 输出','bus-c3-record'],['bus-xt','本次 XT30 空闲','-']])
+ page(id,title,'模拟三口同时工作 20 分钟。点一条看明细，点上面的端口名切换筛选。历史与停充示例在下面的「记录」。',
+      [...liveFilter,...row(ids,8,99,464,40,0,43)],'use-flows','readings')
+for(const [i,watts,wh] of [[1,65,'21.67'],[2,100,'33.33'],[3,18,'6.00']])
+ page('bus-c'+i+'-record','USB'+i+' · 本次明细','持续 '+watts+' W，20 分钟累计 '+wh+' Wh。mAh 是该接口电压下的电量，不能直接当成电池容量。',[back],'bus-pack')
+page('bus-pack','这 20 分钟的电池电量','保护板报告电池净充入 189 mAh，约 4.48 Wh。空心点标出起始电量，实心点是结束时的电量。',[...live,['use-reset',299,266,173,46]],'use-battery','readings')
+page('bus-study','本轮学习状态','当前为充电区间，不生成容量推算值。点「了解算法」看条件。',[...live,['bus-pack',8,266,220,46],['use-method',234,266,238,46]],'use-progress','readings')
+section='用电'
+const filters=[...tabs,...row('use-flows use-usb1 use-filter use-usb3 use-xt30',8,53,88,40,94),['clock-pad',200,273,96,42]]
+for(const [id,name,ids] of [
+ ['use-flows','端口流水','use-first use-one use-reverse use-xt'],['use-usb1','USB1 流水','use-first'],
+ ['use-filter','USB2 流水','use-one use-reverse'],['use-usb3','USB3 流水','use-c3'],['use-xt30','XT30 流水','use-xt'],['use-page','更早的流水','use-c3']])
+ page(id,name,'另一组历史样本。选端口再点一笔看时间、方向与电量。点右下角可切到双口停充示例。',[...filters,...row(ids,8,99,464,40,0,43),...(id==='use-page'?[['use-flows',304,273,46,42]]:id==='use-flows'?[['use-page',426,273,46,42]]:[])],'use-dual','usage')
+for(const [id,name] of [['use-first','USB1 输出中'],['use-one','USB2 输入'],['use-reverse','USB2 输出'],['use-xt','XT30 输出'],['use-c3','USB3 输出']])
+ page(id,name,'mAh 是本口电压下的电量。对比不同电压的端口请看 Wh，整包放出了多少请看「电池」。',[back],'use-battery')
+page('clock-pad','校时','这是一张键盘示例。真实设备可手动校时或接收手机时间。旧记录保留原来的时间依据。',[back,['@',6,263,230,51]],'clock-error')
+page('clock-error','检查日历','无效日期不会被保存。',[back],'clock-pad')
+page('use-battery','本轮电量','从电池角度分开累计充入和放出。新一轮保留上一轮结果，适合换电池后重新开始。',[...tabs,['use-reset',298,264,176,50]],'use-no-bq','usage')
+page('use-reset','分轮确认','这里只演示分轮，不会向保护板写入参数。',[['@',52,191,184,48],['use-prior',242,191,185,48]])
+page('use-prior','上轮统计','结束的轮次和正在统计的轮次分开保存。',[...tabs,['use-battery',298,264,176,50]],'use-battery','usage')
+page('use-no-bq','无 BQ 时估算','后置电池按支路电流估算，板上自耗未知，不用于容量学习。',[...tabs,['use-reset',298,264,176,50]],'use-battery','usage')
+for(const [id,title,n] of [['use-learn','容量学习','use-progress'],['use-progress','学习进度','learn-empty'],['learn-empty','等待有效样本','use-learn']])
+ page(id,title,'固定 0–100% 刻度。空心点是起点，实心点是终点。学习只提供参考值，不改动保护板。',[...tabs,['use-battery',8,266,220,46],['use-method',234,266,238,46]],n,'usage')
+page('use-method','如何算容量','先扣除期间补入的电量，再按百分比下降比例折算。实际放出多少看电池统计。',[back],'use-battery')
+for(const [id,name] of [['chart-timed','手动曲线'],['chart-pick','读取采样点'],['samples-timed','采样明细'],['chart-legacy','旧记录']])
+ page(id,name,'手动记录和端口流水互相独立。曲线可读点，新记录看用时，缺少时间信息的旧记录才显示采样编号。',[back,['use-flows',51,4,75,42],['chart-note',130,1,45,45],['chart-timed',288,3,89,42],['samples-timed',383,3,89,42],['chart-pick',13,117,445,126],['chart-ready',89,262,46,52],['record',350,262,123,52]],id==='chart-legacy'?'chart-timed':'chart-legacy','plot')
+page('chart-note','记录说明','新曲线记录时长、来源和缺测区间。四组曲线需要兼容的片外 SPI 才能持久保存。',[back])
+page('chart-ready','G2 · 空白曲线','示例每分钟记录一次。点开始，等待首个采样点。',[back,['use-flows',51,4,75,42],['chart-timed',7,262,45,52],['record',350,262,123,52]],'record','plot')
+page('record','G2 · 等待采样','录制会在后台进行。点下方「首个样点」快进到 1 分钟后的模拟画面。',[back,['use-flows',51,4,75,42],['chart-ready',350,262,123,52]],'chart-first','plot')
+page('chart-first','G2 · 首个样点','第一个点在开始 1 分钟后采集。点「停止」结束本次手动记录。',[back,['use-flows',51,4,75,42],['chart-stopped',350,262,123,52]],'chart-stopped','plot')
+page('chart-stopped','G2 · 本次结束','示例已停止。下一组已有数据时，点开始会先确认是否覆盖。',[back,['use-flows',51,4,75,42],['chart-timed',7,262,45,52],['replace',350,262,123,52]],'chart-ready','plot')
+page('replace','覆盖提示','这里只展示覆盖提示。点击取消回到记录。',[['@',51,186,185,60]])
+section='端口'
+const port=(i,limit,protocol,diag,check)=>[back,['bus-c'+i,238,4,84,39],[limit,313,48,159,84],[protocol,8,140,150,104],[diag,165,140,150,104],[check,322,140,150,104],...(i===3?[['dc',142,2,95,43]]:[])]
+page('port1','USB1 · 输出','点功率上限看参数。下方依次是修改协议、查看芯片读数、按症状排查。',port(1,'limits-usb1','protocols','port-link','check-5v-pd'),'port2')
+page('port2','USB2 · 输入','功率上限与实测值分开显示。点「端口诊断 → 充电」看实际的充电参数。',port(2,'limits-usb2','c2-protocols-common','c2-link','c2-chgc'),'port3')
+page('port3','USB3 · 共用 DC','点上方 DC 5.5 切换视图。USB3 与直流口共用第三路的限额。',port(3,'limits','c3-protocols-common','c3-link','c3-5v'),'port1')
+for(const i of [2,3]){
+ const prefix='c'+i+'-',name='USB'+i+' · '
+ const protocols=['common','input','output','pd'].map(k=>prefix+'protocols-'+k)
+ const diags=[prefix+'link',i===2?'port-in':'c3-charge',prefix+'events',prefix+'gauge']
+ const keys=names=>row(names.join(' '),7,45,114,45,117)
+ const profile=i===2?'chip-fixed':'c3-fixed'
+ for(const [j,id] of protocols.entries())
+  page(id,name+['常用协议','输入协议','输出协议','电压档位'][j],'本路的模拟配置。点顶部标签可切换分组，演示不写入设置。',[back,...keys(protocols)],diags[0],prefix+'protocols')
+ for(const [j,id] of diags.entries())
+  page(id,name+['连接诊断','充电诊断','保护记录','芯片计量'][j],['协议和方向来自本路芯片。点充电、保护或计量查看其他读数。','仅输入时有充电请求。支路电流只代表当前转换器。','此处是芯片锁存的历史事件。','本路芯片的估值与整包计量分开。'][j],[back,[profile,306,3,166,40],...keys(diags)],profile,prefix+'diag')
+ for(const [j,kind] of ['chgc','net','5v'].entries()){
+  const next=prefix+['net','5v','chgc'][j]
+  page(prefix+kind,name+['保护排查','净放电排查','5 V 排查'][j],'独立的模拟故障场景，点「重新检查」换一种读数。',[back,['use-alerts',8,263,201,48],[next,215,263,257,48]],diags[0],prefix+'check')
+ }
+}
+page('c3-fixed','USB3 · 芯片配置','只看本路已读出的模拟配置。支持的协议与当前选中协议要分别核对。',[back],'c3-link')
+page('meter-limits-manual','USB1 · 手动限流','点左侧「双向恢复自动」一次即可。右侧数字仍可单独点开键盘。',[back,['meter-limits-auto',8,137,130,52],['meter-manual-in',143,137,161,52],['limits-manual-pad',310,137,161,52],['@',8,259,190,53]],'meter-limits-auto')
+page('meter-limits-auto','USB1 · 自动限流草稿','高亮的是待保存的两项。点取消回手动设置，点保存看结果。',[back,['@',8,259,190,53],['limits-auto-restored',205,259,267,53]],'meter-limits-manual')
+for(const [i,id] of ['limits-usb1','limits-usb2','limits'].entries()){
+ const name=['USB1','USB2','USB3 + DC'][i],prefix=['','c2-','c3-'][i]
+ page(id,name+' · 功率设置','IN 和 OUT 左右对照。IBUS 在端口侧，IBAT 是这一条支路在电池侧的电流。点 IN 的功率和端口限流可看键盘。',[back,[prefix+'budget',244,2,108,44],[prefix+'power-pad',143,79,161,54],[prefix+'limit-keypad',143,136,162,54],['@',8,258,190,55]],'meter-limits-manual')
+ page(prefix+'limit-keypad',name+' · 端口限流','当前是自动限流。保留自动时直接返回即可。下方可切换到 USB1 手动限流示例。',[back,['@',17,247,167,55]],'meter-limits-manual')
+ page(prefix+'power-pad',name+' · 功率快捷输入','演示选中 65 W。点确定查看这份草稿的试算示例，不会改动设备。',[back,[prefix+'budget',198,262,275,51]],prefix+'budget')
+ page(prefix+'budget',name+' · 功率试算','独立示例采用输入 65 W、输出 100 W 的草稿，仅比较功率、端口限流和假设线材电流。实际功率还取决于协议和电池。',[back])
+}
+for(const [id,side] of [['meter-manual-in','IN'],['limits-manual-pad','OUT']])
+ page(id,'USB1 · 手动限流 '+side,'点左下角「双向恢复自动」看草稿，回到列表还需点保存。',[back,['meter-limits-auto',17,247,167,55]],'limits-auto-restored')
+page('limits-auto-restored','USB1 · 已恢复自动','保存后重新进入，IBUS 两侧为自动，其余四项仍是之前的设定。',[back,['limit-keypad',143,136,162,54]],'limits-usb1')
+const protoTabs=[back,...row('protocols protocols-input protocols-output protocols-pd',7,45,114,45,117)]
+for(const [id,title,tip] of [
+ ['protocols','协议 · 常用','输入与输出独立选择。点顶部标签看各方向的细项，改动只保存在草稿。'],
+ ['protocols-input','协议 · 输入','橙色边框标出修改项。检查申请上限和电源能力，保存时本口必须空闲。'],
+ ['protocols-output','协议 · 输出','按协议族设置，不强制受电设备选择某个电压。'],
+ ['protocols-pd','协议 · 电压档位','此例 PPS 由芯片自动管理。是否实际广播和对端是否请求，要分别核对协议报文。']])
+ page(id,title,tip,protoTabs,'chip-auto','protocol')
+for(const [id,title,tip,next] of [
+ ['check-5v-pd','排查 · 只有 5 V','这次读到了本口 PD 输出关闭。只有当前信息充分时才给具体线索。','check-5v'],
+ ['check-5v','排查 · 协商','有些设备只请求 5 V。核对协议、线材与受电端。','check-net'],
+ ['check-net','排查 · 边充边放','即使有输入，只要总消耗更高，电池仍可能放电。','check-chgc'],
+ ['check-chgc','排查 · 保护中','发现有效的 BQ 保护位后，先解释保护，避免误导用户去改功率。','check-5v-pd']])
+ page(id,title,tip,[back,['use-alerts',8,263,201,48],[next,215,263,257,48]],next,'c1-check')
+const diagTabs=[back,['chip-auto',306,3,166,40],...row('port-link port-charge port-events port-gauge',8,45,113,44,117)]
+page('port-link','端口诊断','连接方向、协议和上限来自本路芯片。点右上看配置，底部重发需要确认。',[...diagTabs,['port-propose',289,265,183,48]],'port-in','diag')
+page('port-propose','重发能力确认','只展示确认步骤。重新协商可能中断供电，实机操作前应先核实负载。',[['@',52,191,184,48]])
+page('port-charge','诊断 · 输出中','输出时隐藏不适用的充电请求信息，点下方切换到 USB2 输入示例。',diagTabs,'port-in','diag')
+page('port-events','诊断 · 芯片事件','这里是 SW6306 的状态。保留的事件标志不等于当前保护板正在关断。',diagTabs,'use-alerts','diag')
+page('port-gauge','诊断 · 芯片计量','单颗芯片的估值与整包计量分开。点击「芯片配置」读一次参数。',diagTabs,'use-battery','diag')
+const cfgTabs=[back,['chip-groups',306,3,166,40],...row('chip-auto chip-1-ufcs chip-1-system chip-1-guards',8,45,113,44,117)]
+for(const [id,name] of [['chip-auto','PD / PPS'],['chip-1-ufcs','UFCS +'],['chip-1-system','系统'],['chip-1-guards','保护']])
+ page(id,'芯片 · '+name,'配置快照按需读取。点右上看只读寄存器，不能直接改写底层寄存器。',cfgTabs,'chip-fixed','cfg')
+page('chip-fixed','手动档位示例','USB2 的独立模拟样本。手动档位与芯片自动生成时的显示不同。',[back],'chip-auto')
+const regs=['实时状态','链路状态','模式与事件','强制控制','通路限额','库仑计','芯片电量','外部计量','输出与电芯','充电条件','温控与变换','插拔检测','快充模式','UFCS','Type-C / PD','PD 固定档','PPS 与 C2','设备标识','显示与保护']
+for(let g=0;g<2;g++){
+ const jump=regs.map((label,i)=>['chip-reg-'+i,8+(i%2)*235,51+53*Math.floor((i%10)/2),229,48])
+ page(g?'chip-groups2':'chip-groups',g?'只读 · 110–156':'只读 · 001–10F','选择一组才读取对应字段。右上切换地址段，共 19 组。',[back,['chip-groups',275,3,97,40],['chip-groups2',376,3,96,40],...jump.slice(g*10,g*10+10)],'chip-reg-error','regs')
+}
+regs.forEach((label,i)=>page('chip-reg-'+i,'寄存器 · '+label,'从左到右是地址、缩写、十六进制与位值。这里只是模拟数据，不能用于配置实物。',[back],'chip-reg-error'))
+page('chip-reg-error','读数失效','有一项失败即隐藏整组旧值，避免把陈旧数据当成本次读数。',[back,['chip-reg-0',326,3,144,40]],'chip-groups')
+const dcNav=[back,['use-usb3',238,4,84,39],['port3',53,1,85,45],['limits',312,48,160,85],...row('dc dc-mode-in dc-mode-mppt',8,139,115,47,117)]
+page('dc','DC 5.5 · 输出','点电压或限流打开精细键盘。模式先选后开启，屏幕显示值只是场景示例。',[...dcNav,['dc-keypad',8,193,229,64],['dc-current',243,193,229,64],['dc-confirm',365,139,107,47]],'port3','dc')
+page('dc-mode-in','DC 5.5 · 输入','所选模式和运行状态分开。只选模式不会启动输入。',dcNav,'dc-mode-mppt','dc')
+page('dc-mode-mppt','DC 5.5 · MPPT','输入模式隐藏输出电压和限流编辑器，避免改错设置。',dcNav,'dc','dc')
+for(const [id,title] of [['dc-keypad','输出电压'],['dc-current','输出限流']])
+ page(id,'DC · '+title,'这是数字输入完成后的示例，步进是设定分辨率，无法据此判断实际输出精度。',[back,['@',17,254,168,54],['@',199,264,273,48]],'dc-confirm')
+page('dc-confirm','DC · 开启确认','开启前同时核对电压和限流。预览中只能返回，不会发出任何控制指令。',[['@',52,187,185,53]])
+section='系统'
+const mainSettings=['meter-settings','meter-pack','meter-bms','use-flows','meter-advanced','meter-colors','meter-styles','meter-language','meter-dev']
+const sidebar=(i,y=54)=>[back,...row(mainSettings.slice(i,i+5).join(' '),7,y,121,48,0,51)]
+function setting(id,label,note,first,actions=[],other='',y=54){
+ page(id,label,note,[...sidebar(first,y),...actions],other,'settings')
+}
+setting('meter-settings','通用','左栏选类别。点「用电记录」看端口流水，或点亮度下方的 LED 指示灯看选项。',0,[['meter-light-list',281,176,179,70]],'meter-sleep')
+setting('meter-sleep','通用 · 下半页','点日期与时间手动校时。端口会保留每次记录开始时的时间依据。',0,[['clock-settings',136,205,334,57]],'meter-settings')
+page('meter-light-list','LED 指示灯','灯光和风扇起转设置都在通用。',[['@',282,80,175,157],back])
+page('clock-settings','日期与时间','未校时也会记录开机时长。实机可用数字键盘输入日期和时间。',[back],'clock-pad')
+setting('meter-pack','电池与电源','改类型或串数前先看模块参考电压及保护板读数。点串数看不一致提示的示例。',0,[['meter-desk',249,12,213,50],['meter-chemistry',249,70,213,54],['meter-mismatch',250,134,210,50]],'meter-cap')
+setting('meter-cap','电池与电源 · 容量','点右侧的标称容量打开输入面板。用电记录中的学习结果不会覆盖这个值。',0,[['meter-cap-pad',294,159,173,46]],'meter-pack')
+page('meter-cap-pad','标称容量键盘','先填草稿，保存前可以放弃更改。',[back,['@',9,265,460,49]])
+page('meter-chemistry','选择电池类型','先核实电池包的真实材料与串数。缺少匹配组合会要求重新选择。',[['@',250,68,211,90],['meter-incompatible',250,160,211,124],back],'meter-confirm')
+setting('meter-incompatible','需要重新选择','与电池类型不相容的串数不会自动沿用。',0,[['meter-mismatch',251,131,210,57]],'meter-pack')
+setting('meter-desk','桌充模式','隐藏当前用不到的电池参数。切换回电池模式时仍需核对电池包。',0,[['meter-pack',248,8,216,54]],'meter-pack')
+const notice=(to='@')=>[[to,52,191,376,48]]
+page('meter-mismatch','核对串数','电芯数或类型与设定不一致。先核实电池包，此处只会关闭提醒。',notice(),'meter-wrong-pack')
+page('meter-confirm','核对满充参考','按电池规格核对。预览只允许取消。',[['@',52,188,184,55]],'meter-wrong-pack')
+setting('meter-bms','保护板','进入只读菜单，点充电请求看未解锁状态。点解锁可跳到示例数据，无需输入密码。',2,[['bms-scan',304,7,166,40],['unlock',343,99,127,37],['bq-readonly',302,141,168,54]],'bq-more',55)
+setting('bms-scan','附近的保护板','蓝牙和有线是两条独立的数据通路。设备清单是仿真数据。',2,[['meter-bms',136,7,163,39]],'meter-bms',55)
+const totals=['meter-counter',326,12,134,40]
+const sharing=(to,pair)=>[[to,316,145,142,48],[pair,316,207,142,48]]
+const decision=(to='@')=>[['@',52,191,184,48],[to,244,191,184,48]]
+setting('meter-advanced','高级 · XT30 与手机','右上角查看 XT30 积分。手机查看和参数控制是两项权限，开启共享后仍需在机身确认绑定。',2,[totals,['meter-role',306,56,154,44],...sharing('meter-share','meter-pair-help')],'meter-dev',60)
+setting('meter-role','XT30 · 用途草稿','此时仍是草稿。取消后恢复外部端口。演示不写入设备。',2,[['meter-advanced',146,56,154,44],['meter-advanced',136,268,132,44]],'use-internal',60)
+setting('meter-counter','XT30 · 独立积分','只有 XT30 作为内置电池并已保存时，才能开启独立积分。端口流水另行统计。',2,[],'meter-advanced',60)
+page('meter-pair-help','绑定前的准备','先开启共享，再在微信端发起绑定。这里展示本机操作。',notice(),'meter-share')
+page('meter-share','共享确认','确认后模拟附近手机可以查看数据的状态，演示不会开启蓝牙。',decision('meter-sharing'))
+setting('meter-sharing','已共享 · 未绑定','假设已在小程序申请绑定。点「管理绑定」查看机身核对界面。',2,[totals,...sharing('meter-advanced','meter-pair')],'meter-pair',60)
+page('meter-pair','核对配对码','这里使用虚构的配对码。真机只在自己发起配对且两端完全一致时确认。',decision('meter-bound'),'meter-expired')
+page('meter-expired','配对过期','旧码已作废。请重新申请绑定，核对新码。',notice('meter-sharing'))
+setting('meter-bound','已共享 · 已绑定','点「停止共享」后，机身保留绑定记录。点「管理绑定」可以只撤销改参数的权限。',2,[totals,...sharing('meter-private','meter-remove-shared')],'meter-private',60)
+setting('meter-private','停止共享 · 保持绑定','仍有原手机的绑定。可点「管理绑定」解除。',2,[totals,...sharing('meter-share-bound','meter-remove')],'meter-remove',60)
+page('meter-share-bound','恢复共享','重新开启后，已绑定的手机仍有参数权限。',decision('meter-bound'))
+page('meter-remove-shared','解除绑定 · 保持共享','解除后原手机无法再改参数，附近手机仍能查看数据。',decision('meter-sharing'))
+page('meter-remove','解除手机绑定','这是停止共享后的解绑演示。确认后回到未绑定状态。',decision('meter-advanced'),'meter-pair-error')
+page('meter-pair-error','解绑保存失败','模拟写入未能核实。当前开机停用手机控制，重新保存后还要在重启时核对。',notice('meter-pair-retry'))
+setting('meter-pair-retry','解绑未确认','点「管理绑定」重新保存解绑状态。',2,[['meter-revoke-retry',316,207,142,48]],'meter-advanced',60)
+page('meter-revoke-retry','重新保存解绑','这里模拟重新保存成功。',decision('meter-advanced'))
+setting('meter-colors','深浅模式','选择浅色或深色，返回仪表盘预览。',1,[['meter-light',136,10,335,142],['meter-home',136,159,335,145]],'meter-styles',61)
+setting('meter-styles','界面样式','仪表盘与原来的两种风格并存。点底部仪表盘卡片返回首页。',2,[['meter-home',136,215,335,92]],'meter-language',56)
+setting('meter-language','语言','支持简体中文、繁体中文与英文。点右侧语言看对应的示例画面。',3,[['use-flows',136,7,335,58],['use-tw',136,71,335,58],['meter-home-en',136,133,335,57]],'meter-dev',61)
+setting('meter-dev','开发者选项','开发者选项集中放置版本、调试和启动入口。这里只展示界面。',4,[],'meter-language',60)
+for(const [id,title,flow] of [['use-tw','用電記錄','use-live-tw'],['use-en','Energy log','use-live-en']]){
+ page(id,title,'点左上角的流向标签查看相同语言的实时页。',[back,[flow,52,4,70,42]],'use-flows')
+ pages.get(flow).links.push([id,126,4,89,42])
+}
+page('meter-port-view','芯片保护快照','没有同期读数的端口显示缺失，不补零。',[back],'port-events')
+page('meter-lost-view','中断前最后读数','读取中断时只能保留最近一次有效值，不能证明电池已经停止工作。',[back],'meter-bms')
+pages.get('meter-port-trip').links.push(['meter-port-view',8,47,464,99])
+pages.get('meter-bq-lost').links.push(['meter-lost-view',8,47,464,99])
+const getAccess=['unlock',382,3,91,43]
+page('bq-readonly','充电请求 · 未解锁','没有本次会话的有效数据，先提示解锁。点「解锁」查看流程。',[back,getAccess,['unlock',9,49,462,262]],'bq-more')
+page('unlock','解锁示例','预览不接收密码。点左下角跳到已解锁的仿真状态。',[back,['bq-more',10,252,201,57]])
+setting('bq-more','保护板 · 已解锁','按任务分组。点充电请求查九档，也可以进入保护设置查看说明。',2,[['bms-scan',304,7,166,40],...row('bq0 bq2 bq6',136,141,164,53,0,58),...row('bq-charge bq8 bq4',305,141,164,53,0,58)],'bq-readonly',55)
+page('bq-charge','充电请求','点底部看九档。首格只概括九档中的最低正值，预充有独立参数。',[back,['bq-levels',10,255,460,56]],'bq-table-missing')
+page('bq-levels','九档请求电流','配置由温度区和档位决定。当前请求以保护板实际报文为准。',[back],'bq-current-guide')
+page('bq-table-missing','请求表读取不全','不使用旧数据代替。真实设备可重新读取，缺失项在恢复前不可修改。',[back],'bq-charge')
+page('bq0','电池参数','点设计容量体验输入、核对、回读三步。数值仅为键盘演示。',[back,['bq-keypad',10,50,227,83],['bq-series',243,50,227,83]])
+page('bq-series','保护板串数','可选值按配置限制，样本切换不会改动保护板。',[back,['@',10,253,201,58]])
+page('bq-keypad','容量输入示例','点核对修改，先看改变的是哪个字段、从多少变成多少。',[back,['bq-write',10,254,201,57]])
+page('bq-write','核对修改','模拟核对步骤。确认后只演示回读，不发送命令。',[back,['@',10,254,201,57],['bq-verified',217,254,252,57]])
+page('bq-verified','回读一致','显示的是模拟写入和回读成功的结果。',[back,['bq-more',10,252,460,59]],'bq-mismatch')
+page('bq-mismatch','回读不一致','区分读回不一致和写入成功，先重新读取再决定下一步。',[back],'bq-more')
+for(const [id,name] of [['bq2','电压'],['bq1','电流'],['bq3','温度'],['bq7','短路']])
+ page(id,'保护 · '+name,'点「电流」和「说明」区分固定过流和对请求值的偏差。所有仿真值仅作界面演示。',[back,...row('bq2 bq1 bq3 bq7',10,50,111,42,116),...(id==='bq1'?[['bq-current-guide',301,3,76,42]]:[])],'bq-current-guide','protect')
+page('bq-current-guide','保护 · 电流说明','先分清保护码，再核对当时的实际读数。',[back],'meter-trip')
+page('bq8','均衡设置','分开查看均衡条件和时间参数。',[back,['bq-flags',10,96,227,104]])
+page('bq-flags','均衡位','在位选择器里保留未开放的控制位。',[back,['@',10,254,202,57]])
+for(const [id,name] of [['bq6','实测校准'],['bq5','增益与偏移']])
+ page(id,name,'专业参数单独分组，日常查看无需修改。',[back,...row('bq6 bq5',10,50,227,42,233)],'','gain')
+page('bq4','维护','倍率和重读入口放在一起。这里只展示维护菜单。',[back])
+// Scenario switches live outside the device screen. These are simulated
+// conditions, not extra buttons on the hardware or commands to the device.
+const samples=[
+ { 'chart-timed':'完整曲线', 'chart-ready':'空白组', 'record':'录制中', 'chart-first':'首个样点', 'chart-stopped':'停止后' },
+ { 'meter-home':'充电', 'meter-light':'浅色', 'meter-discharge':'放电', 'meter-low':'低电量', 'meter-full':'满电', 'meter-missing':'断联' },
+ { 'meter-trip':'双口停充', 'meter-trip-light':'浅色', 'meter-reason':'原因', 'meter-evidence':'快照', 'meter-falling':'仅功率下降' },
+ { 'port1':'USB1', 'port2':'USB2', 'port3':'USB3', 'meter-limits-manual':'恢复自动' },
+ { 'limits-usb1':'USB1 上限', 'limits-usb2':'USB2 上限', 'limits':'共用上限', 'meter-limits-manual':'手动限流', 'meter-limits-auto':'自动草稿' },
+ { 'use-live':'混合供电', 'use-live-light':'浅色', 'use-internal':'内置 XT30', 'bus-desk':'桌充', 'use-gaps':'缺测' },
+ { 'meter-home-en':'English', 'meter-home-tw':'繁體中文', 'meter-reason-en':'Event', 'meter-reason-tw':'三路輸入' }
+]
+function sampleKeys(id){return samples.find(s=>Object.hasOwn(s,id)) || {}}
+// End of the scene catalogue
+function validate(){
+ const seen=new Set(quick.map(item=>item[2]))
+ for(const id of seen){
+  const p=pages.get(id)
+  for(const dest of Object.keys(sampleKeys(id)))seen.add(dest)
+  if(p.alternate)seen.add(p.alternate)
+  for(const [target] of p.links)if(target!=='@')seen.add(target)
+ }
+ for(const p of pages.values()){
+  if(!seen.has(p.id))throw Error('Unreachable '+p.id)
+  const check=(q)=>{if(!pages.has(q))throw Error(p.id+' → '+q)}
+  if(p.alternate)check(p.alternate)
+  for(const [index,[target,x,y,w,h]] of p.links.entries()){
+   if(target!=='@')check(target)
+   if(x<0||y<0||w<1||h<1||x+w>480||y+h>320)throw Error('Bounds '+p.id)
+   for(const [other,u,v,s,t] of p.links.slice(0,index)){
+    if(target!==other && x<u+s && u<x+w && y<v+t && v<y+h)throw Error('Overlap '+p.id+' '+target+' '+other)
+   }
+  }
+ }
+}
+validate()
+const $=s=>document.querySelector(s)
+const trail=[]
+const choices=new Map(),controls=new Map()
+const main=$('#panel'),hit=$('#hit'),lcd=$('#lcd'),chooser=$('#choose')
+function button(root,name,go){
+ const b=document.createElement('button')
+ b.type='button'
+ b.textContent=name
+ b.onclick=go
+ root.appendChild(b)
+ return b
+}
+let current='',pins=false,flash=0
+const previous=new Set('meter-home meter-light meter-trip meter-trip-light meter-reason meter-evidence meter-codes use-battery use-learn use-progress use-dual use-linked use-alerts port1 port3 battery6 meter-advanced use-live use-live-light use-internal meter-styles'.split(' '))
+const compare=$('#compare')
+function version(old){
+ const p=pages.get(current)
+ if(!p)return
+ old=old && previous.has(current)
+ compare.hidden=!previous.has(current)
+ compare.textContent=old?'回 +103':'对照 +101'
+ compare.setAttribute('aria-pressed',String(old))
+ $('#hint').disabled=old
+ main.classList.toggle('earlier',old)
+ const inline=document.getElementById((old?'prior-':'image-')+current)
+ lcd.src=inline?inline.src:(old?'previous/':'frames/')+current+'.png'
+ lcd.alt=p.title+' · LVGL 模拟画面 '+(old?'+101':'+103')
+ $('#source').textContent=(old?'+101':'+103')+' · LVGL 仿真 · 480 × 320'
+ $('#tip').textContent=old?'开发版 +101 模拟截屏。点屏幕切回新版，比较相同位置的变化。':p.tip
+}
+compare.onclick=()=>version(!main.classList.contains('earlier'))
+lcd.onclick=()=>version(false)
+for(const [name,label,id] of quick){
+ const g=document.createElement('optgroup')
+ g.label=name
+ chooser.appendChild(g)
+ choices.set(name,g)
+ controls.set(name,button($('nav'),label,()=>enter(id,true)))
+}
+for(const p of pages.values()){
+ const o=document.createElement('option')
+ o.value=p.id
+ o.textContent=p.title
+ choices.get(p.section).appendChild(o)
+}
+function pin(show){
+ clearTimeout(flash)
+ hit.classList.toggle('on',show)
+ $('#hint').setAttribute('aria-pressed',String(show))
+}
+function goBack(){
+ if(main.classList.contains('earlier'))version(false)
+ else if(trail.length)draw(trail.pop())
+ else draw('meter-home')
+}
+const phoneDialogs=new Set(['meter-share','meter-share-bound','meter-remove','meter-remove-shared','meter-pair','meter-pair-help','meter-expired','meter-pair-error','meter-revoke-retry'])
+function enter(id,root=false){
+ if(id==='@'){goBack();return}
+ const p=pages.get(id)
+ if(!p)return
+ if(root){
+  trail.length=0
+  if(id!=='meter-home')trail.push('meter-home')
+ }else{
+  if(id===current)return
+  const prev=pages.get(current)
+  if(id==='meter-limits-auto' && (current==='meter-manual-in' || current==='limits-manual-pad')){
+   // Reset closes the keypad. Cancel returns to the original pair of values.
+   if(trail[trail.length-1]!=='meter-limits-manual')trail.push('meter-limits-manual')
+  }else if(current==='meter-limits-auto' && id==='limits-auto-restored'){
+   // Saving must not reopen a discarded draft on the way out.
+   if(trail[trail.length-1]==='meter-limits-manual')trail.pop()
+   if(trail[trail.length-1]==='limits-usb1')trail.pop()
+  }else if(phoneDialogs.has(current) && (p.group==='settings' || phoneDialogs.has(id))){
+   // Confirming returns to the same pane, without revisiting a stale dialog.
+   if(p.group==='settings' && pages.get(trail[trail.length-1])?.group==='settings')trail.pop()
+  }else if(id===trail[trail.length-1])trail.pop()
+  else if(prev && (!prev.group || prev.group!==p.group))trail.push(current)
+  if(trail.length>32)trail.shift()
+ }
+ draw(id)
+}
+function draw(id){
+ const p=pages.get(id)
+ current=id
+ chooser.value=id
+ version(false)
+ hit.replaceChildren()
+ for(const [dest,x,y,w,h] of p.links){
+  const name=dest==='@'?'返回':pages.get(dest).title
+  const b=button(hit,'',()=>enter(dest))
+  b.title=name
+  b.setAttribute('aria-label',name)
+  Object.assign(b.style,{left:x/4.8+'%',top:y/3.2+'%',width:w/4.8+'%',height:h/3.2+'%'})
+ }
+ const picker=$('#samples')
+ picker.replaceChildren()
+ for(const [dest,label] of Object.entries(sampleKeys(id))){
+  const b=button(picker,label,()=>enter(dest,true))
+  b.setAttribute('aria-pressed',String(dest===id))
+ }
+ for(const [key,b] of controls)b.setAttribute('aria-pressed',String(key===p.section))
+ $('#prev').disabled=!trail.length && id==='meter-home'
+ const alt=$('#other')
+ const to=p.alternate || (id==='meter-home'?'meter-light':'meter-home')
+ alt.textContent=pages.get(to).title+' →'
+ alt.onclick=()=>enter(to,to==='meter-home')
+ pin(pins)
+}
+main.addEventListener('click',e=>{
+ if(e.target!==hit || pins)return
+ pin(true)
+ flash=setTimeout(()=>pin(pins),1600)
+})
+$('#prev').onclick=goBack
+$('#hint').onclick=()=>{pins=!pins;pin(pins)}
+chooser.onchange=()=>enter(chooser.value,true)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')goBack()})
+// Accept only scene names present in this build's LVGL capture list.
+const initial=new URLSearchParams(location.search).get('view')
+enter(pages.has(initial)?initial:'meter-home',true)
+</script>
+</html>

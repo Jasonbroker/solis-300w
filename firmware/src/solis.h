@@ -1,9 +1,10 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
-#define SOLIS_BUILD_NUMBER 100
+#define SOLIS_PANEL 1
+#define SOLIS_BUILD_NUMBER 103
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
-#define SOLIS_APP_VERSION "v0.3.0-beta.8+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
+#define SOLIS_APP_VERSION "v0.3.0-beta.9+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
 #elif defined(SOLIS_BQ_PACED)
 #define SOLIS_APP_VERSION "v0.3.0-beta.2+56"
 #elif defined(SOLIS_BQ_DEADLINE)
@@ -58,6 +59,24 @@ static inline void home_text(lv_obj_t *label,const char *text){
 #endif
 enum { PAPER, PANEL, INK, SUB, LINE, GREEN, AMBER, SOFT, ACTION, WARN, WHITE, DANGER, INSET, ACCENT, WATER, GOLD, RED, COUNT };
 lv_color_t sol(int role);
+#ifdef SOLIS_PANEL
+void solis_incident_tick(void);
+void solis_core_temperature(int tenths);
+void solis_meter_plot(lv_event_t *event);
+bool solis_fan_command(void);
+void solis_incident_log(lv_event_t *e);
+void solis_energy_log(lv_event_t *e);
+void solis_port_log(lv_event_t *e);
+void solis_clock_open(lv_event_t *e);
+LV_FONT_DECLARE(meter_12);
+LV_FONT_DECLARE(meter_14);
+LV_FONT_DECLARE(meter_16);
+LV_FONT_DECLARE(meter_20);
+LV_FONT_DECLARE(meter_24);
+LV_FONT_DECLARE(meter_28);
+LV_FONT_DECLARE(meter_32);
+LV_FONT_DECLARE(meter_36);
+#endif
 #include "ui/style.h"
 void solis_soc(unsigned n);
 void solis_port(int i,int d,int plug);

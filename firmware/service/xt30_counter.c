@@ -1,4 +1,5 @@
 #include "xt30_counter.h"
+#include "energy_log.h"
 #include "recording.h"
 
 #include <string.h>
@@ -15,7 +16,7 @@
 #include "spi_flash.h"
 #include "../loader/loader.h"
 
-// GUI owns the SPI bus after Next BL confirmation. Keep both loader sectors
+// The storage task owns this bus after Next BL confirmation. Keep both loader sectors
 // and the volume header untouched. Each 64-byte checkpoint fits a NOR page.
 typedef struct {
     uint32_t magic,seq;
@@ -31,7 +32,7 @@ static int latest=-1;
 static uint32_t last_save;
 static xt_counter_state state;
 static xt_totals total;
-static bool previous;
+static bool previous,pending;
 static uint32_t tick;
 static int32_t current, voltage;
 
@@ -82,8 +83,9 @@ void xt_counter_sample(uint32_t now,bool valid,int32_t uv,int32_t ua){
 xt_counter_state xt_counter_read(xt_totals *snapshot){
     taskENTER_CRITICAL();
     *snapshot=total;
+    xt_counter_state result=state;
     taskEXIT_CRITICAL();
-    return state;
+    return result;
 }
 #ifdef SOLIS_DEV_SLOT
 static uint32_t crc(const checkpoint *p){
@@ -142,7 +144,7 @@ static bool restore(void){
     taskEXIT_CRITICAL();
     return true;
 }
-static bool save(xt_totals v){
+static bool save(xt_totals v,uint32_t saved){
     if(!stable() || base!=g_spi_flash_size-4*SECTOR_BYTES)return false;
     unsigned i=(latest+1)%COUNT;
     checkpoint p;
@@ -167,7 +169,7 @@ static bool save(xt_totals v){
         }
         i=(i+1)%COUNT;
     }
-    checkpoint next={.magic=TAG,.seq=sequence+1,.value=v,.saved=wall_now(),.seal=UINT32_MAX};
+    checkpoint next={.magic=TAG,.seq=sequence+1,.value=v,.saved=saved,.seal=UINT32_MAX};
     next.crc=crc(&next);
     spi_flash_write(address(i),(uint8_t*)&next,sizeof next-4);
     if(spi_flash_wait_busy() || !read_slot(i,&p) || memcmp(&p,&next,sizeof p))return false;
@@ -181,47 +183,66 @@ static bool save(xt_totals v){
 #else
 // The factory loader has no reserved checkpoint sectors. Keep session totals in RAM.
 static bool restore(void){return true;}
-static bool save(xt_totals v){(void)v;return true;}
+static bool save(xt_totals v,uint32_t saved){(void)v;(void)saved;return true;}
 #endif
+// The settings screen only changes the RAM snapshot. Keep accepting valid
+// samples during slow NOR operations, including a sector rollover.
 bool xt_counter_change(bool enable,bool reset){
-    if(state!=XT_READY || (enable && !xt30_internal()))return false;
+    uint32_t started=enable?wall_now():0;
     taskENTER_CRITICAL();
-    xt_totals v=total;
+    bool allowed=state==XT_READY && (!enable || xt30_internal());
+    if(allowed){
+        if(reset)total=(xt_totals){0};
+        if(enable && !total.started && !total.in_ua_ms && !total.out_ua_ms)
+            total.started=started;
+        total.enabled=enable;
+        previous=false;
+        pending=true;
+    }
+    taskEXIT_CRITICAL();
+    return allowed;
+}
+void xt_counter_storage_failed(void){
+    taskENTER_CRITICAL();
+    state=XT_STORAGE_ERROR;
     total.enabled=0;
-    previous=false;
+    pending=previous=false;
     taskEXIT_CRITICAL();
-    if(reset)v=(xt_totals){0};
-    if(enable && (reset || (!v.started && !v.in_ua_ms && !v.out_ua_ms)))
-        v.started=wall_now();
-    v.enabled=enable;
-    if(!save(v)){state=XT_STORAGE_ERROR;return false;}
-    taskENTER_CRITICAL();
-    total=v;
-    taskEXIT_CRITICAL();
-    return true;
 }
 void xt_counter_poll(uint32_t now){
     if(state==XT_WAIT){
-        state=restore()?XT_READY:XT_STORAGE_ERROR;
-        last_save=now;
-    }
-    xt_totals v;
-    if(xt_counter_read(&v)!=XT_READY || !v.enabled)return;
-    if(!xt30_internal()){xt_counter_change(false,false);return;}
-    if(now-last_save<60000)return;
-    last_save=now;
-    if(!save(v)){
+        if(!restore()){xt_counter_storage_failed();return;}
         taskENTER_CRITICAL();
+        state=XT_READY;
+        last_save=now;
+        taskEXIT_CRITICAL();
+    }
+    taskENTER_CRITICAL();
+    if(total.enabled && !xt30_internal()){
         total.enabled=0;
         previous=false;
-        taskEXIT_CRITICAL();
-        state=XT_STORAGE_ERROR;
+        pending=true;
     }
+    bool due=state==XT_READY && (pending || (total.enabled && now-last_save>=60000));
+    xt_totals v={0};
+    uint32_t saved=0;
+    if(due){
+        v=total;
+        // Clear before the write. A reset or pause preempting save() must
+        // survive and be written by the very next storage pass.
+        pending=false;
+        last_save=now;
+        bool dated;
+        saved=energy_stamp(now,&dated);
+        if(!dated)saved=0;
+    }
+    taskEXIT_CRITICAL();
+    if(due && !save(v,saved))xt_counter_storage_failed();
 }
-
 #ifdef SOLIS_SIM
 void xt_counter_reboot(void){
     state=XT_WAIT;
+    pending=false;
     #ifdef SOLIS_DEV_SLOT
     latest=-1;
     sequence=0;

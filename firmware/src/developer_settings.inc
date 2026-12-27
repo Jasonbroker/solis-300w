@@ -29,6 +29,10 @@ static void restart_confirm(lv_event_t *e){
         return;
     }
 #endif
+    if(log_device_busy()){
+        lv_label_set_text(upgrade_status,solis_tr("正在保存，请稍后重试","正在儲存，請稍後重試","Saving, try again"));
+        return;
+    }
     lv_label_set_text(upgrade_status,solis_tr("正在重启","正在重新啟動","Restarting"));
     lv_refr_now(NULL);
     sys_config_flush_now();

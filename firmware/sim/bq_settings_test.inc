@@ -27,6 +27,10 @@ static void cfg_data(void){
 #define V(id,v) sim_cfg[P(id)]=(v)
     V(DESIGN_CAP,10000); V(DESIGN_VOLT,11100); V(DESIGN_CWH,11100); V(QMAX,9830);
     V(CELL_CNT,3); V(TERM_VOLT,9000); V(CHG_VOLT,4200); V(REQ_ALL,3000); V(REQ_PRE,300);
+    V(STD_L_LOW,3000);V(STD_L_MED,3500);V(STD_L_HIGH,3200);
+    V(STD_H_LOW,3100);V(STD_H_MED,3600);V(STD_H_HIGH,3300);
+    V(REQ_LOW,3200);V(REQ_MED,3800);V(REQ_HIGH,3000);
+    V(CHGC_THR,500);V(CHGC_DLY,2);V(CHGC_REC,100);V(CHGC_RD,5);
     V(COV,4250); V(COV_REC,4100); V(CUV,2800); V(CUV_REC,3050); V(OC_THR,200);
     V(OTC,55); V(OTD,65); V(OTF,85); V(OTC_REC,50); V(OTD_REC,60); V(OTF_REC,75);
     V(OCC1,5500); V(OCC2,7500); V(OCD1,-8000); V(OCD2,-10000);
@@ -92,6 +96,15 @@ static void all_fields(void){
                 for(int sub=0;sub<subs;sub++){
                     if(subs>1)tap(45+116*sub,112);
                     poll(NULL);
+#ifdef SOLIS_PANEL
+                    unsigned children=lv_obj_get_child_cnt(ui.screen);
+                    tap(337,24);
+                    assert(lv_obj_get_child_cnt(ui.screen)==children+1);
+                    if(lang==2 && g==PROTECTION && t==CURRENT && sub==2)snap("bq-current-guide");
+                    tap(22,23);
+                    assert(lv_obj_get_child_cnt(ui.screen)==children && ui.view==LIST);
+                    if(g==REQUEST){tap(240,281);tap(20,23);assert(ui.view==LIST);}
+#endif
                     int count=lv_obj_get_child_cnt(ui.screen);
                     for(int k=0;k<count;k++){
                         lv_obj_t *o=lv_obj_get_child(ui.screen,k);
@@ -142,6 +155,10 @@ void check_bq(void){
     lv_obj_clear_state(link,LV_STATE_CHECKED);
     assert(lv_obj_get_style_bg_color(link,LV_PART_MAIN).full==sol(LINE).full);
     lv_obj_add_state(link,LV_STATE_CHECKED);
+    if(meter_style()){
+        entry(REQUEST);snap("bq-readonly");tap(199,281);
+        assert(ui.view==PASSWORD);tap(23,22);assert(ui.view==MENU);
+    }
     tap(410,BMS_LINK?110:84);assert(ui.view==PASSWORD);
     snap("unlock");tap(260,78);assert(!strcmp(lv_label_get_text(ui.number),"*"));
     tap(25,24);assert(!*ui.password);
@@ -166,7 +183,21 @@ void check_bq(void){
     assert(ui.result==VERIFIED);snap("bq-verified");tap(120,280);
     assert(ui.view==LIST && current(P(DESIGN_CAP))==12000);
     back(NULL);
-    entry(REQUEST);snap("bq-charge");back(NULL);
+    entry(REQUEST);snap("bq-charge");
+#ifdef SOLIS_PANEL
+    extern bool sim_table_invalid;
+    int attempts=sim_bq_writes;
+    tap(231,280);snap("bq-levels");tap(20,22);
+    tap(110,92);enter_number("3600");tap(335,24);tap(20,22);
+    assert(ui.view==EDIT && ui.p==P(REQ_ALL) && ui.target==3600);
+    sim_table_invalid=true;
+    tap(110,280);
+    assert(ui.result==STALE && sim_bq_writes==attempts);
+    back(NULL);assert(ui.view==LIST && !isfinite(current(P(REQ_ALL))));
+    snap("bq-table-missing");
+    sim_table_invalid=false;
+#endif
+    back(NULL);
     entry(PROTECTION);snap("bq2");
     tap(174,71);snap("bq1");tap(165,112);tap(164,204);
     assert(ui.p==P(OCD1));enter_number("9012");assert(ui.target==-9012);back(NULL);
@@ -185,7 +216,7 @@ void check_bq(void){
     assert(!strcmp(ui.text,"1.2345"));back(NULL);back(NULL);
     entry(MAINT);snap("bq4");tap(222,269);assert(ui.view==RESET_BQ);snap("bq-reset");
     back(NULL);back(NULL);assert(sim_bq_writes==before+1);
-    if(solis_theme()==SOLIS_CLAY){failures();all_fields();}
+    if(solis_theme()==SOLIS_CLAY || meter_style()){failures();all_fields();}
     sim_bq_state=BQCFG_ST_IDLE;poll(NULL);
 #if BMS_LINK
     tap(380,24);poll(NULL);

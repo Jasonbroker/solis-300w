@@ -80,10 +80,22 @@ static void bench_home(void){
     for(unsigned i=0;i<480*320;i++)hash=(hash^pix[i].full)*16777619u;
   }
   printf("%s pixels=%u flushes=%u frames_digest=%08x\n",cases[scenario],pixels_sent,flushes,hash);
+#ifdef SOLIS_PANEL
+  if(meter_style() && scenario<2 && (pixels_sent || flushes))abort();
+#endif
  }
 }
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
+#ifdef SOLIS_PANEL
+static void check_incident_ui(void);static void check_energy_ui(void);
+static void check_report_variants(void);
+static void check_bus_ui(void);
+#endif
 int main(int argc,char **argv){
+#ifdef SOLIS_PANEL
+ if(argc!=4 && !(argc==2 && (!strcmp(argv[1],"--meter") || !strcmp(argv[1],"--meter-bench"))))
+   g_sys_config.reserved_sleep[0]='U'; // old-layout migration and reference checks
+#endif
  if(argc==4){
   unsigned tag=strtoul(argv[3],NULL,0);
   g_sys_config.reserved_sleep[0]=tag>>8;
@@ -105,7 +117,10 @@ int main(int argc,char **argv){
  if(argc>=3){
   unsigned tag=argc==4?strtoul(argv[3],NULL,0):0;
   if((solis_style()==UI_APPLE)!=(tag==0x5501 || tag==0x5502))abort();
-  if(solis_night()!=(tag==0x5502 || tag==0x5503))abort();
+  if(solis_night()!=(tag==0x5502 || tag==0x5503 || tag==0x5507))abort();
+#ifdef SOLIS_PANEL
+  if(meter_style()!=(tag==0x5506 || tag==0x5507))abort();
+#endif
   solis_balance_t active=solis_get_balance();
   if(argc==6 && (active.blue!=atoi(argv[4]) || active.green!=atoi(argv[5])))abort();
   lv_refr_now(NULL);
@@ -119,14 +134,34 @@ int main(int argc,char **argv){
  const char*bat[]={"78%","9360mAh","126","98%","1h08m","23.64V"};
  for(int i=0;i<6;i++)lv_label_set_text(g_scui.cap_val[i],bat[i]);
  solis_soc(78);solis_live(13.4f,true,true,68,98,(int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+#ifdef SOLIS_PANEL
+ if(argc==2 && !strcmp(argv[1],"--meter")){
+   extern void run_meter(void);
+   run_meter();check_bus_ui();check_incident_ui();check_energy_ui();check_report_variants();return 0;
+ }
+ if(argc==2 && !strcmp(argv[1],"--meter-bench")){bench_home();return 0;}
+#endif
  if(argc==2 && !strcmp(argv[1],"--home-bench")){bench_home();return 0;}
  run_pages();
 }
 static void check_glyphs(lv_obj_t *o,const char *page){
  if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return;
- if(lv_obj_check_type(o,&lv_label_class)){
-  const char *s=lv_label_get_text(o);
+ bool dd=lv_obj_check_type(o,&lv_dropdown_class);
+ if(lv_obj_check_type(o,&lv_label_class) || dd){
+  const char *s=dd?lv_dropdown_get_options(o):lv_label_get_text(o);
   const lv_font_t *f=lv_obj_get_style_text_font(o,0);
+#ifdef SOLIS_PANEL
+  if(!dd && meter_style() && *s){
+   int w=lv_obj_get_content_width(o);
+   lv_point_t text;
+   lv_txt_get_size(&text,s,f,lv_obj_get_style_text_letter_space(o,0),
+       lv_obj_get_style_text_line_space(o,0),lv_label_get_long_mode(o)==LV_LABEL_LONG_WRAP?w:LV_COORD_MAX,0);
+   if((text.x>w || text.y>lv_obj_get_content_height(o)) && w>0){
+    fprintf(stderr,"overflow %s %dx%d vs %dx%d (%s)\n",page,text.x,text.y,w,lv_obj_get_content_height(o),s);
+    abort();
+   }
+  }
+#endif
   uint32_t i=0;
   while(s[i]){
    uint32_t c=_lv_txt_encoded_next(s,&i);
@@ -146,7 +181,7 @@ void snap(const char*name){
 #ifdef SOLIS_DEV_SLOT
  // Replay a complete sliced refresh at the same tick, with the actual
  // display buffer size. Compare against the unsliced LVGL reference.
- if(!strcmp(name,"apple-home")||!strncmp(name,"battery",7)||!strcmp(name,"archive")||!strcmp(name,"fault")||!strncmp(name,"cells",5)){
+ if(meter_style()||!strncmp(name,"meter-",6)||!strcmp(name,"port-link")||!strcmp(name,"protocols-pd")||!strcmp(name,"apple-home")||!strncmp(name,"battery",7)||!strcmp(name,"archive")||!strcmp(name,"fault")||!strncmp(name,"cells",5)){
   static lv_color_t expected[480*320];
   lv_disp_t *d=lv_disp_get_default();
   memcpy(expected,pix,sizeof pix);
@@ -157,7 +192,16 @@ void snap(const char*name){
    refresh_slice(d->refr_timer);
    assert(pixels_sent==SLICE_PIXELS);
   }
-  assert(painting.next==painting.count && !memcmp(expected,pix,sizeof pix));
+  if(painting.next!=painting.count || memcmp(expected,pix,sizeof pix)){
+   int minx=480,miny=320,maxx=-1,maxy=-1,total=0;
+   for(int i=0;i<480*320;i++)if(expected[i].full!=pix[i].full){
+    minx=LV_MIN(minx,i%480);miny=LV_MIN(miny,i/480);
+    maxx=LV_MAX(maxx,i%480);maxy=LV_MAX(maxy,i/480);total++;
+   }
+   fprintf(stderr,"Sliced redraw on %s differs at %d pixels (%d,%d)-(%d,%d) %u/%u\n",
+           name,total,minx,miny,maxx,maxy,painting.next,painting.count);
+   abort();
+  }
  }
 #endif
  check_glyphs(lv_scr_act(),name);
@@ -342,6 +386,11 @@ void check_apple_ports(void){
  lv_label_set_text(g_scui.cap_val[1],"--");solis_soc(101);snap("apple-unknown");
  lv_label_set_text(g_scui.cap_val[1],"9360mAh");solis_soc(78);
 }
+#ifdef SOLIS_PANEL
+#include "incident_test.inc"
+#include "home_panel_test.inc"
+#include "energy_test.inc"
+#endif
 void check_port_states(void){
  check_missing_temp();
  idle_sample("idle");

@@ -140,7 +140,7 @@
               <text>{{item.name}}</text><view class="track {{item.on?'enabled':''}}"><view></view></view>
             </button>
           </block>
-          <view class="quiet explain">{{port===2?'USB3 不提供协议开关。':'关闭 PD 会同时关闭 PPS。'}}小电流模式以芯片当前状态为准。</view>
+          <view class="quiet explain">{{port===2?'USB3 不提供协议开关。':'关闭 PD 后 PPS 不可用。若机身已分开设置 UFCS 或 SCP-L 的输入和输出，这里显示输出，修改请到机身。'}}小电流模式以芯片当前状态为准。</view>
         </view>
       </block>
     </block>

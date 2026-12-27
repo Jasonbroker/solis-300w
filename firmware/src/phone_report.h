@@ -1,5 +1,6 @@
 #pragma once
 #include "acquisition.h"
+#include "pack_units.h"
 #include <string.h>
 
 // Register 0xA6. The extended form carries the wired gauge with the same
@@ -34,7 +35,7 @@ static inline void phone_port(uint8_t *p,unsigned i,const acq_snapshot *s,uint32
     phone_u16(q+3,phone_magnitude(amps,1000));
     phone_u16(q+5,phone_magnitude(watts,100));
 }
-static inline void phone_wired(uint8_t *p,const acq_snapshot *s,uint32_t now){
+static inline void phone_wired(uint8_t *p,const acq_snapshot *s,uint32_t now,unsigned scale){
     const gauge_value *g=&s->value.gauge;
     const uint32_t required=BQ_AMPS|BQ_VOLTS|BQ_CELLS_MV|BQ_SOC|BQ_LEFT;
     if((s->valid & ~s->failed & required)!=required || g->percent>100 || !g->mv)return;
@@ -48,9 +49,11 @@ static inline void phone_wired(uint8_t *p,const acq_snapshot *s,uint32_t now){
         sum+=v;++n;
     }
     if(n<2 || sum+300u<g->mv || sum>g->mv+300u)return;
+    int32_t ma;
+    if(!pack_current_ma(g->ma,scale,&ma))return;
     p[38]=1; // BQ40Z80. No BLE device number on the wired path.
     p[42]=n;p[43]=g->percent;phone_u16(p+44,g->mv);
-    phone_u16(p+46,g->ma<0?0xffff:0);phone_u16(p+48,(uint16_t)g->ma);
+    phone_u16(p+46,(uint32_t)ma>>16);phone_u16(p+48,(uint16_t)ma);
     phone_u16(p+52,g->remaining);
     if((s->valid & ~s->failed & BQ_FULL) && now-s->last_ms[20]<=310000)
         phone_u16(p+54,(g->full+5u)/10u);

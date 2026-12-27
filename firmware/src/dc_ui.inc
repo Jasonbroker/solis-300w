@@ -3,7 +3,7 @@
 enum dc_mode { DC_IDLE, DC_OUTPUT, DC_INPUT, DC_SOLAR };
 static enum dc_mode mode,shown_active;
 static bool on_dc,editing_current,editing_live;
-static lv_obj_t *dc_tabs[2],*usb_hint,*usb_dc_key,*dc_modes,*mode_keys[3],*dc_power;
+static lv_obj_t *dc_tabs[2],*dc_modes,*mode_keys[3],*dc_power;
 static lv_obj_t *dc_hint,*dc_fields,*dc_values[2],*preset_keys[6];
 static const uint8_t preset_v[]={5,9,12,19,20,24};
 static unsigned draft_mv,draft_ma;
@@ -37,8 +37,7 @@ static void dc_visibility(void){
     if(shown_active!=DC_IDLE)mode=shown_active;
     for(int i=0;i<2;i++)check(dc_tabs[i],i==on_dc);
     limit_show(lv_obj_get_parent(UI(sw_CH3_LCM)),!on_dc);
-    limit_show(usb_dc_key,!on_dc);
-    limit_show(usb_hint,!on_dc);
+    limit_show(usb_actions,!on_dc);
     limit_show(dc_modes,on_dc);
     limit_show(dc_power,on_dc);
     limit_show(dc_hint,on_dc && mode!=DC_OUTPUT);
@@ -229,10 +228,6 @@ static void channel_three(void){
     dc_tabs[0]=limit_button(detail,"USB3",55,4,83,39,PAPER,INK,dc_switch_page,0);
     dc_tabs[1]=limit_button(detail,"DC 5.5",141,4,91,39,PAPER,INK,dc_switch_page,1);
     for(int i=0;i<2;i++)lv_obj_set_style_bg_color(dc_tabs[i],sol(PANEL),LV_STATE_CHECKED);
-    UI(sw_CH3_LCM)=choice("Low current",8,140,229,54,0,sw_ch3_lcm_value_cb);
-    usb_dc_key=limit_button(detail,"DC 5.5   >",243,140,229,54,PANEL,ACCENT,dc_switch_page,1);
-    usb_hint=panel(detail,8,201,464,110);
-    lv_obj_align(limit_label(usb_hint,LT("第三路共用功率和电流上限","第三路共用功率和電流上限",
-        "USB3 and DC share the same limits"),0,0,SUB),LV_ALIGN_CENTER,0,0);
+    port_controls(2);
     dc_controls();
 }

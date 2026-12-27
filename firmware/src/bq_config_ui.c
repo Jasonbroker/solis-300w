@@ -13,8 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef SOLIS_SERVICES
+#ifdef SOLIS_PANEL
 #include "power_api.h"
+#endif
+#ifdef SOLIS_SERVICES
 #define CONFIG_COMMAND(action,legacy) power_execute(GAUGE,CONFIG_##action,0,0)
 #define CONFIG_WRITE(id,value) power_config_write(id,value)
 #else
@@ -148,11 +150,28 @@ static void enable(lv_obj_t *o,bool yes){
     else lv_obj_add_state(o,LV_STATE_DISABLED);
     lv_obj_set_style_text_color(lv_obj_get_child(o,0),sol(yes?WHITE:SUB),0);
 }
+#ifdef SOLIS_PANEL
+#include "ui/bq_guide.inc"
+#endif
 static void header(const char *name,bool with_back){
     if(with_back)solis_back(ui.screen,back,0,0,50,48);
     label(ui.screen,name,language_get()==LANG_EN?16:20,INK,LV_ALIGN_LEFT_MID,with_back?53:14,-136);
     if(!ui.online || ui.view==PASSWORD || ui.view==WRITING || ui.view==RESULT)return;
+#ifdef SOLIS_PANEL
+    if(ui.view==LIST || ui.view==EDIT)
+        key(ui.screen,301,3,76,42,TR("说明","說明","Guide"),16,SOFT,ACCENT,guide_open,0);
+#endif
     bool ready=available();
+#ifdef SOLIS_PANEL
+    if(ui.view==LIST && !ready){
+        bool busy=ui.busy || ui.status==BQCFG_ST_UNLOCKING;
+        lv_obj_t *get=key(ui.screen,383,3,90,42,busy?TR("读取中","讀取中","Reading"):
+            ui.status==BQCFG_ST_WR_FAIL?TR("重读","重讀","Refresh"):TR("解锁","解鎖","Unlock"),
+            16,ACTION,WHITE,unlock,0);
+        enable(get,!busy);
+        return;
+    }
+#endif
     label(ui.screen,ready?TR("已解锁","已解鎖","Unlocked"):TR("只读","唯讀","Read only"),
           16,ready?GREEN:SUB,LV_ALIGN_RIGHT_MID,-12,-136);
 }
@@ -168,6 +187,14 @@ static void value_text(char *buf,size_t len,int p,float v){
     snprintf(buf,len,"%s%s%s",value,*fields[p].unit?" ":"",fields[p].unit);
 }
 static void show_value(lv_obj_t *o,int p,float v,int w,int y,bool center,int role){
+#ifdef SOLIS_PANEL
+    if(w>=200 && !isfinite(v) && ui.view==LIST && !available() && !calibration(p) && p!=P(BAL_SLPT)){
+        const char *hint=ui.busy || ui.status==BQCFG_ST_UNLOCKING?TR("读取中","讀取中","Reading"):
+            ui.status==BQCFG_ST_WR_FAIL?TR("重新读取","重新讀取","Refresh"):TR("解锁查看","解鎖查看","Unlock to view");
+        label(o,hint,16,ACCENT,LV_ALIGN_LEFT_MID,13,y);
+        return;
+    }
+#endif
     char text[24];
     number_text(text,sizeof text,p,v);
     const char *unit=fields[p].unit;
@@ -270,6 +297,9 @@ static void tabs(const char **names,int count,bool sub){
     }
 }
 static float current(int id){
+#ifdef SOLIS_PANEL
+    if(profile_field(id) && !power_charge_table(NULL))return NAN;
+#endif
     if(calibration(id)){
         if(!ui.live)return NAN;
         float v=cached(id);
@@ -346,6 +376,9 @@ static void protections(void){
             {P(OCD1),P(OCD1_DLY),P(OCD2),P(OCD2_DLY)},
             {P(CHGC_THR),P(CHGC_DLY),P(CHGC_REC),P(CHGC_RD)},
             {P(PCHGC_THR),P(PCHGC_DLY),P(PCHGC_REC),P(PCHGC_RD)}};
+#ifdef SOLIS_PANEL
+        cols[0]=((const char*[]){"OCC","OCD","CHGC","PCHGC"})[ui.sub];
+#endif
         matrix(cols,rows,ids[ui.sub],2,2,NONE);
     }
 }
@@ -370,7 +403,32 @@ static void list(void){
     static const uint8_t gains[]={P(CC_GAIN),P(CAP_GAIN),P(CELL_GAIN),P(PACK_GAIN),P(CC_OFFSET),P(BOARD_OFFSET)};
     switch(ui.group){
     case PACK:tiles(battery,LEN(battery),50);break;
-    case REQUEST:tiles(request,LEN(request),50);break;
+    case REQUEST:
+#ifdef SOLIS_PANEL
+        if(available() && !power_charge_table(NULL)){
+            guide_note(box(ui.screen,10,50,460,71,PANEL),profile_reason(),AMBER);
+            key(ui.screen,10,128,460,55,TR("请求表缺失，重新读取","請求表缺失，重新讀取","Read missing table again"),
+                16,ACTION,WHITE,unlock,0);
+            // The T3 setting is in a different (valid) block.
+            tiles(request+3,1,191);
+        }else{
+            for(unsigned i=0;i<4;i++){
+                int id=request[i];
+                lv_obj_t *k=button(ui.screen,10+(i%2)*233,50+(i/2)*103,227,97,PANEL,open_field,id);
+                const char *name=i?field_name(id):TR("九档最低正值","九檔最低正值","Min of nine");
+                label(k,name,16,SUB,LV_ALIGN_LEFT_MID,13,-16);
+                label(k,LV_SYMBOL_RIGHT,14,SUB,LV_ALIGN_RIGHT_MID,-13,-17);
+                show_value(k,id,current(id),227,14,false,INK);
+            }
+            lv_obj_t *k=key(ui.screen,10,256,460,54,available()?TR("查看九档请求电流","查看九檔請求電流","View all nine requests"):
+                TR("解锁查看九档请求电流","解鎖查看九檔請求電流","Unlock to view all nine requests"),
+                16,SOFT,ACCENT,available()?profile_page:unlock,0);
+            label(k,LV_SYMBOL_RIGHT,14,ACCENT,LV_ALIGN_RIGHT_MID,-13,0);
+        }
+#else
+        tiles(request,LEN(request),50);
+#endif
+        break;
     case PROTECTION:protections();break;
     case BALANCE:{
         const char *names[]={TR("均衡条件","均衡條件","Conditions"),TR("时间参数","時間參數","Timing")};
@@ -487,6 +545,9 @@ static void submit(lv_event_t *e){
 }
 static bool matches_readback(void){
     int p=ui.p;
+#ifdef SOLIS_PANEL
+    if(profile_field(p) && !power_charge_table(NULL))return false;
+#endif
     if(p==P(REQ_ALL)){
         const int32_t all[]={bq_config_get_req_low(),bq_config_get_req_med(),bq_config_get_req_high(),
             bq_config_get_std_l_low(),bq_config_get_std_l_med(),bq_config_get_std_l_high(),
@@ -616,6 +677,9 @@ static void poll(lv_timer_t *t){
             ui.opened=opened;
             ui.loaded=true;
             ui.actual=cached(ui.p);
+#ifdef SOLIS_PANEL
+            if(profile_field(ui.p) && !power_charge_table(NULL)){finish(FAILED);return;}
+#endif
             finish(matches_readback()?VERIFIED:MISMATCH);
         }else if(lv_tick_elaps(ui.start)>30000)finish(TIMEOUT);
         else if(st!=previous && st==BQCFG_ST_WR_OK)render(WRITING);

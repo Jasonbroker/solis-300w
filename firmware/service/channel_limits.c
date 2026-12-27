@@ -1,4 +1,5 @@
 #include "channel_limits.h"
+#include "port_settings.h"
 #include "../src/bms_link.h"
 #include "sys_config.h"
 #include "dc_ctrl.h"
@@ -8,7 +9,7 @@
 #include "at32f435_437_board.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "phone_settings.h"
+#include "settings_layout.h"
 #endif
 
 // One producer (GUI), one consumer per port. Never pass an LVGL pointer to I2C.
@@ -18,10 +19,7 @@ static volatile enum limit_state result[3];
 // V7's first 68 bytes are unchanged. Extend the existing sector write, without
 // allocating another sector or reusing bytes owned by DC/XT30/theme/BQ.
 typedef struct { uint32_t tag; port_limits port[3]; uint16_t crc; } limit_record;
-_Static_assert(sizeof(sys_config_t)==68 && sizeof(limit_record)==24,"V7 layout");
-#define LIMIT_ADDRESS (SYS_CONFIG_FLASH_ADDR+sizeof(sys_config_t))
-#define BINDING_ADDRESS (LIMIT_ADDRESS+sizeof(limit_record))
-_Static_assert(sizeof(sys_config_t)+sizeof(limit_record)+LA_RECORD+PHONE_RECORD<=2048,"settings sector");
+_Static_assert(sizeof(limit_record)==LIMIT_RECORD,"limit storage size");
 #define LIMIT_TAG 0x314d4c53u
 static uint16_t checksum(const limit_record *record){
     const uint8_t *s=(const uint8_t *)record;
@@ -33,7 +31,8 @@ static uint16_t checksum(const limit_record *record){
     return crc;
 }
 void limits_load(void){
-    phone_load((const void *)(BINDING_ADDRESS+LA_RECORD));
+    phone_load((const void *)PHONE_ADDRESS);
+    protocols_load();
     bt_la_load((const void *)BINDING_ADDRESS);
     limit_record rec;
     memcpy(&rec,(const void *)LIMIT_ADDRESS,sizeof rec);
@@ -63,7 +62,8 @@ void limits_store(void){
     uint32_t phone[PHONE_RECORD/4];
     phone_store(phone);
     for(unsigned i=0;i<PHONE_RECORD/4;i++)
-        flash_word_program(BINDING_ADDRESS+LA_RECORD+4*i,phone[i]);
+        flash_word_program(PHONE_ADDRESS+4*i,phone[i]);
+    protocols_store();
 }
 #endif
 

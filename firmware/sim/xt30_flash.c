@@ -1,12 +1,14 @@
 #ifdef SOLIS_DEV_SLOT
 #include "loader.h"
+#include "xt30_counter.h"
 #include "spi_flash.h"
 #include <assert.h>
 #include <string.h>
 uint32_t g_spi_flash_size=8u<<20;
 static uint8_t nor[8192];
 static bool initialized;
-static bool interrupt_commit;
+static bool interrupt_commit,pause_during_write;
+static unsigned writes;
 bool state_load(boot_state *s){
     if(!initialized){memset(nor,255,sizeof nor);initialized=true;}
     *s=(boot_state){1,SOLIS_DEV_SLOT,STABLE};
@@ -20,6 +22,11 @@ static uint8_t *at(uint32_t addr,uint32_t n){
 }
 void spi_flash_read(uint32_t a,uint8_t *p,uint32_t n){memcpy(p,at(a,n),n);}
 void spi_flash_write(uint32_t a,uint8_t *p,uint32_t n){
+    writes++;
+    if(pause_during_write){
+        pause_during_write=false;
+        assert(xt_counter_change(false,false));
+    }
     if(interrupt_commit && n==4){interrupt_commit=false;return;}
     assert(a%256+n<=256);
     uint8_t *q=at(a,n);
@@ -27,7 +34,6 @@ void spi_flash_write(uint32_t a,uint8_t *p,uint32_t n){
 }
 void spi_flash_sector_erase(uint32_t a){assert(a%4096==0);memset(at(a,4096),255,4096);}
 
-#include "xt30_counter.h"
 #include "xt30.h"
 void xt_counter_reboot(void);
 void check_xt30_storage(void){
@@ -37,6 +43,7 @@ void check_xt30_storage(void){
     assert(!xt_counter_change(true,false));
     xt30_set_internal(true);
     assert(xt_counter_change(true,false));
+    assert(writes==0);
     // Linear reversal +3 A to -1 A over 1 s: 750 ms in, 250 ms out.
     xt_counter_sample(0,true,15000000,3000000);
     xt_counter_sample(1000,true,15000000,-1000000);
@@ -70,11 +77,23 @@ void check_xt30_storage(void){
         xt_counter_poll(i*60000);
     }
     interrupt_commit=true;
-    assert(!xt_counter_change(false,true));
+    unsigned before=writes;
+    assert(xt_counter_change(false,true));
+    assert(writes==before);
+    xt_counter_poll(261*60000);
+    assert(xt_counter_read(&t)==XT_STORAGE_ERROR && !t.enabled);
     xt_counter_reboot();
     assert(xt_counter_read(&t)==XT_READY && t.enabled);
     assert(t.in_ua_ms==2640000000ull && t.out_ua_ms==40000000);
+    assert(xt_counter_change(true,false));
+    pause_during_write=true;
+    xt_counter_poll(100);
+    assert(!pause_during_write && xt_counter_read(&t)==XT_READY && !t.enabled);
+    xt_counter_poll(200);
+    xt_counter_reboot();
+    assert(xt_counter_read(&t)==XT_READY && !t.enabled && t.in_ua_ms==2640000000ull);
     assert(xt_counter_change(false,true));
+    xt_counter_poll(100);
     xt_counter_reboot();
     assert(xt_counter_read(&t)==XT_READY && !t.enabled && !t.in_ua_ms && !t.out_ua_ms);
     xt30_set_internal(false);

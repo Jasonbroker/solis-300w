@@ -27,7 +27,7 @@ def clock_packet(sequence):
     """,str(sequence)],cwd=ROOT.parent/'wechat/miniprogram')
 
 
-def board(slot=1):
+def board(slot=1,scale=0):
     cpu, sym = trace(slot)
     cpu.mem_map(0x40026000,4096)
     cpu.reg_write(UC_ARM_REG_SP, 0x2005e000)
@@ -53,7 +53,8 @@ def board(slot=1):
             u.mem_write(c,clock_packet(packets[0][3]) if len(packets)==1 else b'\xff'*12)
         elif what == 'acquisition_copy':
             # ARM acq_snapshot ABI. Source timestamps advance with the test clock.
-            buf = bytearray(168)
+            value_size = 84  # power_acquisition v2, aligned sizeof(power_value)
+            buf = bytearray(value_size + 8 + 25*4)
             if a==3:
                 struct.pack_into('<Hh6hHHH',buf,0,15800,-1250,3940,3950,3950,3960,-1,-1,81,8100,10000)
             elif a==4:
@@ -61,9 +62,9 @@ def board(slot=1):
             else:
                 struct.pack_into('<fff',buf,0,20.04,2.13,42.69)
                 buf[33:35] = bytes([0,6])
-            struct.pack_into('<II6I',buf,60,39,0,*([now]*6))
+            struct.pack_into('<II6I',buf,value_size,39,0,*([now]*6))
             if a==3:
-                struct.pack_into('<II25I',buf,60,0x1f8000,0,*([gauge_time]*25))
+                struct.pack_into('<II25I',buf,value_size,0x1f8000,0,*([gauge_time]*25))
             u.mem_write(b,bytes(buf))
         else:
             assert (a,b)==(0x58,0xa6) and d in (40,76)
@@ -115,9 +116,11 @@ def board(slot=1):
     now=901001
     call('bt_set_mode',0)
     cpu.mem_write(sym['g_bq40z80_online'],b'\1')
+    cpu.mem_write(config+37,bytes([scale]))
     gauge_time=now
     call('phone_poll')
     assert len(packets)==3 and len(packets[-1])==76 and packets[-1][38]==1
+    assert int.from_bytes(packets[-1][46:50],"big",signed=True)==-1250*(scale or 1)
     now+=4000
     call('phone_poll')
     assert not packets[-1][38] and packets[-1][4]&1
@@ -364,6 +367,7 @@ def decode(a,rx_version=14):
 
 
 if __name__=='__main__':
+    board(0,4)
     packets=board()
     a=receiver(0,packets)
     assert a==receiver(1,packets)

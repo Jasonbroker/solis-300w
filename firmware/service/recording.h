@@ -12,6 +12,7 @@ typedef struct {
     uint32_t last_ms, magnitude_ua;
     record_source source;
     bool active;
+    uint8_t sources; // OR of sources that contributed covered intervals
 } record_integral;
 
 static inline void record_step(record_integral *r, uint32_t now,
@@ -23,6 +24,7 @@ static inline void record_step(record_integral *r, uint32_t now,
         // Hold the preceding sample only between consecutive valid endpoints.
         r->ua_ms+=(uint64_t)r->magnitude_ua*dt;
         r->covered_ms+=dt;
+        if(dt)r->sources|=(uint8_t)(1u<<source);
     }else r->missing_ms+=dt;
     r->last_ms=now;
     r->source=source;

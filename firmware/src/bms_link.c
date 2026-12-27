@@ -1,6 +1,8 @@
 #include "bms_link.h"
 #if BMS_LINK
 #include "sys_config.h"
+#include "incidents.h"
+#include "energy_log.h"
 #include <string.h>
 #include <stddef.h>
 #ifdef SOLIS_SIM
@@ -183,7 +185,28 @@ bool bt_replay(bms_id id,const uint8_t *p,unsigned n){
     publish(&s,epoch);return true;
 }
 #else
+static void monitor_receiver(void)
+{
+    bms_info s;
+    bt_copy(&s);
+    taskENTER_CRITICAL();
+    bool active=bt_mode() && !browsing && !choosing && bt_saved().brand;
+    uint32_t session=epoch;
+    taskEXIT_CRITICAL();
+    bool live=s.state==BMS_LIVE && s.cells<=6;
+    unsigned count=0;
+    if(live){
+        int16_t cells[6]={0};
+        for(unsigned i=0;i<s.cells;i++)cells[i]=s.cell[i];
+        count=incident_series(cells,s.mv);
+    }
+    energy_wireless(session,active && g_sys_config.power_type_idx!=2,live && count==s.cells && count,
+                    s.seq,s.cells,s.soc,s.ma,s.mv,xTaskGetTickCount());
+    incident_wireless(session,active,live,s.seq,
+            g_sys_config.power_type_idx==2?0:g_sys_config.cell_count,count,xTaskGetTickCount());
+}
 void bt_poll(void){
+    monitor_receiver();
     static uint8_t tx[12],rx[50];
     static uint32_t previous,at;
     taskENTER_CRITICAL();

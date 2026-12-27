@@ -102,3 +102,15 @@ GET(int32_t, std_l_high, STD_L_HIGH)
 GET(int32_t, std_h_low, STD_H_LOW)
 GET(int32_t, std_h_med, STD_H_MED)
 GET(int32_t, std_h_high, STD_H_HIGH)
+
+bool sim_table_invalid;
+int power_charge_table(int32_t levels[9]){
+    if(sim_table_invalid)return 0;
+    if(levels){
+        const int ids[]={BQCFG_P_STD_L_LOW,BQCFG_P_STD_L_MED,BQCFG_P_STD_L_HIGH,
+                         BQCFG_P_STD_H_LOW,BQCFG_P_STD_H_MED,BQCFG_P_STD_H_HIGH,
+                         BQCFG_P_REQ_LOW,BQCFG_P_REQ_MED,BQCFG_P_REQ_HIGH};
+        for(unsigned i=0;i<9;i++)levels[i]=(int32_t)sim_cfg[ids[i]];
+    }
+    return 1;
+}

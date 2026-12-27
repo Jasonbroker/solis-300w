@@ -1,4 +1,7 @@
 #include "acquisition.h"
+#include "incidents.h"
+#include "pack_units.h"
+#include "sys_config.h"
 #include "xt30_counter.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -39,7 +42,9 @@ static void record_sample(record_source src,uint32_t now,uint32_t limit)
 {
     if(src==REC_BQ){
         if(!fresh(GAUGE,BQ_AMPS,now,limit))goto missing;
-        record_step(&recording,now,src,devices[GAUGE].cache.value.gauge.ma*1000);
+        int32_t ma;
+        if(!pack_current_ma(devices[GAUGE].cache.value.gauge.ma,g_sys_config.bq_scale,&ma))goto missing;
+        record_step(&recording,now,src,ma*1000);
         return;
     }
     if(!fresh(METER,METER_VI,now,limit) || !meter_ok())goto missing;
@@ -63,12 +68,15 @@ missing:
     record_step(&recording,now,REC_NONE,0);
 }
 
+#include "energy_capture.inc"
+
 static void record_event(unsigned d,power_result result,uint32_t now)
 {
     if(d==METER && ((result.ok|result.failed)&METER_VI)){
         const meter_value *m=&devices[METER].cache.value.meter;
         xt_counter_sample(now,(result.ok&METER_VI) && !(result.failed&METER_VI),m->uv,m->ua);
     }
+    observe_energy(d,result,now);
     if(!recording.active || d==BOARD_ADC)return;
     record_source src=selected_source();
     unsigned owner=src==REC_BQ?GAUGE:METER;
@@ -244,6 +252,13 @@ void acquisition_gauge_tick(void)
     startup_mark(SBS_END);
     if(r.ok&BQ_FULL)startup_mark(SBS_CAPACITY);
     bq_watch_sample(r.ok,v.gauge.ma,v.gauge.operation,now);
+    if(r.ok&BQ_SOC)incident_pack(v.gauge.percent,0,0,now);
+    if(r.ok&BQ_CELLS_MV){
+        bool voltage=(r.ok&BQ_VOLTS) || (!(r.failed&BQ_VOLTS) && fresh(GAUGE,BQ_VOLTS,now,800));
+        unsigned n=voltage?incident_series(v.gauge.cells,v.gauge.mv):0;
+        incident_cells(v.gauge.cells,n,v.gauge.mv,now);
+        incident_pack(-1,g_sys_config.power_type_idx==2?0:g_sys_config.cell_count,n,now);
+    }
     acquisition_publish(GAUGE,&v,r,now);
 }
 
@@ -254,7 +269,8 @@ bool acquisition_pack(int32_t *ma,uint16_t *mv,bool display)
     uint32_t now=xTaskGetTickCount();
     bool current=(s.valid&BQ_AMPS) && now-s.last_ms[__builtin_ctz(BQ_AMPS)]<=(display?3000:500);
     bool voltage=(s.valid&BQ_VOLTS) && now-s.last_ms[__builtin_ctz(BQ_VOLTS)]<=(display?3000:1000);
-    *ma=current?s.value.gauge.ma:0;
+    *ma=0;
+    if(current)current=pack_current_ma(s.value.gauge.ma,g_sys_config.bq_scale,ma);
     *mv=voltage?s.value.gauge.mv:0;
     return current && voltage;
 }

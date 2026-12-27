@@ -1,17 +1,28 @@
 # Solis 300W
 
-基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
+基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用，适用于 480 × 320 RGB565 屏幕。
 
-**[v0.3.0-beta.8+100 · 微信设置三路 USB](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.8)**　仅适用于原厂 BL。已装 Next BL 请勿刷本版 `APP.BIN`。[最新正式版](https://github.com/Jasonbroker/solis-300w/releases/latest)
+**[Solis v0.3.0-beta.9+103 · 仪表盘、停充排查和用电记录](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9)**　[在线点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/) · [功能和下载](https://jasonbroker.github.io/LBDZ-300w/firmware.html) · [正式版 v0.2.2](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
-**微信端口设置**　Solis 1.4.0 + 主板 Beta 8 +100 + CH582F v14 或 ESP32-C3 v16。旧模块仍能监测，使用控制需升级对应模块。[绑定与设置教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control)
+> 主板 `APP.BIN` 仅适用于原厂 BL。已装 Next BL 请勿刷入。已有 CH582F 独立版 v14 或 ESP32-C3 v16 的用户只需更新主板。仪表盘、用电记录和端口诊断无需蓝牙模块。
+
+[![仪表盘首页，点击体验 480 × 320 LVGL 仿真](docs/feature/frames/meter-home.png)](https://jasonbroker.github.io/LBDZ-300w/feature/)
+
+- **看充放电**　左上显示电池功率和预计时间。点「流向」查看输入电力去了哪里，点端口或电池进一步核对流水和整包统计。
+- **排查停充**　点首页告警查看受影响的接口、建议和现场快照。点「日志 → 异常」回看最近事件。没有保护证据时只报告功率变化。
+- **管理端口**　从端口详情设置输入与输出、恢复双向自动限流、试算功率或检查协商状态。协议编辑只在端口空闲时进行。
+- **记录用电**　按接口查看充放电时段、峰值和累计 mAh / Wh。容量学习提供放电区间估算。历史与手动曲线只写兼容的片外 SPI Flash。
+
+[更新说明](docs/releases/v0.3.0-beta.9.md) · [仪表盘与用电记录](docs/dashboard.md) · [SW6306 功能清单](docs/sw6306.md) · [面板设计与测试](docs/panel-review.md) · [离线演示入口](docs/feature/index.html)
+
+**微信端口设置**　Solis 1.4.0 + 主板 Beta 9 +103 + CH582F v14 或 ESP32-C3 v16。旧模块仍能监测，使用控制需升级对应模块。[绑定与设置教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control)
 
 - 三路 USB 分别设置输入、输出功率，支持协议自动或手动 IBUS 限流、单路 IBAT 充放电限流、小电流模式。
 - USB1、USB2 可切换 PD、PPS、UFCS、SCP-L、SCP-H。USB3 与 DC 共用通道。首次绑定在机身核对配对码，修改时在微信确认，写入后核对回读。
 
 <img src="docs/bluetooth/usb-settings.png" width="280" alt="Solis 1.4.0 参数设置编译模拟">
 
-**有线 BQ40Z80**　点首页电池卡片，再点充放电开关状态卡片进入「保护与记录」，可查看本次连接最近一次捕获的保护原因。重启、断开或重新探测后清空。短时事件可能漏记。[双口停充排查](docs/dual-input.md)
+**有线 BQ40Z80**　点首页电池卡片，再点充放电开关状态卡片进入「保护与记录」，可查看本次连接最近一次捕获的保护原因。本次连接的临时信息在重启、断开或重新探测后清空。Beta 9 的「用电记录 → 异常」单独保存已捕获的事件。短时事件可能漏记。[双口停充排查](docs/dual-input.md)
 
 **推荐有线 BQ40Z80 2–6S。** 仅用机身屏幕和有线保护板无需蓝牙模块。要用微信查看或连接开放生态的蓝牙保护板，选一块即可。两款都已装机验证。
 
@@ -23,13 +34,13 @@
 - [蚂蚁 BLE 2–6S](docs/ant-ble.md) 只读支持。两款模块均可在「设置 → 保护板 → 蓝牙连接」切换蚂蚁与锂安，无需按品牌重刷。
 - 在机身查看锂安 LABMS 的电芯、回路、均衡状态与保护记录。支持 LA-103 / B103-30A 的 37 项参数读取、逐项设置与核实，核实成功后可记住本板授权。
 - 在「设置 → 高级」独立开启手机查看。微信连接后自动校时。手机不修改保护板参数。
-- XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版仅记录本次上电，重启清零。
+- XT30 设为内置电源时可分别累计充入、放出和净值。原厂 BL 版的旧独立计数只保留本次上电。Beta 9 的端口流水和电池统计另存到外置 SPI Flash，两种引导布局都支持。
 
 [图文教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html) · [四线接法](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring) · [仓库图文版](docs/bluetooth.md) · [微信开发预览](wechat/README.md) · [C3 构建](firmware/esp32c3/README.md)
 
 ![PD300 日光配色仿真，蚂蚁 6S 电池详情](docs/bluetooth/ant-6s.png)
 
-+100 已通过模拟回放，尚未实机验证。蚂蚁 6S 数据已通过离线回放，实物兼容性待验证。C3 v16 已核对整片镜像和小程序内置签名包。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
++103 已通过模拟回放，尚未实机验证。蚂蚁 6S 数据已通过离线回放，实物兼容性待验证。C3 v16 已核对整片镜像和小程序内置签名包。分区接收端的 [USB 转发更新](docs/ch582-iap.md) 仅限配套的 Next BL 开发设备。
 
 ### 已知限制与历史模拟风险
 
@@ -42,7 +53,7 @@
 
 ### 界面样式与配色
 
-「设置 → 界面样式」选择经典或苹果风格。「设置 → 配色」只显示当前样式可用的颜色，切换样式时保留各自的选择。旧版配置默认进入经典。
+Beta 9 全新配置默认使用仪表盘，升级已有配置时保留原样式。在「设置 → 界面样式」可选仪表盘、经典或苹果风格。切换后可选择该样式的颜色。下方图片保留经典和苹果风格的示例。
 
 设置页左右两栏可分别上下滑动。左栏每屏五项，右栏编辑时「取消」「保存」固定在底部。[通用设置](docs/images/apple-settings.png) · [滑到下方](docs/images/apple-scrolled.png)
 
@@ -65,7 +76,7 @@
 ![日光配色的单体均压曲线](docs/recording.png)
 ![深灰配色的采样明细](docs/samples.png)
 
-每组最多 512 点，录满自动停止。运行期间可切换四组记录，重启后仅恢复最近一次已保存的那组。单体均压由整包电压和串数换算，查看各节实测值请点首页电池卡。
+每组最多 512 点，录满自动停止。正式版重启后仅恢复最近一次已保存的那组。Beta 9 在受支持的片外 SPI 存储上分开保存四组，未保存时请看记录页状态。单体均压由整包电压和串数换算，查看各节实测值请点首页电池卡。
 
 ## 构建
 
@@ -92,11 +103,11 @@ python3 swatches.py
 | --- | --- | --- | --- |
 | `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | 蓝牙 Beta 8 +100（原厂 BL） |
+| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | Beta 9 +103（原厂 BL） |
 | `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
 | `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
 
-默认编译 v0.2.2 原厂库版。公开蓝牙版使用 `python3 build.py --power beta --services`。仅加 `--power beta` 仍为旧版 +44。两者均使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
+默认编译 v0.2.2 原厂库版。公开 Beta 9 使用 `python3 build.py --power beta --services`。仅加 `--power beta` 仍为旧版 +44。两者均使用随附的混淆静态库，无需访问私有仓库。Beta 仍使用 OpenPt 工程的启动文件、驱动和头文件。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
 
 **公开主板固件是适配原厂 BL 的普通 `APP.BIN`，无需安装 Next BL。** `--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
 

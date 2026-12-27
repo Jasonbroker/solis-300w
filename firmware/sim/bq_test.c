@@ -2,6 +2,9 @@
 #include <string.h>
 #include <assert.h>
 #include "solis.h"
+#ifdef SOLIS_PANEL
+#include "language.h"
+#endif
 #include "bq_view.h"
 #include "BQ40Z80.h"
 #include "sys_config.h"
@@ -12,6 +15,7 @@ uint16_t soc_get_full_capacity_mah(void){return 9600;}
 uint16_t soc_get_ina226_voltage_mv(void){return 23640;}
 static uint8_t command;
 static int queries, fault, malformed;
+static bool match_dashboard;
 static uint16_t charging;
 uint8_t I2C2_WriteBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     assert(addr==0x16&&reg==0&&len==2&&v[1]==0);
@@ -35,7 +39,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     v[0]=len-1;v[1]=command;
     uint8_t *p=v+3;
     switch(command){
-    case 0x51: p[0]=fault;break;
+    case 0x51:put(p,fault);put(p+2,(unsigned)fault>>16);break;
     case 0x50:case 0x52:case 0x53:break;
     case 0x55:put(p,charging);break;
     case 0x57:p[0]=32;break;
@@ -55,7 +59,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
 static void advance(void){
     for(int i=0;i<35;i++){
         int before=queries;
-        bq_view_operation(fault?4|(1<<13):6|(1u<<28));
+        bq_view_operation(fault?4|(1<<13):match_dashboard?6:6|(1u<<28));
         bq_view_poll(true,i%2==1);
         assert(queries-before<=i%2);
     }
@@ -109,6 +113,30 @@ void check_battery_pages(void){
     bq_view_data d;
     int before=queries;
     bq_view_poll(true,true);assert(before==queries);
+#ifdef SOLIS_PANEL
+    if(meter_style()){
+        // Reproduce the same 20-minute charging session as the flow and
+        // battery pages in the interactive guide. Stress fixtures follow.
+        match_dashboard=true;
+        int mv[]={3940,3942,3941,3938,3940,3939};
+        for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv[i];
+        lv_label_set_text(g_scui.cap_val[5],"23.64V");
+        solis_soc(76);
+        for(int i=0;i<3;i++)solis_home_cells(0);
+        for(int i=0;i<3;i++)solis_home_cells(568);
+        lv_tick_inc(20*60000);solis_soc(78);
+        solis_live(13.4f,true,true,68,98,
+            (int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+        solis_home_cells(568);
+        hit(51,68);advance();
+        assert(shown(lv_scr_act(),"0.57A") && shown(lv_scr_act(),"未均衡"));
+        snap("meter-live-pack");
+        hit(70,191);advance();snap("meter-live-cells");
+        hit(22,20);hit(22,20);
+        assert(lv_scr_act()==guider_ui.screen_C);
+        match_dashboard=false;
+    }
+#endif
     for(int n=3;n<=6;n+=3){
         int cells[]={3948,3930,3942,3937,3941,3942};
         for(int i=0;i<6;i++)g_bq_cell_mv[i]=i<n?cells[i]:-1;
@@ -134,6 +162,12 @@ void check_battery_pages(void){
         hit(13,14);hit(390,20);advance();bq_view_copy(&d);
         assert(d.design_mah==10000 && d.peak_ma[1]==12600&&d.error_pct==3);snap("archive");
         hit(138,245);fault=16;advance();bq_view_copy(&d);assert(d.events[1]==2&&d.events[4]==5&&d.events[7]==1);snap("fault");
+#ifdef SOLIS_PANEL
+        hit(384,18);
+        assert(shown(lv_scr_act(),"异常记录"));
+        hit(18,19);
+        assert(!shown(lv_scr_act(),"异常记录"));
+#endif
         hit(20,20);hit(20,20);snap("trip");
         assert(shown(lv_scr_act(),"放电过流保护")&&shown(lv_scr_act(),"OCD1"));
         assert(shown(lv_scr_act(),n==3?"放电中":"充电中"));
@@ -148,4 +182,22 @@ void check_battery_pages(void){
         bq_view_poll(false,false);bq_view_copy(&d);assert(!d.last_safety);
     }
     bq_view_copy(&d);assert(!d.valid);
+#ifdef SOLIS_PANEL
+    if(meter_style())for(int i=0;i<2;i++){
+        language_set(i?LANG_ZH_TW:LANG_EN);
+        hit(53,43);advance();
+        snap(i?"battery-tw":"battery-en");
+        hit(72,187);advance();snap(i?"cells-tw":"cells-en");
+        hit(22,16);hit(385,14);advance();snap(i?"archive-tw":"archive-en");
+        hit(135,244);fault=1u<<25;advance();
+        assert(shown(lv_scr_act(),"PCHGC"));
+        snap(i?"protect-tw":"protect-en");
+        fault=0;advance();
+        snap(i?"cleared-tw":"cleared-en");
+        hit(16,19);hit(16,19);hit(16,19);
+        assert(lv_scr_act()==guider_ui.screen_C);
+        bq_view_poll(false,false);
+        language_set(LANG_ZH);
+    }
+#endif
 }

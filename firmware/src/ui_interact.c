@@ -1,7 +1,9 @@
 #include "solis.h"
+#include "ui/meter/trace.h"
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
 #define CHANNEL_LIMITS
 #include "channel_limits.h"
+#include "xt30.h"
 #endif
 #ifdef SOLIS_SERVICES
 #include "acquisition.h"
@@ -16,6 +18,7 @@
 #include "voltage_chart.h"  /* 电压曲线图页面接口 */
 #include <stdio.h>
 
+#ifndef CHANNEL_LIMITS
 /* ==================== CH1协议开关切换回调 ==================== */
 /* UFCS开关回调: 保存Flash配置 + 置I2C任务更新标志 */
 static void sw_ch1_ufcs_cb(lv_event_t * e)
@@ -158,7 +161,6 @@ static void sw_ch2_pd_cb(lv_event_t * e)
     sys_config_save();
 }
 
-#ifndef CHANNEL_LIMITS
 static void apply_output(bool dc_on)
 {
     /* 步骤1: cont__CH3_FRC随DC_OUT开关显示/隐藏 */
@@ -424,7 +426,11 @@ static lv_obj_t *panel(lv_obj_t*p,int x,int y,int w,int h){
 }
 static lv_obj_t *label(lv_obj_t*p,const char*s,int x,int y,int role){
     lv_obj_t*l=lv_label_create(p);lv_label_set_text(l,s);
+#ifdef CHANNEL_LIMITS
+    lv_obj_set_style_text_font(l,&meter_16,0);
+#else
     lv_obj_set_style_text_font(l,&lv_font_OPPO_16,0);
+#endif
     lv_obj_set_style_text_color(l,sol(role),0);lv_obj_set_pos(l,x,y);return l;
 }
 #ifndef CHANNEL_LIMITS
@@ -455,8 +461,8 @@ static lv_obj_t *choice(const char*s,int x,int y,int w,int h,int on,lv_event_cb_
 #include "BQ40Z80.h"
 #include <string.h>
 static lv_obj_t *cell_name[6], *cells[6], *curves[4], *values[4], *pack[3], *health, *meter[3];
-static lv_point_t points[4][60];
-static int16_t samples[4][60];
+static lv_point_t points[4][TRACE_SAMPLES];
+static int16_t samples[4][TRACE_SAMPLES];
 static uint8_t count,phase;
 static uint32_t last_sample;
 
@@ -464,16 +470,20 @@ void solis_port_sample(const float watts[4],const uint8_t connected[4]){
     if(count && lv_tick_elaps(last_sample)<500)return;
     if(count && lv_tick_elaps(last_sample)>1500)count=0;
     last_sample=lv_tick_get();
-    if(count<60)count++;
+    if(count<TRACE_SAMPLES)count++;
     for(int i=0;i<4;i++){
-        memmove(samples[i],samples[i]+1,59*sizeof(int16_t));
+        memmove(samples[i],samples[i]+1,(TRACE_SAMPLES-1)*sizeof(int16_t));
         float w=connected[i]?watts[i]:0;
-        samples[i][59]=(int16_t)LV_CLAMP(-32000.0f,w*10,32000.0f);
+        samples[i][TRACE_SAMPLES-1]=(int16_t)LV_CLAMP(-32000.0f,w*10,32000.0f);
     }
 }
 static lv_obj_t *number(lv_obj_t *p,int x,int y,int role){
     lv_obj_t *o=label(p,"--",x,y,role);
+#ifdef CHANNEL_LIMITS
+    lv_obj_set_style_text_font(o,&meter_24,0);
+#else
     lv_obj_set_style_text_font(o,&lv_font_montserrat_24,0);
+#endif
     return o;
 }
 static lv_obj_t *trace(lv_obj_t *p,int x,int y){
@@ -486,25 +496,25 @@ static lv_obj_t *trace(lv_obj_t *p,int x,int y){
 static void draw_history(int i,int w,int h){
     int lo=0,hi=10;
     int16_t *row=samples[i];
-    for(int j=60-count;j<60;j++){
+    trace_change changed={.first=TRACE_SAMPLES};
+    for(int j=TRACE_SAMPLES-count;j<TRACE_SAMPLES;j++){
         lo=LV_MIN(lo,row[j]);hi=LV_MAX(hi,row[j]);
     }
-    for(int j=60-count;j<60;j++){
-        points[i][j].x=j*w/59;
-        points[i][j].y=h-(row[j]-lo)*h/(hi-lo);
+    for(int j=TRACE_SAMPLES-count;j<TRACE_SAMPLES;j++){
+        trace_point(&changed,points[i],j,j*w/(TRACE_SAMPLES-1),h-(row[j]-lo)*h/(hi-lo));
     }
     const char *d=lv_label_get_text(g_scui.ch_dir[i]);
     int role=!strcmp(d,"IN")?AMBER:!strcmp(d,"OUT")?GREEN:SUB;
-    lv_obj_set_style_line_color(curves[i],sol(role),0);
-    if(count>1)lv_line_set_points(curves[i],points[i]+60-count,count);
-    else lv_line_set_points(curves[i],points[i],0);
+    if(lv_obj_get_style_line_color(curves[i],0).full!=sol(role).full)
+        lv_obj_set_style_line_color(curves[i],sol(role),0);
+    trace_commit(curves[i],points[i],count,&changed,meter_style() && i<3 && w==108);
 }
 static void battery_page(void){
     phase=0;
     lv_obj_t *summary=panel(detail,8,48,464,95);
     for(int i=0;i<6;i++){
         int x=12+i%3*153,y=12+i/3*43;
-        char id[5];snprintf(id,sizeof(id),"C%d",i+1);
+        char id[5];snprintf(id,sizeof(id),meter_style()?"#%d":"C%d",i+1);
         cell_name[i]=label(summary,id,x,y+4,SUB);
         cells[i]=label(summary,"--",x+39,y+4,INK);
         lv_obj_set_style_text_font(cells[i],&lv_font_montserrat_16,0);
@@ -553,15 +563,26 @@ static void sync_battery(void){
 #define UI(n) guider_ui.screen_A_##n
 static void live_card(int ch);
 #include "limits_ui.inc"
+#include "ui/meter/sensors.inc"
 #endif
 static void live_card(int ch){
 #ifdef CHANNEL_LIMITS
     if(ch<3){
         lv_obj_t *p=panel(detail,8,48,298,84);
-        meter[0]=number(p,12,8,INK);
+        meter[0]=number(p,12,5,INK);
+        lv_obj_set_style_text_font(meter[0],&meter_32,0);
         meter[1]=label(p,"--",12,51,SUB);
         meter[2]=label(p,"--",93,51,SUB);
         curves[ch]=trace(p,175,30);
+#ifdef SOLIS_PANEL
+        if(meter_style()){
+            lv_obj_set_size(curves[ch],109,40);
+            lv_obj_add_event_cb(curves[ch],solis_meter_plot,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+            lv_obj_t *period=label(p,"30s",0,0,SUB);
+            lv_obj_set_style_text_font(period,&meter_14,0);
+            lv_obj_align(period,LV_ALIGN_TOP_RIGHT,-13,6);
+        }else
+#endif
         label(p,"30s",174,6,SUB);
         limit_card();
         return;
@@ -578,11 +599,28 @@ static void sync_meter(int ch){
     const char *d=lv_label_get_text(g_scui.ch_dir[ch]);
     const char *proto=lv_label_get_text(g_scui.ch_pill[ch]);
     bool idle=!strcmp(d,"IDLE");
+#ifdef CHANNEL_LIMITS
+    bool unknown=!strcmp(d,"N/A") || !strcmp(d,"NA");
+    bool local_battery=ch==3 && xt30_internal();
+    bool show=!unknown && (!idle || local_battery);
+    bool inbound=!strcmp(d,"IN") || !strcmp(d,"CHG");
+    int color=unknown?AMBER:idle?SUB:inbound?AMBER:!strcmp(d,"LIVE")?SUB:GREEN;
+    char header[48];
+    snprintf(header,sizeof header,"%s%s%s",idle || unknown || ch==3 || !strcmp(proto,"None")?"":proto,
+              idle || unknown || ch==3 || !strcmp(proto,"None")?"":"  ",d);
+    home_text(readout,header);
+    if(lv_obj_get_style_text_color(readout,0).full!=sol(color).full)lv_obj_set_style_text_color(readout,sol(color),0);
+    home_text(meter[0],show?lv_label_get_text(g_scui.ch_p[ch]):"-- W");
+    home_text(meter[1],show?lv_label_get_text(g_scui.ch_v[ch]):"-- V");
+    home_text(meter[2],show?lv_label_get_text(g_scui.ch_i[ch]):"-- A");
+    if(ch==3)thermal_sync();
+#else
     lv_label_set_text_fmt(readout,"%s  %s",idle || !strcmp(proto,"None")?"":proto,d);
     lv_obj_set_style_text_color(readout,sol(idle?SUB:!strcmp(d,"IN")?AMBER:GREEN),0);
     lv_label_set_text(meter[0],idle?"-- W":lv_label_get_text(g_scui.ch_p[ch]));
     lv_label_set_text(meter[1],idle?"-- V":lv_label_get_text(g_scui.ch_v[ch]));
     lv_label_set_text(meter[2],idle?"-- A":lv_label_get_text(g_scui.ch_i[ch]));
+#endif
 #ifdef CHANNEL_LIMITS
     if(ch<3){draw_history(ch,108,39);return;}
 #endif
@@ -593,6 +631,7 @@ static void sync_panel(lv_timer_t*t){
     (void)t;
     if(current==4){sync_battery();return;}
 #ifdef CHANNEL_LIMITS
+    if(port_sheet){port_update();return;}
     if(limits_layer){limit_update();return;}
     sync_meter(current);
 #else
@@ -641,7 +680,11 @@ static void sync_panel(lv_timer_t*t){
     }
 }
 static void leave(lv_event_t*e){
-    (void)e;lv_timer_del(monitor);monitor=NULL;
+    (void)e;
+#ifdef CHANNEL_LIMITS
+    if(port_sheet || limits_layer)return;
+#endif
+    lv_timer_del(monitor);monitor=NULL;
     bg_selector_back_to_main();
     // Clear the compatibility bindings before freeing their owner.
     UI(cont_TEMP)=NULL;
@@ -681,6 +724,9 @@ static void leave(lv_event_t*e){
 }
 static void proto(int ch){
     live_card(ch);
+#ifdef CHANNEL_LIMITS
+    port_controls(ch);
+#else
     #define PROTOCOL(N,S) \
     UI(sw_CH##N##_PD)=choice("PD",8,140,229,54,g_sys_config.proto_pd##S,sw_ch##N##_pd_cb); \
     UI(sw_CH##N##_PPS)=choice("PPS",243,140,229,54,g_sys_config.proto_pps##S&&g_sys_config.proto_pd##S,sw_ch##N##_pps_cb); \
@@ -692,6 +738,7 @@ static void proto(int ch){
     if(ch==0 && !g_sys_config.proto_pd)lv_obj_add_state(UI(sw_CH1_PPS),LV_STATE_DISABLED);
     if(ch==1 && !g_sys_config.proto_pd_ch2)lv_obj_add_state(UI(sw_CH2_PPS),LV_STATE_DISABLED);
     #undef PROTOCOL
+#endif
 }
 static void dc_page(void){
 #ifdef CHANNEL_LIMITS
@@ -737,6 +784,9 @@ static void dc_page(void){
 }
 static void sensors(void){
     live_card(3);
+#ifdef CHANNEL_LIMITS
+    thermal_panel();
+#else
     lv_obj_t *grid=panel(detail,8,139,464,173);
     const char *names[]={"CH","IC","MOS A","MOS B"};
     for(int i=0;i<4;i++)label(grid,names[i],14+113*i,46,SUB);
@@ -762,6 +812,7 @@ static void sensors(void){
         lv_label_set_text(*fields[i],v[i]);
 #endif
     }
+#endif
 }
 void solis_details(lv_event_t*e){
     if(detail)return;
@@ -771,11 +822,18 @@ void solis_details(lv_event_t*e){
     solis_back(detail,leave,0,1,58,46);
     const char*titles[]={"USB1","USB2","USB3 / DC 5.5","XT30  /  TEMP","BATTERY"};
 #ifdef CHANNEL_LIMITS
+    if(current==3)titles[3]=xt30_internal()?solis_tr("XT30   内置电源","XT30   內置電源","XT30   Battery"):
+        solis_tr("XT30   外部端口","XT30   外部連接埠","XT30   External");
     if(current!=2)
 #endif
     label(detail,titles[current],57,15,INK);
     readout=label(detail,"",0,0,ACCENT);lv_obj_align(readout,LV_ALIGN_TOP_RIGHT,-12,15);
     if(current<2)proto(current);else if(current==2)dc_page();else if(current==3)sensors();else battery_page();
+#ifdef SOLIS_PANEL
+    if(current<4)
+        limit_button(detail,solis_tr("本口日志","本埠日誌","Port log"),238,4,84,39,
+                     SOFT,ACCENT,solis_port_log,current);
+#endif
     sync_panel(NULL);monitor=lv_timer_create(sync_panel,500,NULL);lv_scr_load(detail);
 }
 void solis_chart(lv_event_t*e){(void)e;voltage_chart_open();}
@@ -788,6 +846,7 @@ static void limit_tap(int x,int y){
     lv_event_send(target,LV_EVENT_CLICKED,NULL);
 }
 #include "../sim/dc_panel_test.inc"
+#include "../sim/port_panel_test.inc"
 #endif
 void check_ports(void){
  for(int j=0;j<60;j++){
@@ -797,49 +856,112 @@ void check_ports(void){
  }
  for(int i=0;i<4;i++){
  lv_event_send(lv_obj_get_parent(g_scui.ch_p[i]),LV_EVENT_CLICKED,NULL);
+#ifdef SOLIS_PANEL
+ if(meter_style()){
+    unsigned n=lv_obj_get_child_cnt(detail);
+    limit_tap(276,23);
+    assert(lv_obj_get_child_cnt(detail)==n+1);
+    limit_tap(25,22);
+    assert(lv_scr_act()==detail && lv_obj_get_child_cnt(detail)==n);
+ }
+#endif
 #ifdef CHANNEL_LIMITS
  if(i<3){
+    if(meter_style())check_port_tools(i);
     lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
     if(!limits_layer)abort();
     snap("limits");
+    if(i==1 && meter_style())snap("limits-usb2");
+    if(meter_style()){
+        int cause;
+        assert(budget_limit(draft_limits,false,9,3,&cause)==2700 && cause==SAMPLE_CABLE);
+        limit_tap(220,105);limit_tap(143,183);
+        assert(limit_code()==65 && draft_limits.in_w==100);
+        snap(((const char*[]){"power-pad","c2-power-pad","c3-power-pad"})[i]);
+        limit_tap(330,279);
+        assert(draft_limits.in_w==65 && limits_get(i).in_w==100);
+        limit_tap(289,24);
+        assert(test_volts==20 && test_amps==3);
+        limit_tap(375,230);
+        assert(test_amps==5 && budget_limit(draft_limits,false,20,5,&cause)==6500 && cause==SAMPLE_POWER);
+        snap(((const char*[]){"budget","c2-budget","c3-budget"})[i]);
+        limit_tap(25,24);
+        assert(draft_limits.in_w==65 && limits_get(i).in_w==100);
+    }
     lv_event_send(limit_keys[2],LV_EVENT_CLICKED,NULL);
-    snap("limit-keypad");
+    if(meter_style()){
+        assert(!strcmp(lv_label_get_text(limits_text),"自动"));
+        snap(((const char*[]){"limit-keypad","c2-limit-keypad","c3-limit-keypad"})[i]);
+    }else snap("limit-keypad");
     strcpy(digits,"2.52");if(limit_code())abort();
     strcpy(digits,"2.55");if(limit_code()!=51)abort();
     lv_event_send(limits_ok,LV_EVENT_CLICKED,NULL);
     if(draft_limits.in_bus!=51 || port_limits_valid(draft_limits))abort();
     lv_event_send(limits_save,LV_EVENT_CLICKED,NULL);
     if(focus_limit!=3)abort();
+    if(meter_style())assert(strcmp(lv_label_get_text(limits_text),"自动"));
     strcpy(digits,"3.00");lv_event_send(limits_ok,LV_EVENT_CLICKED,NULL);
     draft_limits.in_w=45;draft_limits.out_w=65;
     draft_limits.in_bat=40;draft_limits.out_bat=70;
     lv_event_send(limits_save,LV_EVENT_CLICKED,NULL);
     if(limits_layer || limits_get(i).in_bus!=51 || limits_get(i).out_bus!=60)abort();
     lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);snap("limits-saved");
+    if(meter_style()){
+        if(!i)snap("meter-limits-manual");
+        limit_tap(70,163);
+        assert(!draft_limits.in_bus && !draft_limits.out_bus);
+        assert(draft_limits.in_w==45 && draft_limits.out_w==65 &&
+               draft_limits.in_bat==40 && draft_limits.out_bat==70);
+        if(!i)snap("meter-limits-auto");
+        assert(limits_get(i).in_bus==51 && limits_get(i).out_bus==60);
+        limit_tap(66,285);
+        lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
+        assert(draft_limits.in_bus==51 && draft_limits.out_bus==60);
+    }
     for(int side=0;side<2;side++){
         limit_tap(side?390:223,162);
         if(focus_limit!=2+side)abort();
-        snap("limits-manual-pad");
+        if(!meter_style() || (!i && side))snap("limits-manual-pad");
+        if(meter_style() && !i && !side)snap("meter-manual-in");
         limit_tap(95,280);
         if(draft_limits.in_bus || draft_limits.out_bus)abort();
         limit_tap(60,285);
         if(limits_layer || limits_get(i).in_bus!=51 || limits_get(i).out_bus!=60)abort();
         lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
     }
-    limit_tap(223,162);limit_tap(95,280);
+    if(meter_style())limit_tap(90,158);
+    else {limit_tap(223,162);limit_tap(95,280);}
     limit_tap(395,285);
     if(limits_layer)abort();
     lv_event_send(limits_tile,LV_EVENT_CLICKED,NULL);
     if(draft_limits.in_bus || draft_limits.out_bus || draft_limits.in_w!=45 ||
        draft_limits.out_w!=65 || draft_limits.in_bat!=40 || draft_limits.out_bat!=70)abort();
-    snap("limits-auto-restored");
+    if(!meter_style() || !i)snap("limits-auto-restored");
+    if(i==0 && meter_style())snap("limits-usb1");
     limit_reset(NULL);limit_close(NULL);
     if(limits_get(i).in_w!=45)abort();
     limits_request(i,(port_limits)PORT_DEFAULTS);
+    if(meter_style() && i>0)limit_summary();
     if(i==2)lv_event_send(dc_tabs[1],LV_EVENT_CLICKED,NULL);
  }
 #endif
  snap((const char*[]){"port1","port2","dc","temperature"}[i]);
+#ifdef CHANNEL_LIMITS
+ if(i==3){
+    bool before=xt30_internal();
+    xt30_set_internal(true);
+    home_text(g_scui.ch_v[3],"23.7V");
+    home_text(g_scui.ch_i[3],"0.00A");
+    home_text(g_scui.ch_p[3],"0.0W");
+    sync_meter(3);
+    if(strcmp(lv_label_get_text(meter[1]),"23.7V"))abort();
+    home_text(g_scui.ch_dir[3],"N/A");
+    sync_meter(3);
+    if(strcmp(lv_label_get_text(meter[1]),"-- V"))abort();
+    home_text(g_scui.ch_dir[3],"IDLE");
+    xt30_set_internal(before);
+ }
+#endif
  if(i==2){
 #ifdef CHANNEL_LIMITS
     check_dc_panel();

@@ -43,9 +43,16 @@ def check(slot, startup=None):
         ret=0
         if op=='solis_sw6306_sample':
             samples.append(b)
+        elif op=='flash_sector_erase':
+            assert a==FLASH-68 and startup=='phone'
+            cpu.mem_write(a,b'\xff'*2048)
         elif op=='flash_word_program':
-            assert (FLASH-68 if startup=="phone" else FLASH)<=a<FLASH+24+32+44
-            put(cpu,a,b)
+            assert (FLASH-68 if startup=="phone" else FLASH)<=a<FLASH+24+32+44+44
+            if startup=='phone':assert word(cpu,a)==0xffffffff
+            if fail and fail[0]==a:
+                fail.pop(0)
+                ret=1
+            else:put(cpu,a,b)
         elif isinstance(op,tuple):
             i,read=op
             assert a==0x78
@@ -116,7 +123,7 @@ def check(slot, startup=None):
         for base in (0x1ffff000,0xe0042000,0x40002000,0x40007000):
             u.mem_map(base,4096)
         from test_phone_settings import exercise
-        return exercise(u,s,call,bus,writes)
+        return exercise(u,s,call,bus,writes,fail)
     if startup:
         # Empty simulated MCU system memory. Run the actual linked converter.
         for base in (0x1ffff000,0xe0042000,0x40002000,0x40007000):

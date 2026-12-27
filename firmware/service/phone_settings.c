@@ -2,6 +2,7 @@
 // the existing per-port owner can touch the converter.
 #include "phone_settings.h"
 #include "channel_limits.h"
+#include "port_settings.h"
 #include "../src/port_sample.h"
 #include "../src/bms_link.h"
 #include "at32f435_437_board.h"
@@ -13,31 +14,37 @@
 #include "input_ctrl.h"
 #include "optional/monocypher-ed25519.h"
 
-enum { OK, LOCKED, STALE, BUSY, DC, INVALID, VERIFY, EXPIRED, SAVE_FAILED, LOCAL };
+enum { OK, LOCKED, STALE, BUSY, DC, INVALID, VERIFY, EXPIRED, SAVE_FAILED, LOCAL,
+       SPLIT, AUTO_PPS, UNPLUG, NO_UFCS };
 enum { EMPTY, NEW, PAIRING, PORT, WORKING, DONE, REPLIED };
 static volatile unsigned phase;
 static uint8_t req[76],reply[20],last[18],approved[32];
 static uint32_t started,serial,issued;
 static volatile uint32_t seen;
-static bool epoch_ready,authorized;
+static bool epoch_ready,authorized,binding_error;
 static struct {uint32_t tag,epoch; uint8_t key[32]; uint32_t crc;} binding;
+#define PHONE_TAG 0x31435053u
 _Static_assert(sizeof binding==PHONE_RECORD && sizeof(port_limits)==6,"control record");
 static const void *stored;
 
 void phone_load(const void *record){
     stored=record;
     memcpy(&binding,record,sizeof binding);
-    if(binding.crc!=control_crc(record,40))memset(&binding,0,sizeof binding);
-    epoch_ready=authorized=false;
+    if((binding.tag && binding.tag!=PHONE_TAG) || binding.crc!=control_crc(record,40))
+        memset(&binding,0,sizeof binding);
+    epoch_ready=authorized=binding_error=false;
 }
 void phone_store(void *record){memcpy(record,&binding,sizeof binding);}
-bool phone_bound(void){return binding.tag==0x31435053;}
+bool phone_bound(void){return binding.tag==PHONE_TAG;}
+bool phone_binding_unsaved(void){return binding_error;}
 static bool persist(void){
     authorized=epoch_ready=false;
     binding.crc=control_crc((uint8_t*)&binding,40);
     sys_config_save();
     sys_config_flush_now();
-    return stored && !memcmp(stored,&binding,sizeof binding);
+    bool saved=stored && !memcmp(stored,&binding,sizeof binding);
+    if(saved)binding_error=false;
+    return saved;
 }
 static bool fresh(void){
     uint32_t now=xTaskGetTickCount();
@@ -51,10 +58,14 @@ bool phone_pending(unsigned *code){
     *code=(((uint32_t)hash[0]<<24)|(hash[1]<<16)|(hash[2]<<8)|hash[3])%100000000;
     return true;
 }
-void phone_revoke(void){
+static void clear_binding(void){
     binding.tag=0;
     memset(binding.key,0,32);
-    persist();
+    binding.crc=control_crc((uint8_t*)&binding,40);
+}
+void phone_revoke(void){
+    clear_binding();
+    binding_error=!persist();
 }
 // Only consume a new mailbox when the previous operation is complete.
 // A lost I2C reply is retransmitted without running the write again.
@@ -95,8 +106,8 @@ static void finish(unsigned status){
 void phone_accept(void){
     if(phase!=PAIRING || !fresh() || phone_bound() || memcmp(approved,req+10,32))return;
     memcpy(binding.key,approved,32);
-    binding.tag=0x31435053;
-    if(!persist()){binding.tag=0;finish(SAVE_FAILED);return;}
+    binding.tag=PHONE_TAG;
+    if(!persist()){clear_binding();binding_error=true;finish(SAVE_FAILED);return;}
     finish(OK);
 }
 void phone_settings_gui(void){
@@ -131,30 +142,70 @@ void phone_settings_gui(void){
     taskEXIT_CRITICAL();
 }
 
+// The original phone has five switches and cannot express different
+// directions for UFCS or SCP-L. Present OUT and reject only a conflicting
+// combined edit. Limit edits and unrelated switches continue to work.
 #define CONFIG(s) (g_sys_config.proto_ufcs##s | (g_sys_config.proto_scp_l##s<<1) | \
-    (g_sys_config.proto_scp_h##s<<2) | (g_sys_config.proto_pd##s?(16|(g_sys_config.proto_pps##s<<3)):0))
-#define SAVE(s) do { g_sys_config.proto_ufcs##s=f&1;g_sys_config.proto_scp_l##s=(f>>1)&1; \
-    g_sys_config.proto_scp_h##s=(f>>2)&1;g_sys_config.proto_pps##s=(f>>3)&1; \
-    g_sys_config.proto_pd##s=(f>>4)&1; } while(0)
-static bool protocols(unsigned i,unsigned diff,unsigned flags){
-    static const uint8_t bits[][4]={{1,9,0x2b,2},{1,16,0x2c,7},{2,6,0x2a,0},
-        {2,17,0x2c,5},{4,5,0x2a,1},{16,10,0x33,7},{8,12,0x34,5}};
-    SW6306_DeviceTypeDef *d=i?&SW6306_Dev2:&SW6306_Dev1;
-    for(unsigned k=0;k<sizeof bits/4;k++)
-        if((diff&bits[k][0]) && power_execute(i,PORT_SWITCH,bits[k][1],!!(flags&bits[k][0])))return false;
-    bool ok=!sw6306_i2c_unlock(d) && !sw6306_enter_high_reg(d);
-    for(unsigned k=0;ok && k<sizeof bits/4;k++){
-        const uint8_t *b=bits[k];
-        if(!(diff&b[0]))continue;
-        uint8_t v=flags&b[0]?255:0;
-        ok=!d->i2c_read(d->dev_addr,b[2],&v,1) && !(v&(1<<b[3]))==!!(flags&b[0]);
+    (g_sys_config.proto_scp_h##s<<2) | (g_sys_config.proto_pps##s<<3) | (g_sys_config.proto_pd##s<<4))
+#define SAVE(s) do { \
+    if(diff&1)g_sys_config.proto_ufcs##s=f&1; \
+    if(diff&2)g_sys_config.proto_scp_l##s=(f>>1)&1; \
+    if(diff&4)g_sys_config.proto_scp_h##s=(f>>2)&1; \
+    if(diff&8)g_sys_config.proto_pps##s=(f>>3)&1; \
+    if(diff&16)g_sys_config.proto_pd##s=(f>>4)&1; \
+} while(0)
+static const uint8_t output[5]={RULE_UFCS,RULE_SCP_L,RULE_SCP_H,RULE_PPS3,RULE_PD};
+static const uint8_t input[2]={RULE_UFCS_IN,RULE_SCP_IN};
+static unsigned configured(unsigned i,unsigned *split){
+    if(i>=2)return 0;
+    port_policy p=protocols_saved(i);
+    unsigned base=i?CONFIG(_ch2):CONFIG(), f=0;
+    for(unsigned k=0;k<5;k++){
+        unsigned bit=1u<<k, out=RULE_BIT(output[k]);
+        bool on=p.mask&out ? (p.enabled&out)!=0 : (base&bit)!=0;
+        if(on)f|=bit;
+        if(k<2){
+            unsigned in=RULE_BIT(input[k]);
+            bool enabled=p.mask&in ? (p.enabled&in)!=0 : (base&bit)!=0;
+            if(on!=enabled)*split|=bit;
+        }
     }
-    return !sw6306_exit_high_reg(d) && ok;
+    return f;
+}
+static unsigned protocols(unsigned i,unsigned diff,unsigned f){
+    port_policy patch={0};
+    for(unsigned k=0;k<5;k++){
+        unsigned bit=1u<<k;
+        if(!(diff&bit))continue;
+        unsigned mask=RULE_BIT(output[k]);
+        if(k<2)mask|=RULE_BIT(input[k]);
+        patch.mask|=mask;
+        if(f&bit)patch.enabled|=mask;
+    }
+    // The existing phone owner has already installed its DMA read guard.
+    // Reuse local idle checks, masked writes and rollback.
+    int rc=power_policy(i,POLICY_APPLY,&patch,NULL);
+    if(rc==POLICY_BUSY)return UNPLUG;
+    if(rc==POLICY_AUTOMATIC)return AUTO_PPS;
+    if(rc==POLICY_NO_UFCS)return NO_UFCS;
+    if(rc!=POLICY_OK)return VERIFY;
+    taskENTER_CRITICAL();
+    if(i==0)SAVE();else SAVE(_ch2);
+    SW6306_DeviceTypeDef *d=i?&SW6306_Dev2:&SW6306_Dev1;
+    if(diff&1)d->cfg.ufcs=f&1;
+    if(diff&2)d->cfg.scp_l=(f>>1)&1;
+    if(diff&4)d->cfg.scp_h=(f>>2)&1;
+    if(diff&8)d->cfg.pps=(f>>3)&1;
+    if(diff&16)d->cfg.pd=(f>>4)&1;
+    protocols_sync_saved(i,patch);
+    sys_config_save();
+    taskEXIT_CRITICAL();
+    return OK;
 }
 static unsigned apply(unsigned i){
     if(!fresh())return EXPIRED;
     bool write=req[0]==CONTROL_SET;
-    if(limits_state(i)==LIMIT_WAIT || (g_sw6306_config_dirty&(1<<i)) ||
+    if(protocols_view(i).status==PORT_SAVING || limits_state(i)==LIMIT_WAIT || (g_sw6306_config_dirty&(1<<i)) ||
        (i==0?g_proto_update_req:i==1?g_proto_update_req2:0) ||
        (i==0?g_small_current_req:i==1?g_small_current_req2:g_small_current_req3)!=0xff)return BUSY;
     if(write && i==2 && (g_dc_output_on||g_dc_in_on||g_mppt_in_on||g_input_apply_req||g_dc_apply_req))return DC;
@@ -162,7 +213,9 @@ static unsigned apply(unsigned i){
     if(!(power_read(i,PORT_PROTOCOL,&v).ok&PORT_PROTOCOL))return VERIFY;
     port_limits old=limits_get(i),p;
     memcpy(reply+4,&old,6);
-    unsigned before=(i==0?CONFIG():i==1?CONFIG(_ch2):0)|(v.port.small_current?32:0);
+    unsigned split=0;
+    unsigned raw=configured(i,&split);
+    unsigned before=(raw&16?raw:raw&~8u)|(v.port.small_current?32:0);
     reply[10]=before;
     if(!write)return limits_state(i)==LIMIT_UNKNOWN?VERIFY:OK;
     if(!phone_bound() || !fresh() || memcmp(last+4,reply+4,7))return STALE;
@@ -181,14 +234,13 @@ static unsigned apply(unsigned i){
            || !!v.port.small_current!=(f>>5))return VERIFY;
     }else if(diff){
         if(diff&32)return INVALID;
-        if(!protocols(i,diff,f)){
-            protocols(i,diff,before);
-            return VERIFY;
-        }
-        taskENTER_CRITICAL();
-        if(i==0)SAVE();else SAVE(_ch2);
-        sys_config_save();
-        taskEXIT_CRITICAL();
+        if(diff&split)return SPLIT;
+        // PD off hides PPS. Preserve the underlying slot on disable, and
+        // honor the new requested slot when PD is subsequently enabled.
+        if(!(f&16))diff&=~8u;
+        else if(diff&16)diff|=(raw^f)&8;
+        unsigned status=protocols(i,diff,f);
+        if(status!=OK)return status;
     }
     reply[10]=f;
     return memcmp(req+3,reply+4,7)?VERIFY:OK;
