@@ -441,7 +441,17 @@ uint16_t events(uint8_t id,uint16_t ev) {
     }
     if(ev&TICK) {
 #ifdef SOLIS_RX_APP
+#ifdef SOLIS_BLE_OTA
+        update::service(phase!=Boot && phone::started,millisNow(),
+            !update::air::busy() && update::app.reserved!=update::air::ticket);
+        if(update::app.mode==update::Trial && update::app.reserved==update::air::ticket &&
+           update::app.session==update::air::ticket && update::app.flags==1 &&
+           update::app.active<2 && update::app.target==1-update::app.active &&
+           millisNow()-update::started>=6000 && phone::sharing && phone::started && phase!=Boot)
+            update::reset(update::confirmFlag+update::app.target);
+#else
         update::service(phase!=Boot && phone::started,millisNow());
+#endif
 #endif
 #ifdef SOLIS_RX_DUAL_BENCH
         bench::drive(millisNow());
@@ -464,6 +474,9 @@ int main() {
 #endif
     constructors();
     SetSysClock(CLK_SOURCE_PLL_60MHz);
+#ifdef SOLIS_BLE_OTA
+    update::air::init();
+#endif
     CH58X_BLEInit(); HAL_Init();
 #ifdef SOLIS_RX_PHONE
     GAPRole_PeripheralInit();

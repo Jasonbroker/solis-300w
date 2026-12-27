@@ -1,6 +1,7 @@
 """Offline CH582 installation image and signed receiver packages. No device access."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess as sp
@@ -14,7 +15,7 @@ sys.path.insert(0, str(ROOT.parent/'loader'))
 from build_loader import crypto
 
 
-def build(key, uid, version, usb=False, source="host.cpp"):
+def build(key, uid, version, usb=False, source="host.cpp", ota=False):
     os.chdir(ROOT)
     sp.run(['./build.sh'], check=True)
     out = Path('build/iap')
@@ -85,6 +86,23 @@ def build(key, uid, version, usb=False, source="host.cpp"):
         extra.append(obj)
     run('g++',*flags,*cpp,'-c','iap/boot.cpp','-o',out/'boot.o')
     boot = binary('boot',0,m.BASE[0],[out/'boot.o',*extra])
+    if ota:
+        if usb or source!="host.cpp":
+            raise ValueError('BLE OTA requires the in-device receiver')
+        # The verifier lives in the installed fixed loader. Bind this APP to
+        # its exact bytes, and obtain the two flash entry points from its ELF.
+        syms=sp.check_output([prefix+'nm',out/'boot.elf'],text=True).splitlines()
+        symbols={s.split()[2]:int(s.split()[0],16) for s in syms if len(s.split())==3}
+        trusted=symbols['_ZN6update7trustedERKNS_8ManifestEjm']
+        matches=symbols['_ZN6update7matchesERKNS_8ManifestE']
+        if not (0<trusted<len(boot) and 0<matches<len(boot)):
+            raise ValueError('Verifier must reside in loader flash')
+        digest=hashlib.blake2b(boot,digest_size=32).digest()
+        profile=int.from_bytes(digest[:4],'little')
+        (out/'ble_boot.h').write_text(arr('bootHash',digest)+
+            f'constexpr uint32_t bootLength={len(boot)},bootTrusted={trusted},'
+            f'bootMatches={matches},bootProfile={profile}u;\n')
+        flags.append('-DSOLIS_BLE_OTA')
     run('g++',*flags,*cpp,'-msave-restore','-DSOLIS_RX_APP','-c',source,'-o',out/'host.o')
     # Keep the installed bootloader build identical. Use the library's small
     # BLAKE2 implementation in the application to stay inside each 196 KiB slot.
@@ -104,6 +122,11 @@ def build(key, uid, version, usb=False, source="host.cpp"):
             install=boot.ljust(m.BASE[0],m.PAD)+rx.slots[0]+rx.slots[1]+rx.records[0][:80]
             m.require(len(install)==0x6e050 and install[0x14:0x18]==bytes.fromhex('a9bdf9f5'))
             (out/'install.bin').write_bytes(install)
+    if ota:
+        (out/'ota.json').write_text(json.dumps(dict(profile=profile,version=version,
+            boot=hashlib.sha256(boot).hexdigest())))
+    elif (out/'ota.json').exists():
+        (out/'ota.json').unlink()
     for path in ('install.bin','host-A.s582','host-B.s582','signer.pub'):
         print(hashlib.sha256((out/path).read_bytes()).hexdigest(),path)
 
@@ -113,6 +136,7 @@ if __name__=='__main__':
     a.add_argument('--key',type=Path,required=True)
     a.add_argument('--uid',required=True)
     a.add_argument('--version',type=int,required=True)
+    a.add_argument('--ble-ota',action='store_true',help='Signed A/B upgrade over the phone service')
     a.add_argument('--usb-iap',action='store_true',help='Enable direct USB updates on a USB-only test board')
     a.add_argument('--source',type=Path,help='USB fixture with iap/app.h handoff')
     args=a.parse_args()
@@ -121,4 +145,4 @@ if __name__=='__main__':
     key=load_pem_private_key(args.key.read_bytes(), None)
     if not isinstance(key,Ed25519PrivateKey):
         a.error('Ed25519 key required')
-    build(key, bytes.fromhex(args.uid.replace('-','')), args.version,args.usb_iap,str(args.source.resolve()) if args.source else "host.cpp")
+    build(key, bytes.fromhex(args.uid.replace('-','')), args.version,args.usb_iap,str(args.source.resolve()) if args.source else "host.cpp",args.ble_ota)

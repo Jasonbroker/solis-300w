@@ -10,7 +10,7 @@ inline void init(){
         reset(0);
     output=app;
 }
-inline void service(bool bleReady,uint32_t now){
+inline void service(bool bleReady,uint32_t now,bool relay=true){
     if(!initDone){started=now;initDone=true;}
     if(app.mode==Trial){
         WWDG_SetCounter(0);
@@ -21,7 +21,7 @@ inline void service(bool bleReady,uint32_t now){
         publishStatus(app);
     }
     Packet p;
-    if(!take(p) || !valid(p) || p.index)return;
+    if(!take(p) || !relay || !valid(p) || p.index)return;
     if(app.mode==App){
         if(p.op==Enter && addressed(p,app))reset(enterFlag);
     }else if(p.session==app.session && zero(p.data,32)){

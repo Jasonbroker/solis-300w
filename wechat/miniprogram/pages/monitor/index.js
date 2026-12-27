@@ -1,9 +1,8 @@
-const {release} = require('../../ota')
 const Monitor = require('../../ble')
 const {display,demo} = require('../../view')
 Page({
   ...require("../../settings-page").methods,
-  data: {release,portNames:['USB1','USB2','USB3'],watts:[18,30,45,65,100],port:0,sending:false,tab:'monitor',c3:false,upgrading:false,stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
+  data: {release:null,moduleName:"CH582",hasOta:false,portNames:['USB1','USB2','USB3'],watts:[18,30,45,65,100],port:0,sending:false,tab:'monitor',upgrading:false,stage:'home',permission:'',name:'',message:'',devices:[],reading:null,
     ticks:Array.from({length:50},(_,i)=>i)},
   onShow() {
     if (this.data.stage==='home' && !this.data.permission) this.start(true)
@@ -16,6 +15,8 @@ Page({
       return
     }
     if (!this.ble) this.ble=new Monitor(wx, patch=>{
+      if (typeof patch.upgrading==='boolean' && patch.upgrading!==this.data.upgrading && wx.setKeepScreenOn)
+        wx.setKeepScreenOn({keepScreenOn:patch.upgrading,fail:()=>{}})
       if (patch.snapshot !== undefined) {
         if (!patch.snapshot) Object.assign(patch,{tab:'monitor',limits:null,sending:false,code:''})
         patch.reading=patch.snapshot ? display(patch.snapshot) : null
@@ -36,14 +37,15 @@ Page({
   },
   upgrade() {
     if (this.data.tab!=='device' || this.data.stage!=='live' || !this.data.otaReady || this.data.upgrading || !this.ble) return
-    const client=this.ble.c3
+    const client=this.ble.ota
     const version=this.data.reading.rx
     wx.showModal({
-      title:'更新至 C3 v'+release.version+'？',
-      content:this.data.name+' 将重启蓝牙模块，电芯数据会短暂中断。请保持供电，保持小程序在前台并靠近设备。',
+      title:'更新至 '+this.data.moduleName+' v'+this.data.release.version+'？',
+      content:this.data.name+(this.data.otaSlot?' 将写入备用 '+(this.data.otaSlot==='A'?'B':'A')+' 区并试启动。':' 将重启蓝牙模块。')+
+        '电芯数据会短暂中断。请保持供电和手机查看开启，小程序留在前台并靠近设备。',
       confirmText:'开始升级',
       success:r=>{
-        if (r.confirm && client && client===this.ble.c3 && this.data.otaReady) this.ble.upgrade(version)
+        if (r.confirm && client && client===this.ble.ota && this.data.otaReady) this.ble.upgrade(version)
       }
     })
   },

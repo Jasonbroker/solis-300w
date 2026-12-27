@@ -57,13 +57,14 @@ async function main(){
   await assert.rejects(client.write(new ArrayBuffer(20),true),/断开/)
   let view={}
   const m=new Monitor({},patch=>Object.assign(view,patch))
-  m.id='test';m.pending='test'
-  m.c3={read:async()=>({version,state:0,armed:true})}
+  m.id='test';m.pending={id:'test',type:C3.UUID,version:release.version}
+  m.ota=new C3({},{},true)
+  m.ota.read=async()=>({version,state:0,armed:true})
   await m.examine(version)
   assert.match(view.otaNote,/回退/)
   assert(view.otaReady)
-  m.pending='test'
-  m.c3.read=async()=>({version:release.version,state:0,armed:false})
+  m.pending={id:'test',type:C3.UUID,version:release.version}
+  m.ota.read=async()=>({version:release.version,state:0,armed:false})
   await m.examine(release.version)
   assert.match(view.otaNote,/升级成功/)
   assert(!view.otaReady)

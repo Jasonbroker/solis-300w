@@ -148,10 +148,10 @@
       <view class="panel info">
         <view class="heading">设备信息</view>
         <view class="line"><text>主板固件</text><text>{{reading.fw?'PD300 +'+reading.fw:'未连接主板'}}</text></view>
-        <view class="line"><text>蓝牙模块</text><text>{{c3?'ESP32-C3':'CH582 v'+reading.rx}}</text></view>
+        <view class="line"><text>蓝牙模块</text><text>{{moduleName}} v{{reading.rx}}{{otaSlot?' · '+otaSlot+' 区':''}}</text></view>
         <view class="line"><text>保护板</text><text>{{reading.pack?reading.pack.name+' · '+reading.pack.cells.length+'S':'未连接'}}</text></view>
       </view>
-      <view wx:if="{{c3}}" class="panel updater">
+      <view wx:if="{{hasOta}}" class="panel updater">
         <view class="line">
           <text class="heading">蓝牙固件</text>
           <text class="strong">v{{reading.rx}}{{checked && release.version > reading.rx?' → v'+release.version:''}}</text>
@@ -159,7 +159,7 @@
         <block wx:if="{{upgrading}}">
           <view class="line progressLabel"><text>{{progress >= 99?'正在校验固件':'正在传输固件'}}</text><text>{{progress}}%</text></view>
           <view class="rail"><view class="fill" style="width:{{progress}}%"></view></view>
-          <view class="explain">请保持供电，并保持小程序在前台。</view>
+          <view class="explain">请保持供电和手机查看开启，小程序留在前台。</view>
         </block>
         <block wx:else>
           <view wx:if="{{checked && release.version > reading.rx}}" class="explain">{{release.notes}}</view>
@@ -168,6 +168,10 @@
           <view wx:elif="{{!otaReady}}" class="explain">已是最新版本</view>
           <button wx:if="{{otaReady}}" class="action" bindtap="upgrade">升级蓝牙固件</button>
         </block>
+      </view>
+      <view wx:elif="{{stage==='live'}}" class="panel updater">
+        <view class="heading">蓝牙固件</view>
+        <view class="explain">未检测到微信升级服务。已安装分区引导的 CH582 需先通过 PD300 调试 USB 更新一次，整片版使用小板 USB。两种固件不能混刷。</view>
       </view>
     </block>
     <view class="tabs" role="tablist">

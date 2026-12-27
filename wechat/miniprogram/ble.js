@@ -1,5 +1,6 @@
 const Control=require('./control')
 const C3 = require('./c3')
+const CH582 = require('./ch582')
 const {SERVICE,STREAM,CLOCK,localTime,assembler} = require('./protocol')
 const upper = s => (s || '').toUpperCase()
 const messages = {
@@ -45,8 +46,8 @@ class Monitor {
     }
     this.value = e => {
       if (!this.subscribed || !this.id || e.deviceId!==this.id || upper(e.serviceId)!==SERVICE) return
-      if (upper(e.characteristicId)===C3.UUID) {
-        if (this.c3 && this.c3.response) this.c3.response(e.value)
+      if (this.ota && upper(e.characteristicId)===this.ota.constructor.UUID) {
+        if (this.ota.response) this.ota.response(e.value)
         return
       }
       if (upper(e.characteristicId)!==STREAM) return
@@ -67,8 +68,8 @@ class Monitor {
         } catch (_) { /* Storage unavailable: keep the live connection. */ }
       }
       this.supportsControl=!!(snapshot.control && this.control)
-      this.emit({stage:'live',snapshot,message:'',c3:!!this.c3})
-      if (this.c3 && !this.examined && !this.clockTimer) this.examine(snapshot.rx)
+      this.emit({stage:'live',snapshot,message:''})
+      if (this.ota && !this.examined && !this.clockTimer) this.examine(snapshot.rx)
       this.timeout(3600,'数据已过期，请检查 PD300 共享状态')
     }
   }
@@ -81,7 +82,7 @@ class Monitor {
       clearTimeout(this.clockTimer)
       this.clockTimer=null
     }
-    // Serialize with C3 inspection. Optional clock failure never stops telemetry.
+    // Serialize with OTA inspection. Optional clock failure never stops telemetry.
     this.clockTimer=setTimeout(done,1500)
     try {
       this.api.writeBLECharacteristicValue({...this.clock,value,writeType:'write',complete:done})
@@ -198,8 +199,14 @@ class Monitor {
             ()=>!this.supportsControl || this.updating || this.clockTimer || this.inspecting)
           const clock=r.characteristics.find(c=>upper(c.uuid)===CLOCK && c.properties.write)
           if (clock) this.clock={deviceId,serviceId,characteristicId:clock.uuid}
-          const ota=r.characteristics.find(c=>upper(c.uuid)===C3.UUID && c.properties.read && c.properties.write)
-          if (ota) this.c3=new C3(this.api,{deviceId,serviceId,characteristicId:ota.uuid},!!ota.properties.writeNoResponse)
+          const entries=r.characteristics.filter(c=>[CH582.UUID,C3.UUID].includes(upper(c.uuid)))
+          if(entries.length>1)return this.end('设备升级服务冲突，请重新连接')
+          const attrOta=entries[0]
+          if(attrOta && attrOta.properties.read && attrOta.properties.write){
+            const Client=upper(attrOta.uuid)===C3.UUID?C3:CH582
+            this.ota=new Client(this.api,{deviceId,serviceId,characteristicId:attrOta.uuid},!!attrOta.properties.writeNoResponse)
+            this.emit({moduleName:Client===C3?'ESP32-C3':'CH582',hasOta:true,release:Client.release})
+          }
           this.emit({message:'等待第一组数据'})
           this.subscribed=true
           this.call('notifyBLECharacteristicValueChange',
@@ -215,10 +222,10 @@ class Monitor {
       return
     }
     this.inspecting=this.examined=true
-    const client=this.c3
+    const client=this.ota
     try {
       const info=await client.read()
-      if (client!==this.c3) return
+      if (client!==this.ota) return
       if (info.version!==version) throw Error('版本信息不一致，请重新连接')
       if (info.state===4) {
         this.emit({otaNote:'新固件启动自检中，请保持供电'})
@@ -226,34 +233,39 @@ class Monitor {
         return
       }
       if (info.state!==0) throw Error('模块忙，请稍后重新连接')
-      let otaNote=''
-      const available=version<C3.release.version
-      if (this.pending===this.id) {
-        otaNote=available?'模块已回退，仍在运行原版本':'升级成功，已核实新版本'
+      let otaNote=info.rolledBack?'上次试启动未通过，已回到原版本。':''
+      client.active=info.active
+      const available=version<client.constructor.release.version
+      if (this.pending && this.pending.id===this.id && this.pending.type===client.constructor.UUID) {
+        const ok=version===this.pending.version && (client instanceof C3 || info.active===this.pending.target)
+        otaNote=ok?'升级成功，已核实新版本':available?'模块已回退，仍在运行原版本':'升级未确认，请核对运行版本及分区'
         this.pending=null
       }
       if (available && !info.armed) otaNote+=' 请在主板停止并重新开启手机查看，3 分钟内连接并开始升级。'
-      this.emit({otaReady:available && info.armed,otaNote,checked:true})
+      this.emit({otaReady:available && info.armed,otaNote,checked:true,
+        otaSlot:client instanceof CH582?'AB'[info.active]:''})
     } catch (e) {
-      if (client===this.c3) this.emit({otaNote:e.message})
-    } finally {if(client===this.c3)this.inspecting=false}
+      if (client===this.ota) this.emit({otaNote:e.message})
+    } finally {if(client===this.ota)this.inspecting=false}
   }
   async upgrade(version) {
-    if (!this.c3 || (this.control && this.control.pending) || this.updating || !this.examined) return
-    const client=this.c3
+    if (!this.ota || (this.control && this.control.pending) || this.updating || !this.examined) return
+    const client=this.ota
     this.updating=true
     this.emit({upgrading:true,progress:0,otaNote:''})
     try {
       let previous=-1
       await client.upgrade(version,progress=>{
-        if (client===this.c3 && progress!==previous) this.emit({progress})
+        if (client===this.ota && progress!==previous) this.emit({progress})
         previous=progress
       })
-      if (client!==this.c3) return
-      this.pending=this.id
-      this.end('模块已接收升级包。请保持供电，约 15 秒后重新连接核对版本。')
+      if (client!==this.ota) return
+      this.pending={id:this.id,type:client.constructor.UUID,version:client.constructor.release.version,
+        target:client instanceof CH582?1-client.active:undefined}
+      this.end(client instanceof CH582?'模块已接收升级包。请保持供电和手机查看开启，约 30 秒后重连核对版本。':
+        '模块已接收升级包。请保持供电，约 15 秒后重新连接核对版本。')
     } catch (e) {
-      if (client===this.c3) this.end(e.message+'。重新连接后可核对版本。')
+      if (client===this.ota) this.end(e.message+'。重新连接后可核对版本。')
     }
   }
   reset() {
@@ -265,10 +277,10 @@ class Monitor {
     this.control=null
     this.supportsControl=this.inspecting=false
     this.clock=this.clockTimer=null
-    if (this.c3) this.c3.close()
-    this.c3=null
+    if (this.ota) this.ota.close()
+    this.ota=null
     this.examined=this.updating=false
-    this.emit({c3:false,upgrading:false,otaReady:false,checked:false,progress:0,otaNote:''})
+    this.emit({moduleName:'CH582',hasOta:false,otaSlot:'',release:null,upgrading:false,otaReady:false,checked:false,progress:0,otaNote:''})
     ++this.epoch
     this.stopScan()
     clearTimeout(this.timer)

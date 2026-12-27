@@ -2,6 +2,9 @@
 #include "phone_packet.h"
 #include "phone_time.h"
 #include "phone_control.h"
+#ifdef SOLIS_BLE_OTA
+#include "iap/ble_ota.h"
+#endif
 
 // The calendar mailbox is independent of telemetry and BMS commands.
 namespace phone {
@@ -49,6 +52,10 @@ static const uint8_t clockUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0
 static const uint8_t controlUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x45,0x30,0x15,0x50};
 static uint8_t timeProps=GATT_PROP_WRITE;
 static uint8_t props=GATT_PROP_NOTIFY,dummy;
+#ifdef SOLIS_BLE_OTA
+static const uint8_t rxUUID[]={0x12,0x92,0xf8,0x32,0x3a,0xf8,0x45,0xa2,0x91,0x45,0xf7,0xcd,0x46,0x30,0x15,0x50};
+static uint8_t rxProps=GATT_PROP_READ|GATT_PROP_WRITE|GATT_PROP_WRITE_NO_RSP;
+#endif
 static gattAttribute_t attrs[]={
     {{2,primaryServiceUUID},GATT_PERMIT_READ,0,(uint8_t*)&type},
     {{2,characterUUID},GATT_PERMIT_READ,0,&props},
@@ -57,7 +64,11 @@ static gattAttribute_t attrs[]={
     {{2,characterUUID},GATT_PERMIT_READ,0,&timeProps},
     {{16,clockUUID},GATT_PERMIT_WRITE,0,&dummy},
     {{2,characterUUID},GATT_PERMIT_READ,0,&timeProps},
-    {{16,controlUUID},GATT_PERMIT_WRITE,0,&dummy}
+    {{16,controlUUID},GATT_PERMIT_WRITE,0,&dummy},
+#ifdef SOLIS_BLE_OTA
+    {{2,characterUUID},GATT_PERMIT_READ,0,&rxProps},
+    {{16,rxUUID},GATT_PERMIT_READ|GATT_PERMIT_WRITE,0,&dummy},
+#endif
 };
 inline void receive(const uint8_t *p,unsigned len){
     memcpy(inbox,p,len);
@@ -66,6 +77,15 @@ inline void receive(const uint8_t *p,unsigned len){
 }
 static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16_t offset,uint8_t){
     if(id!=link || !sharing)return ATT_ERR_WRITE_NOT_PERMITTED;
+#ifdef SOLIS_BLE_OTA
+    if(a==attrs+9){
+        if(offset || commands.ready || commands.next || !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY))
+            return ATT_ERR_WRITE_NOT_PERMITTED;
+        update::air::packet(v,n,millisNow());
+        return SUCCESS;
+    }
+    if(update::air::busy() && a!=attrs+3)return ATT_ERR_WRITE_NOT_PERMITTED;
+#endif
     if(a==attrs+7){
         if(offset || !(pd[4]&CONTROL_CAP) || !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY))
             return ATT_ERR_WRITE_NOT_PERMITTED;
@@ -87,7 +107,21 @@ static uint8_t write(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t n,uint16
     if(!r){clearCommands();part=5;dirty=true;}
     return r;
 }
+#ifdef SOLIS_BLE_OTA
+static uint8_t readOta(uint16_t id,gattAttribute_t *a,uint8_t *v,uint16_t *len,uint16_t off,uint16_t max,uint8_t){
+    if(id!=link || !sharing || a!=attrs+9 || !(GATTServApp_ReadCharCfg(id,ccc)&GATT_CLIENT_CFG_NOTIFY))
+        return ATT_ERR_READ_NOT_PERMITTED;
+    auto r=update::air::status(millisNow());
+    if(off>sizeof r)return ATT_ERR_INVALID_OFFSET;
+    *len=sizeof r-off;
+    if(*len>max)*len=max;
+    memcpy(v,reinterpret_cast<const uint8_t*>(&r)+off,*len);
+    return SUCCESS;
+}
+static gattServiceCBs_t callbacks={readOta,write,nullptr};
+#else
 static gattServiceCBs_t callbacks={nullptr,write,nullptr};
+#endif
 static void state(gapRole_States_t s,gapRoleEvent_t *e){
     advertising=(s&GAPROLE_STATE_ADV_MASK)==GAPROLE_ADVERTISING;
     if(!e)return;
@@ -98,6 +132,9 @@ static void state(gapRole_States_t s,gapRoleEvent_t *e){
     }else if(e->gap.opcode==GAP_LINK_TERMINATED_EVENT && e->linkTerminate.connectionHandle==link){
 #ifdef SOLIS_RX_APP
         lastDisconnect=e->linkTerminate.reason;
+#ifdef SOLIS_BLE_OTA
+        update::air::stop();
+#endif
 #endif
         GATTServApp_InitCharCfg(link,ccc);
         link=INVALID_CONNHANDLE;part=5;
@@ -155,6 +192,10 @@ static __attribute__((noinline)) void tick(uint32_t now,const uint8_t *frame,uin
         }
     }
     if(now-received>2600)sharing=false;
+#ifdef SOLIS_BLE_OTA
+    update::air::tick(now,sharing,link!=INVALID_CONNHANDLE &&
+        (GATTServApp_ReadCharCfg(link,ccc)&GATT_CLIENT_CFG_NOTIFY));
+#endif
     if(calendar[0] && (!sharing || link==INVALID_CONNHANDLE ||
        uint8_t(pd[3]-calendar[3])>1))setCalendar(nullptr);
     if(commands.next || commands.ready){
