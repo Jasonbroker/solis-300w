@@ -770,7 +770,9 @@ static void dismiss(void){
     prompt=NULL;
     upgrade_status=NULL;
 }
+#ifndef SOLIS_DEV_SLOT
 static void factory_bl_restart(void);
+#endif
 #include "developer_settings.inc"
 static void close_dialog_cb(lv_event_t *e){
     (void)e;
@@ -782,8 +784,8 @@ static void close_dialog_cb(lv_event_t *e){
 
 /* ---------- 固件升级触发 ---------- */
 restart_state_t solis_restart_state;
-// V7 factory IAP recognises its erased flag sector. Keep this operation
-// isolated from the Next BL journal and from the slot USB command handler.
+#ifndef SOLIS_DEV_SLOT
+// Only legacy standalone firmware may write the IAP flag.
 static __attribute__((noinline)) void factory_bl_restart(void){
     const uint32_t flag=0x0839E000u;
     flash_unlock();
@@ -794,12 +796,14 @@ static __attribute__((noinline)) void factory_bl_restart(void){
 #endif
     if(!ok){
         if(upgrade_status)lv_label_set_text(upgrade_status,
-            solis_tr("原厂升级标记写入失败","原廠升級標記寫入失敗","Factory request failed"));
+            solis_tr("无法写入升级请求","無法寫入升級請求","Update request failed"));
         return;
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
     NVIC_SystemReset();
 }
+
+#endif
 
 #ifdef SOLIS_DEV_SLOT
 bool solis_dev_ready;
@@ -1319,6 +1323,7 @@ void solis_bq_page(void){
 }
 #ifdef SOLIS_SIM
 #include <assert.h>
+#include "at32f435_437.h"
 static void tap_at(int x,int y){
     lv_obj_update_layout(lv_scr_act());
     lv_point_t point={x,y};
@@ -1335,8 +1340,8 @@ static void nav_tap(page_t index){
     if(page!=index && !prompt)abort();
 }
 static void tap_developer(int x,int content_y){
-    lv_obj_scroll_to_y(pane,content_y>304?lv_obj_get_scroll_y(pane)+lv_obj_get_scroll_bottom(pane):0,LV_ANIM_OFF);
-    tap_at(x,8+content_y-lv_obj_get_scroll_y(pane));
+    if(lv_obj_get_scroll_y(pane) || lv_obj_get_scroll_bottom(pane)>0)abort();
+    tap_at(x,8+content_y);
 }
 static void check_developer(void){
     extern unsigned sim_resets,sim_requests,sim_factory_erases;
@@ -1353,9 +1358,6 @@ static void check_developer(void){
     if(sim_config_saves!=saves+1 || !usb_upgrade_enabled(g_sys_config.reserved_bri[0]))abort();
     nav_tap(ADVANCED);nav_tap(DEVELOPER);
     snap("developer");snap("usb");
-    lv_obj_scroll_to_y(pane,lv_obj_get_scroll_bottom(pane),LV_ANIM_OFF);
-    snap("developer-more");
-    lv_obj_scroll_to_y(pane,0,LV_ANIM_OFF);
     sw=lv_obj_get_child(lv_obj_get_child(pane,0),2);
     if(!lv_obj_has_state(sw,LV_STATE_CHECKED))abort();
     lv_obj_clear_state(sw,LV_STATE_CHECKED);
@@ -1363,7 +1365,7 @@ static void check_developer(void){
     solis_balance_t b=solis_get_balance();
     if(sim_config_saves!=saves+2 || g_sys_config.reserved_bri[0]!=display_slot(b.blue,b.green,false))abort();
 
-    tap_developer(420,337);
+    tap_developer(420,257);
     if(!prompt || upgrade_status)abort();
     snap("about");
     tap_at(240,206);
@@ -1389,16 +1391,11 @@ static void check_developer(void){
        sim_requests!=requests || sim_factory_erases!=erases)abort();
     resets=sim_resets;
     dismiss();
-    const int restart_y=337;
+    const int restart_y=257;
 #else
     const int restart_y=113;
-    // A standalone build never owns the off-chip slot journal or another
-    // firmware's backup word. Do not overwrite an unknown retention value.
+    // The legacy action must leave unrelated backup words alone.
     ertc_bpr_data_write(ERTC_DT20,1234);
-    mark_next_request();
-    consume_next_request();
-    if(ertc_bpr_data_read(ERTC_DT20)!=1234)abort();
-    ertc_bpr_data_write(ERTC_DT20,0);
 #endif
     solis_restart_state=REBOOT_IDLE;
     tap_developer(195,restart_y);if(!prompt)abort();
@@ -1434,39 +1431,22 @@ static void check_developer(void){
     if(sim_requests!=requests+1 || sim_resets!=resets+1)abort();
     sim_request_ok=true;tap_at(320,202);
     if(sim_requests!=requests+2 || sim_resets!=resets+2)abort();
-#else
-    if(ertc_bpr_data_read(ERTC_DT20))abort();
-    tap_at(320,202);
-    if(sim_requests!=requests || sim_resets!=resets+2 ||
-       ertc_bpr_data_read(ERTC_DT20)!=SOLIS_NEXT_MARK)abort();
-    consume_next_request();
-    consume_next_request();
-    if(ertc_bpr_data_read(ERTC_DT20) || sim_resets!=resets+2)abort();
-#endif
     if(sim_factory_erases!=erases)abort();
     dismiss();
-
-    // Only an explicit, confirmed factory action may erase the IAP marker.
-    extern bool sim_erase_ok;
-    unsigned before_factory=sim_requests;
-    tap_developer(300,265);if(!prompt)abort();
-    snap("factory");tap_at(140,202);
-    if(prompt || sim_factory_erases!=erases || sim_resets!=resets+2)abort();
-    tap_developer(420,265);solis_restart_state=REBOOT_MPPT;
-    sim_erase_ok=false;tap_at(320,202);
-    if(sim_factory_erases!=erases+1 || sim_resets!=resets+2)abort();
-    tap_at(140,202);sim_erase_ok=true;
-    solis_restart_state=REBOOT_XT30;tap_developer(300,265);tap_at(320,202);
-    if(sim_factory_erases!=erases+2 || sim_resets!=resets+3 || sim_requests!=before_factory)abort();
-#ifndef SOLIS_DEV_SLOT
-    if(ertc_bpr_data_read(ERTC_DT20))abort();
-#endif
-    dismiss();
-#ifdef SOLIS_DEV_SLOT
-    // The same USB request that external XT30 blocks is allowed for the pack.
     solis_dev_ready=true;
     firmware_upgrade_trigger();
-    if(sim_requests!=before_factory+1 || sim_resets!=resets+4)abort();
+    if(sim_requests!=requests+3 || sim_resets!=resets+3 || sim_factory_erases!=erases)abort();
+#else
+    extern bool sim_erase_ok;
+    if(sim_factory_erases!=erases)abort();
+    sim_erase_ok=false;tap_at(320,202);
+    if(sim_factory_erases!=erases+1 || sim_resets!=resets+1)abort();
+    tap_at(140,202);sim_erase_ok=true;
+    tap_developer(300,185);tap_at(320,202);
+    if(sim_factory_erases!=erases+2 || sim_resets!=resets+2 || sim_requests!=requests)abort();
+    if(ertc_bpr_data_read(ERTC_DT20)!=1234)abort();
+    ertc_bpr_data_write(ERTC_DT20,0);
+    dismiss();
 #endif
     xt30_set_internal(previous_internal);
     solis_restart_state=REBOOT_IDLE;
@@ -1775,16 +1755,14 @@ void check_settings(void){
         nav_tap(POWER);snap("power-en");
         nav_tap(DEVELOPER);snap("developer-en");
         tap_developer(300,185);snap("upgrade-en");tap_at(140,202);
-        tap_developer(300,265);snap("factory-en");tap_at(140,202);
-        tap_developer(300,337);snap("about-en");tap_at(240,202);
+        tap_developer(350,257);snap("about-en");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,108);
         if(language_get()!=LANG_ZH_TW)abort();
         nav_tap(GENERAL);snap("display-tw");
         nav_tap(ADVANCED);tap_at(370,75);snap("internal-tw");tap_at(196,290);
         nav_tap(DEVELOPER);snap("developer-tw");
         tap_developer(300,185);snap("upgrade-tw");tap_at(140,202);
-        tap_developer(300,265);snap("factory-tw");tap_at(140,202);
-        tap_developer(300,337);snap("about-tw");tap_at(240,202);
+        tap_developer(350,257);snap("about-tw");tap_at(240,202);
         nav_tap(LANGUAGE);tap_at(200,30);
         if(language_get()!=LANG_ZH)abort();
     }

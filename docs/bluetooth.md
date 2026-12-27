@@ -68,7 +68,7 @@
 在 [v0.3.1-beta.1 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.1-beta.1) 下载 [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/APP.BIN)，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/SHA256SUMS) 核对文件。只有 APP.BIN 可以放进主板升级盘。下方两款蓝牙固件、离线网页和校验清单都不能放入。
 
 1. 确认主板使用原厂 BL，记录原设置。保持供电稳定，端口空载，关闭 DC 和 MPPT，用数据线把 **USB3** 接到电脑。
-2. 已有对应菜单的 Solis 用户，在「设置 → 开发者选项 → 重启进入原厂 BL」确认。使用原厂固件时按原厂升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
+2. 已有对应菜单的 Solis 用户，使用原厂布局时在「设置 → 开发者选项 → 重启进入 BL」确认，旧版本的按钮带「原厂」字样。使用原厂固件时按原厂升级说明进入升级盘模式。电脑出现 **LBDZ 300W** 且根目录有 **Ready.TXT** 后再继续。若看到 Next BL 或 A/B 分区选择，请停止。
 3. 在 Windows 上把 **APP.BIN** 单独复制到升级盘根目录一次，保留原文件名。macOS 请按 [PD300 原生工具说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.1-beta.1/tools/pd300/README.md) 先预检，避免用 Finder 拖放。保持供电，等待设备完成接收并重启，核对「关于」显示 **v0.3.1-beta.1+104**。遇到 Failed.TXT、写入错误或超时，停止操作，保留屏幕提示。
 
 

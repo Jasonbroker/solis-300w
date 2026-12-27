@@ -93,9 +93,10 @@ void check_meter_settings(void){
     tap_at(373,77);assert(changed() && xt30_draft && !xt30_internal());snap("meter-role");
     tap_at(192,291);assert(!changed() && !xt30_internal());
     nav_tap(DEVELOPER);snap("meter-dev");
-#if defined(SOLIS_SERVICES) && !defined(SOLIS_DEV_SLOT)
-    tap_at(250,258);snap("meter-about");tap_at(244,200);
-#endif
+    tap_developer(300,185);assert(prompt && upgrade_status);
+    snap("meter-bl");tap_at(140,202);
+    tap_developer(360,257);assert(prompt && !upgrade_status);
+    snap("meter-about");tap_at(244,200);
     nav_tap(BMS_PAGE);snap("meter-bms");check_bq();
     nav_tap(LANGUAGE);snap("meter-language");
     bg_selector_close_menu();
@@ -104,6 +105,9 @@ void check_meter_settings(void){
         bg_selector_open_menu();snap(i?"meter-display-tw":"meter-display-en");
         nav_tap(POWER);snap(i?"meter-power-tw":"meter-power-en");
         nav_tap(ADVANCED);snap(i?"meter-advanced-tw":"meter-advanced-en");
+        nav_tap(DEVELOPER);snap(i?"meter-dev-tw":"meter-dev-en");
+        tap_developer(300,185);assert(prompt && upgrade_status);
+        snap(i?"meter-bl-tw":"meter-bl-en");tap_at(140,202);
         nav_tap(BMS_PAGE);snap(i?"meter-bms-tw":"meter-bms-en");
         bg_selector_close_menu();
     }

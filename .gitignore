@@ -8,6 +8,8 @@ vendor/
 *.lib
 *.elf
 *.axf
+*.pem
+*.sdev
 *.map
 *.o
 

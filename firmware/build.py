@@ -1,4 +1,4 @@
-"""Build Solis for the V7 application slot, with optional developer tools."""
+"""Build the common PD300 APP. Default: service firmware for signed slot B."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -11,12 +11,23 @@ import sys
 import xml.etree.ElementTree as ET
 
 from prepare import linker_script, power_archive
+from loader import layout
+
+if not __debug__:
+    raise RuntimeError('Build verification requires Python assertions')
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--dev', action='store_true', help='Include RGB565 calibration and test chart')
-parser.add_argument('--power', choices=['vendor','beta'], default='vendor')
+flavor=parser.add_mutually_exclusive_group()
+flavor.add_argument('--dev',action='store_true',help='Same B app as release. Legacy standalone mode adds calibration.')
+flavor.add_argument('--release',action='store_true',help='Same signed slot and payload as development')
+parser.add_argument('--power',choices=['vendor','beta'])
 parser.add_argument('--core-dist', type=Path, help='Verified private build/dist package, beta only')
-parser.add_argument('--dev-slot', choices=['A','B'], help='BL2 development app only, see loader/build_loader.py')
+targets=parser.add_mutually_exclusive_group()
+targets.add_argument('--slot',choices=['A','B'],help='Service app slot (default B, A is for verified stable firmware only)')
+targets.add_argument('--dev-slot',choices=['A','B'],help='Historical low-level diagnostic build option')
+targets.add_argument('--legacy-factory',action='store_true',help='Explicit compatibility build for the original IAP at 0x08020000')
+parser.add_argument('--key',type=Path,help='Sign the common app with an external Ed25519 PEM')
+parser.add_argument('--out',type=Path,help='New directory for the signed slot file, signer.pub and SHA256SUMS')
 parser.add_argument('--trace-boot',action='store_true',help='Isolated slot B diagnostic build with startup stage labels')
 parser.add_argument('--sw1-probe',action='store_true',help='Next BL only: bounded SW1 port-read timing comparison')
 parser.add_argument('--sw1-trace',action='store_true',help='Next BL only: compare SW1 timing and sample the end of both port reads')
@@ -31,6 +42,30 @@ parser.add_argument('--bq-deadline',action='store_true',help='Next BL +55, time-
 parser.add_argument('--bq-profile',action='store_true',help='Next BL +54, profile individual SBS transfers')
 parser.add_argument('--scheduled',action='store_true',help='Beta +50 with independent sampling deadlines')
 args = parser.parse_args()
+if bool(args.key)!=bool(args.out):
+    parser.error('Use --key and --out together')
+if args.legacy_factory:
+    if args.key or args.release:
+        parser.error('Legacy IAP does not use a signed slot or the release target')
+    args.power=args.power or ('beta' if args.services else 'vendor')
+else:
+    if args.power=='vendor':
+        parser.error('Vendor power code requires --legacy-factory')
+    if args.dev_slot and (args.key or args.dev or args.release):
+        parser.error('Use --slot for service builds and signing')
+    args.power='beta'
+    if not args.dev_slot:
+        args.dev_slot=args.slot or layout.DEFAULT_SLOT
+        args.dev=False  # identical image regardless of the distribution channel
+        args.services=True
+        if os.getenv('SOLIS_LIAN_BINDING'):
+            parser.error('Unit-specific binding is prohibited in a shared image')
+    if args.key:
+        from loader.package_app import load_key, publish
+        args.out=args.out.resolve()
+        if args.out.exists():
+            parser.error('Choose a new output directory')
+        key=load_key(args.key)
 if args.services:
     args.bq_paced=True
 if args.bq_paced:
@@ -100,7 +135,7 @@ flags += ['-D'+s for s in project.find('.//Define').text.split(',')]
 flags += [f'-DSOLIS_DEV_MODE={int(args.dev)}']
 if args.dev_slot:
     slot=int(args.dev_slot=='B')
-    origin=(0x08200000 if slot else 0x08040000)+1024
+    origin=layout.vector(args.dev_slot)
     flags+=['-Iloader',f'-DSOLIS_DEV_SLOT={slot}']
 exclude = {'games_menu.c','power_waveform.c','battery_soc_ui.c','flip_clock.c'}
 sources = [Path('storage/journal.c'),Path('storage/worker.c')]
@@ -121,7 +156,7 @@ if len({s.name.lower() for s in sources}) != len(sources):
 
 template=startup/'linker/AT32F435xM_FLASH.ld'
 if args.dev_slot:
-    linker_script(template,out/'app.ld',origin=origin,length=0x19bc00, fast_ui=args.services)
+    linker_script(template,out/'app.ld',origin=origin,length=layout.SLOT_LEN-layout.HEADER, fast_ui=args.services)
     sources.extend([Path('loader/state.c'), Path('src/startup_stats.c')])
     if args.sw1_probe:
         flags.append('-DSOLIS_SW1_PROBE=1')
@@ -331,17 +366,17 @@ if args.dev_slot:
         if not {'__wrap_LCD_Init','slot_panel_begin','slot_panel_first_frame','LCD_GPIO_Init'}<=names:
             raise RuntimeError('Missing BL2 display handoff')
     import json
-    # Only the explicit factory panel action owns this literal. USB and
-    # normal Next BL updates must stay isolated from the legacy IAP flag.
-    factory = subprocess.check_output([prefix+'objdump','-d','--disassemble=factory_bl_restart',elf],text=True)
-    if ('developer_request' not in symbols or '0839e000' not in factory or
-        (out/'app.bin').read_bytes().count(bytes.fromhex('00e03908')) != 1):
-        raise RuntimeError('Factory flag must appear only in factory_bl_restart')
+    # A slot APP must use the journal for both panel and USB requests.
+    if ('developer_request' not in symbols or 'factory_bl_restart' in symbols or
+        bytes.fromhex('00e03908') in (out/'app.bin').read_bytes()):
+        raise RuntimeError('Unexpected legacy IAP flag or missing BL request')
     if args.dev_slot=='A':
         (out/'inputs.json').write_text(json.dumps(dict(cc=str(cc),cpu=cpu,
             flags=[f for f in flags if not f.startswith('-DSOLIS_DEV_SLOT')],
             objects=list(map(str,objects)),template=str(template),library=str(library))))
-    print('Verified BL2 slot',args.dev_slot,hex(origin))
+    print('Verified APP slot',args.dev_slot,hex(origin))
+    if args.key:
+        publish(key,args.dev_slot,(out/'app.bin').read_bytes(),args.out)
     sys.exit()
 dest = Path('SOLIS3' + ('-BETA' if beta else '') + ('-DEV' if args.dev else '') + '.BIN')
 if args.services:

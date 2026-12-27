@@ -60,11 +60,9 @@ light 通用·亮度与风扇
 advanced 高级·外部端口
 internal 高级·内置电源
 developer-off 开发者选项
-developer-more 开发者选项·下滚
 about 开发者·关于
-factory 开发者·原厂BL
 restart 开发者·普通重启
-upgrade 开发者·NextBL
+upgrade 开发者·BL
 bq BQ·电池管理
 bq-more BQ·已解锁
 bq-keypad BQ·数字键盘
@@ -140,9 +138,9 @@ function show(id,m=mode){
  ['port1','port2','dc','temperature'].forEach((key,i)=>hit(edges[i],225,edges[i+1]-edges[i],89,key));return;
  }
  const sections=['settings','themes','classic-styles','power','bq','advanced','language','developer-off'];
- if(apple || [...sections,'light','voltage','usb','internal','bq-more','themes-more','developer-more','settings-scrolled'].includes(id)){
+ if(apple || [...sections,'light','voltage','usb','internal','bq-more','themes-more','settings-scrolled'].includes(id)){
   hit(6,6,42,44,apple?applePages[3]:'home');
-  const top=id.endsWith('-scrolled')||['bq','bq-more','developer-off','developer-more','usb','language'].includes(id)?3:
+  const top=id.endsWith('-scrolled')||['bq','bq-more','developer-off','usb','language'].includes(id)?3:
     ['advanced','internal','voltage'].includes(id)?1:0;
   sections.forEach((key,i)=>{
    if(i>=top && i<top+5)hit(11,59+(i-top)*50,110,46,(apple && i<3)?applePages[i]:key);
@@ -172,12 +170,11 @@ function show(id,m=mode){
    hit(136,268,132,44,'advanced');
    if(id==='internal')hit(274,268,196,44,'internal-home');
   }
-  if(['developer-off','usb','developer-more'].includes(id)){
-   if(!bottom)hit(386,9,82,53,id==='usb'?'developer-off':'usb');
-   ['restart','upgrade','factory','about'].forEach((target,i)=>{
-    const y=[94,158,238,318][i]-(bottom?60:0);
-    if(y<312)hit(136,y,334,[54,70,70,54][i],target);
-   });
+  if(['developer-off','usb'].includes(id)){
+   hit(386,9,82,53,id==='usb'?'developer-off':'usb');
+   hit(136,94,334,54,'restart');
+   hit(136,158,334,70,'upgrade');
+   hit(136,238,334,54,'about');
   }
   return;
  }
@@ -202,7 +199,7 @@ function show(id,m=mode){
   hit(52,191,184,48,dialogs[id][0]);hit(244,191,184,48,dialogs[id][1]);return;
  }
  if(id==='unlock'){hit(0,0,56,44,'bq');hit(10,256,201,54,'bq-more');return}
- if(['upgrade','restart','factory','about'].includes(id)){hit(66,180,348,46,'developer-off');return}
+ if(['upgrade','restart','about'].includes(id)){hit(66,180,348,46,'developer-off');return}
  if(id.startsWith('bq')){
   const back={'bq-keypad':'bq0','bq-series':'bq0','bq-write':'bq-keypad','bq-reset':'bq4',
     'bq-flags':'bq8','bq-delay':'bq7','bq-decimal':'bq3','bq-verified':'bq0'}[id];
@@ -223,8 +220,7 @@ function show(id,m=mode){
  if(id==='dc'||id==='output')hit(244,52,226,50,id==='dc'?'dc-confirm':'dc');
 }
 const pairs=[['settings','settings-scrolled'],['apple-settings','apple-scrolled'],
- ['apple-night-settings','apple-night-scrolled'],['power','voltage'],['themes','themes-more'],
- ['usb','developer-more'],['developer-off','developer-more']];
+ ['apple-night-settings','apple-night-scrolled'],['power','voltage'],['themes','themes-more']];
 function scrollPane(up){
  const pair=pairs.find(p=>p.includes(page));
  if(pair)show(pair[up?0:1]);

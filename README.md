@@ -1,5 +1,7 @@
 # Solis 300W
 
+> **当前源码 v0.3.1-beta.1+105**　[常驻单 BL U02、构建和升级](bootloader/README.md)。开发和发布共用一份 B 区签名包 `slot-B.sdev`，USB 直传和 U 盘均使用该文件。下列 +104 等已发布文件仍保留各自的原布局要求。
+
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用，适用于 480 × 320 RGB565 屏幕。
 
 [PD300W 产品介绍](https://jasonbroker.github.io/LBDZ-300w/) · **[使用指南](docs/README.md)** · [模块安装与接线](docs/bluetooth.md#wiring) · [微信小程序与升级](wechat/README.md)
@@ -101,19 +103,19 @@ python3 swatches.py
 
 以上命令检查经典界面。要复现发布版的 238 个仪表盘与设置画面，安装 Node.js 后在 `firmware` 运行 `python3 sim.py --public-panel` 和 `python3 ../docs/feature/capture.py`。打开本地的 `preview.html` 和 `preview/swatches.html` 查看开发版交互示意与配色。经典界面测试帧在 `build/host/release/preview/`。
 
-将 arm-none-eabi-gcc 所在目录加到 PATH。在 firmware 目录下按需执行以下命令。
+将 arm-none-eabi-gcc 所在目录加到 PATH。以下命令在 `firmware` 目录执行。使用签名功能还需安装 `cryptography`，使用 USB 直传还需 `pyusb` 和系统 libusb。
 
-| 命令 | 宏 | 本地输出 | 版本或配色 |
-| --- | --- | --- | --- |
-| `python3 build.py` | `SOLIS_DEV_MODE=0` | `SOLIS3.BIN` | 经典八套，苹果风格两套 |
-| `python3 build.py --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
-| `python3 build.py --power beta --services` | `SOLIS_SERVICES=1` | `build/beta-services-release/publish/APP.BIN` | v0.3.1-beta.1+104（原厂 BL） |
-| `python3 build.py --power beta` | `SOLIS_DEV_MODE=0` | `SOLIS3-BETA.BIN` | 经典八套，苹果风格两套 |
-| `python3 build.py --power beta --dev` | `SOLIS_DEV_MODE=1` | `SOLIS3-BETA-DEV.BIN` | 额外开放校色、白卡和实拍色卡 |
+| 命令 | 用途 | 输出 |
+| --- | --- | --- |
+| `python3 build.py` | 编译当前服务版，默认 B | `build/loader/B/app.bin`，无签名，仅供验证 |
+| `python3 build.py --key "$KEY" --out "$OUT"` | 统一开发与发布，`--dev` 和 `--release` 等价 | `$OUT/slot-B.sdev`、公钥及 SHA-256 清单 |
+| `python3 build.py --slot A` | 离线检查稳定区布局 | `build/loader/A/app.bin` |
+| `python3 ../bootloader/build.py --serial "$SERIAL" --public-key "$PUB" --out "$BL_OUT"` | 单独构建 U02 | `$BL_OUT/Next-BL-U02-08001000.bin` |
+| `python3 build.py --legacy-factory --services` | 明确为未迁移的原厂 BL 设备构建兼容包 | `build/beta-services-release/publish/APP.BIN` |
 
-复现 **v0.3.1-beta.1+104** 时请检出 `v0.3.1-beta.1` 并运行 `python3 build.py --power beta --services`。这里的 `beta` 选择随仓库提供的 Power Core 混淆静态库，两条发布线共用同一构建方式。构建仍需要 OpenPt 工程的启动文件、驱动和头文件。省略全部参数构建的是 v0.2.2 原厂库版，仅加 `--power beta` 则构建旧版 +44。可用 `--core-dist <目录>` 指定独立构建的依赖包。构建脚本校验包内文件、公开接口和实际链接的库，校验失败即停止。
+默认 B 区签名头在 `0x08200000`，向量表在 `0x08200400`。A 区保留稳定回退。不要向 U02 设备发送旧布局 `APP.BIN` 或把 BL 文件用作应用。设置只显示「重启进入 BL」。[单 BL 说明](bootloader/README.md)包含一条命令自动刷 B、KEY0 驻留和离线回归测试。构建命令不连接硬件。
 
-**公开主板固件是适配原厂 BL 的普通 `APP.BIN`，无需安装 Next BL。** `--dev` 只开校色工具，默认关闭，定义见 [solis.h](firmware/src/solis.h)。[Next BL 和 A/B 分区应用](docs/dev-loader.md) 仅用于内部开发测试，通过独立入口构建。构建脚本只生成和校验本地文件，不写设备。构建前请核对[版本和已知限制](docs/engineering.md)。
+复现历史公开版 **v0.3.1-beta.1+104** 请在对应的 `v0.3.1-beta.1` 标签运行当时的 `python3 build.py --power beta --services`。当前源码的旧版原厂库和校色功能用 `--legacy-factory` 和 `--legacy-factory --dev` 显式选择。构建依赖 OpenPt SDK，`--core-dist` 可指向独立校验的 Power Core 包。参见[版本和已知限制](docs/engineering.md)。
 
 在 `firmware` 下执行 `bash ch582/build.sh` 生成 `ch582/build/host-phone.bin`，发布时命名为 `CH582F-PD300-v14.bin`。两端都构建后，安装 Unicorn、pyelftools、cryptography 和 Node.js，执行 `python3 loader/test_factory.py` 做离线联调。见[小板构建说明](firmware/ch582/README.md)。
 
