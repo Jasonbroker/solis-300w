@@ -76,6 +76,7 @@ def font_header(path, name, chars):
     if len(pixels) > 65535:
         raise ValueError(f"{name}: glyph offsets exceed uint16_t")
     rows = ",\n".join(",".join(map(str, pixels[i:i+32])) for i in range(0, len(pixels), 32))
+    base = "solis_number_36" if name == "montserrat_36" else "lv_font_" + name
     return f"""
 static const uint8_t pixels_{name}[] = {{
 {rows}
@@ -86,14 +87,17 @@ static const home_masks_t masks_{name} = {{
 static const lv_font_t home_{name} = {{
     .get_glyph_dsc = home_dsc, .get_glyph_bitmap = home_bitmap,
     .line_height = {line_height}, .base_line = {field('base_line')},
-    .dsc = &masks_{name}, .fallback = &lv_font_{name}
+    .dsc = &masks_{name}, .fallback = &{base}
 }};
 """
 
 
-def write_home_fonts(sdk, destination):
+def write_home_fonts(sdk, destination, *, panel=False):
     lvgl = sdk / "LVGL"
     headers = []
+    if panel:
+        from fonts.compact import compact_fonts
+        headers.append(compact_fonts(lvgl))
     for name, chars in SUBSETS.items():
         root = "src/generated/guider_fonts" if name.startswith("OPPO") else "GUI/lvgl/src/font"
         headers.append(font_header(lvgl / root / f"lv_font_{name}.c", name, chars))

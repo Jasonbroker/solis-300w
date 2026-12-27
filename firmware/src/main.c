@@ -667,7 +667,7 @@ void task_lvgl_gui_func(void *pvParameters)
             if(s_pwoff_lbl == NULL)
             {
                 s_pwoff_lbl = lv_label_create(lv_layer_top());
-                lv_obj_set_style_text_font(s_pwoff_lbl, &lv_font_SourceHanSerifSC_Regular_20, 0);
+                lv_obj_set_style_text_font(s_pwoff_lbl, &solis_countdown_20, 0);
                 lv_obj_set_style_text_color(s_pwoff_lbl, sol(DANGER), 0);
                 lv_obj_align(s_pwoff_lbl, LV_ALIGN_TOP_MID, 0, 50);
             }
@@ -675,7 +675,7 @@ void task_lvgl_gui_func(void *pvParameters)
             {
                 char buf[32];
                 s_pwoff_disp_sec = left_sec;
-                snprintf(buf, sizeof(buf), "%u\xE7\xA7\x92\xE6\x96\xAD\xE7\x94\xB5 \xE7\x82\xB9\xE5\xB1\x8F\xE5\x8F\x96\xE6\xB6\x88", (unsigned)left_sec);
+                snprintf(buf, sizeof(buf), SOLIS_COUNTDOWN_FORMAT, (unsigned)left_sec);
                 lv_label_set_text(s_pwoff_lbl, buf);
             }
         }

@@ -1,7 +1,7 @@
 #pragma once
 #if defined(SOLIS_SERVICES) || (defined(SOLIS_SIM) && defined(SOLIS_DEV_SLOT))
 #define SOLIS_PANEL 1
-#define SOLIS_BUILD_NUMBER 105
+#define SOLIS_BUILD_NUMBER 106
 #define SOLIS_STRINGIFY_INNER(x) #x
 #define SOLIS_STRINGIFY(x) SOLIS_STRINGIFY_INNER(x)
 #define SOLIS_APP_VERSION "v0.3.1-beta.1+" SOLIS_STRINGIFY(SOLIS_BUILD_NUMBER)
@@ -44,6 +44,8 @@
 #include "lvgl.h"
 #include <string.h>
 
+#define SOLIS_COUNTDOWN_FORMAT "%u秒断电 点屏取消"
+
 // LVGL 8 frees the previous string and invalidates even identical text.
 static inline void home_text(lv_obj_t *label,const char *text){
     const char *old=lv_label_get_text(label);
@@ -76,6 +78,13 @@ LV_FONT_DECLARE(meter_24);
 LV_FONT_DECLARE(meter_28);
 LV_FONT_DECLARE(meter_32);
 LV_FONT_DECLARE(meter_36);
+// Fixed-purpose subsets. Other text needs a general-purpose font.
+LV_FONT_DECLARE(solis_countdown_20);
+LV_FONT_DECLARE(solis_number_36);
+#else
+LV_FONT_DECLARE(lv_font_SourceHanSerifSC_Regular_20);
+#define solis_countdown_20 lv_font_SourceHanSerifSC_Regular_20
+#define solis_number_36 lv_font_montserrat_36
 #endif
 #include "ui/style.h"
 void solis_soc(unsigned n);
@@ -86,7 +95,6 @@ void settings_btn_cb(lv_event_t *e);
 void solis_bq_mount(lv_obj_t *pane);
 void solis_bq_leave(void);
 void solis_bq_page(void);
-LV_FONT_DECLARE(lv_font_SourceHanSerifSC_Regular_20);
 LV_FONT_DECLARE(lv_font_OPPO_16);
 LV_FONT_DECLARE(lv_font_OPPO_12);
 

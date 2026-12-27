@@ -6,7 +6,6 @@
 #include "solis.h"
 #include "sys_config.h"
 #include "xt30.h"
-void lv_fs_fatfs_init(void){}
 
 static lv_color_t pix[480*320],buf[480*40];
 static unsigned pixels_sent,flushes;
@@ -87,6 +86,7 @@ static void bench_home(void){
 }
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
 #ifdef SOLIS_PANEL
+#include "compact_fonts.inc"
 static void check_incident_ui(void);static void check_energy_ui(void);
 static void check_report_variants(void);
 static void check_bus_ui(void);
@@ -103,7 +103,12 @@ int main(int argc,char **argv){
  }
  if(argc==6)g_sys_config.reserved_bri[0]=strtoul(argv[3],NULL,0);
  if(argc>=3)g_sys_config.reserved_future[16]=strtoul(argv[1],NULL,0);
- lv_init();lv_disp_draw_buf_t db;
+ lv_init();
+ if(lv_fs_get_drv('S'))abort();
+#ifdef SOLIS_PANEL
+ if(argc==2 && !strcmp(argv[1],"--meter"))check_compact_fonts();
+#endif
+ lv_disp_draw_buf_t db;
 #ifdef SOLIS_DEV_SLOT
  lv_disp_draw_buf_init(&db,buf,NULL,SLICE_PIXELS);
 #else

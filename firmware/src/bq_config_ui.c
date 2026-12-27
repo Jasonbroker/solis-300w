@@ -107,7 +107,7 @@ static const lv_font_t *font(int n){
     case 16:return &cfg16_font;
     case 20:return &cfg20_font;
     case 24:return &lv_font_montserrat_24;
-    case 36:return &lv_font_montserrat_36;
+    case 36:return &solis_number_36;
     default:return &lv_font_montserrat_16;
     }
 }

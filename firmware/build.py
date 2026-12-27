@@ -198,7 +198,8 @@ if beta:
         flags.append('-I'+str(mono))
         sources.extend([mono/'monocypher.c',mono/'optional/monocypher-ed25519.c',Path('service/phone_settings.c')])
         variant='power-core-services'
-        flags.extend(['-DSOLIS_SERVICES=1','-Iservice'])
+        flags.extend(['-DSOLIS_SERVICES=1','-Iservice',
+                      '-Iplatform','-DLV_CONF_PATH=solis_lv_conf.h'])
         sources.extend([Path('src/bms_link.c'),Path('src/wall_clock.c'),Path('service/acquisition.c'),Path('service/xt30_counter.c'),Path('service/subscriptions.c'),Path('service/channel_limits.c'),Path('service/port_settings.c'),Path('service/incidents.c'),Path('service/energy_log.c')])
     library = beta_library(package or root/'deps'/variant, mdk.parent/'api', prefix, args.scheduled, args.bq_profile, args.bq_paced, args.services)
     if args.scheduled:
@@ -216,7 +217,7 @@ else:
     power_archive(mdk/'power_mgr.lib', out, prefix+'ar')
     library = out/'power.a'
 write_icons(out/'home_icons.h')
-write_home_fonts(sdk/'LBDZ_APP_300W', out / 'home_fonts.h')
+write_home_fonts(sdk/'LBDZ_APP_300W', out / 'home_fonts.h', panel=args.services)
 subprocess.run(['python3','theme_font.py',out/'picker_font.h']+(['--panel'] if args.services else []),check=True)
 subprocess.run([sys.executable,'fit565.py',out/'palette565.h'],check=True)
 
@@ -334,6 +335,19 @@ subprocess.run([prefix+'size',elf],check=True)
 subprocess.run([prefix+'objcopy','-O','binary',elf,out/'app.bin'],check=True)
 subprocess.run([sys.executable,'platform/verify.py',out]+([args.dev_slot] if args.dev_slot else []),check=True)
 symbols = subprocess.check_output([prefix+'nm',elf],text=True)
+names={line.split()[-1] for line in symbols.splitlines() if line.split()}
+if args.services:
+    # Check the linked image, not the list of files compiled from the SDK.
+    unwanted = names & {'lv_fs_fatfs_init', 'ff_oem2uni', 'ff_uni2oem', 'oem2uni936', 'uni2oem936',
+                        'lv_font_SourceHanSerifSC_Regular_20', 'lv_font_montserrat_36'}
+    if unwanted:
+        raise RuntimeError(f'Full SDK resources linked into the app: {sorted(unwanted)}')
+    if not {'solis_countdown_20','solis_number_36','journal_append','spi_flash_read','spi_flash_write'} <= names:
+        raise RuntimeError('Missing compact fonts or SPI archive support')
+if args.dev_slot:
+    used=layout.HEADER+(out/'app.bin').stat().st_size
+    print(f'Slot {args.dev_slot} including header: {used}/{layout.SLOT_LEN} bytes, '
+          f'{layout.SLOT_LEN-used} bytes free ({(layout.SLOT_LEN-used)/1024:.2f} KiB)')
 excluded = ['cdc_msc_class_handler','msc_disk_write','hid_iap_class_handler','games_menu',
             'icon_settings_games','lang_games','setup_scr_screen_', 'ui_interact_init',
             'bg_selector_set_target','battery_soc_ui_init','power_waveform_init','flip_clock_init']
@@ -349,17 +363,16 @@ uses_core = 'libsolis_power.a(spc.o)' in link
 uses_vendor = 'power.a(' in link.replace('libsolis_power.a(', '')
 if (uses_vendor, uses_core) != (not beta, beta):
     raise RuntimeError('Wrong or mixed power library')
-if args.bus_profile and not {'bus_switch','__wrap_i2c_transmit_set','__wrap_i2c_data_send'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+if args.bus_profile and not {'bus_switch','__wrap_i2c_transmit_set','__wrap_i2c_data_send'} <= names:
     raise RuntimeError('Missing bus instrumentation')
-if args.sw1_guard and not {'__wrap_i2c_memory_read_dma','solis_guard_flag_get'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+if args.sw1_guard and not {'__wrap_i2c_memory_read_dma','solis_guard_flag_get'} <= names:
     raise RuntimeError('Missing bounded SW1 scheduling hooks')
-if args.bq_deadline and not {'solis_bq_wait_flag','solis_bq_wait_end'} <= {line.split()[-1] for line in symbols.splitlines() if line.split()}:
+if args.bq_deadline and not {'solis_bq_wait_flag','solis_bq_wait_end'} <= names:
     raise RuntimeError('Missing BQ wait hooks')
 if 'app_uid_verify_check' not in symbols:
     raise RuntimeError('Missing board verification')
 if args.dev_slot:
     if not args.trace_boot:
-        names={line.split()[-1] for line in symbols.splitlines() if line.split()}
         if names & {'SystemInit','wk_system_clock_config','crm_reset','trace_boot'} or not {
             '__wrap_SystemInit','__wrap_wk_system_clock_config'}<=names:
             raise RuntimeError('Unexpected BL2 clock startup')
@@ -380,7 +393,6 @@ if args.dev_slot:
     sys.exit()
 dest = Path('SOLIS3' + ('-BETA' if beta else '') + ('-DEV' if args.dev else '') + '.BIN')
 if args.services:
-    names={line.split()[-1] for line in symbols.splitlines() if line.split()}
     if not {'SystemInit','wk_system_clock_config','LCD_Init','bt_poll','phone_poll',
             '__wrap_i2c_wait_end','__wrap_i2c_err_irq_handler'} <= names or names & {
             'slot_panel_begin','__wrap_SystemInit','developer_request','receiver_service','startup_page'}:

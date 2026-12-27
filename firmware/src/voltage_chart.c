@@ -18,8 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-LV_FONT_DECLARE(lv_font_SourceHanSerifSC_Regular_20);
-
 vc_state_t g_vc_state;
 extern INA226 ina226_dev;
 

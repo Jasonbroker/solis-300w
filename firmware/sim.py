@@ -27,15 +27,17 @@ elif slot:out=out/('next-'+slot)
 out.mkdir(parents=True,exist_ok=True)
 fonts=root/'LVGL/src/generated/guider_fonts'
 files=[*lv.glob('src/**/*.c'),*fonts.glob('lv_font_OPPO_*.c'),fonts/'lv_font_CJK_10.c']
-files=[f for f in files if f.name!='lv_fs_fatfs.c'];flags=['clang','-DSIM','-O1','-w','-DLV_CONF_INCLUDE_SIMPLE','-I'+str(lv),'-I'+str(lv.parent),'-I'+str(lv/'src'),'-I'+str(root/'LVGL/src/custom'),'-I'+str(root/'src')]
+flags=['clang','-DSIM','-O1','-w','-DLV_CONF_INCLUDE_SIMPLE','-I'+str(lv),'-I'+str(lv.parent),'-I'+str(lv/'src'),'-I'+str(root/'LVGL/src/custom'),'-I'+str(root/'src')]
+flags+=['-Iplatform','-DLV_CONF_PATH=solis_lv_conf.h']
+config_time=max(p.stat().st_mtime for p in (Path(__file__),v/'platform/solis_lv_conf.h',lv/'lv_conf.h'))
 def compile(f):
  obj=out/(f.name+'.o')
- if not obj.exists() or obj.stat().st_mtime<f.stat().st_mtime:
+ if not obj.exists() or obj.stat().st_mtime<max(config_time,f.stat().st_mtime):
   sp.run([*flags,'-c',str(f),'-o',str(obj)],check=True)
  return str(obj)
 with cf.ThreadPoolExecutor(8) as pool: objs=list(pool.map(compile,files))
 write_icons(out/'home_icons.h')
-write_home_fonts(root, out / 'home_fonts.h')
+write_home_fonts(root, out / 'home_fonts.h', panel=bool(slot))
 sp.run(['python3',str(v/'theme_font.py'),str(out/'picker_font.h')]+(['--panel'] if slot else []),check=True)
 sp.run(['python3',str(v/'fit565.py'),str(out/'palette565.h')],check=True)
 flags+=['-I'+str(out),'-include',str(v/'sim'/'common.h'),'-DSOLIS_SIM','-I'+str(v/'src'),'-I'+str(v/'sim'),'-include','input_ctrl.h','-Wno-implicit-function-declaration','-Wno-int-conversion']
