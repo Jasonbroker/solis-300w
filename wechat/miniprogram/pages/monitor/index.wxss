@@ -27,18 +27,20 @@ button::after {border:0}
 .heroBase {border-top:1px solid rgba(217,255,230,.18);padding-top:22rpx;color:#e3f5ed;font-size:26rpx}
 .panel {border-radius:30rpx;background:#fff;padding:30rpx;margin-top:22rpx}
 .heading {font-size:32rpx;font-weight:650}
-.ports {padding-bottom:8rpx}
-.port {height:101rpx;border-bottom:1px solid #eef2f0}
-.ports .line {padding-bottom:12rpx}
-.port:last-child {border:0}
-.portName {font-size:28rpx;width:94rpx;font-weight:600}
-.badge {font-size:22rpx;padding:4rpx 12rpx;border-radius:10rpx}
-.in {background:#e2f5ea;color:#12684b}
-.out {background:#e7f0ff;color:#325f96}
-.idle {background:#eef2f1;color:#637471}
-.detail {margin-left:26rpx;font-size:23rpx;line-height:1.45}
-.detail .quiet {font-size:22rpx}
-.power {margin-left:auto;font-size:33rpx;font-weight:600}
+.ports {padding:22rpx 26rpx 8rpx}
+.portGrid {display:flex;flex-wrap:wrap;margin-top:10rpx}
+.port {width:50%;min-height:102rpx;display:flex;flex-direction:column;justify-content:center;padding:12rpx 0;border:0 solid #e4ece9}
+.port:nth-child(odd) {padding-right:22rpx}
+.port:nth-child(even) {padding-left:22rpx;border-left-width:1px}
+.port:nth-child(n+3) {border-top-width:1px}
+.portTop,.detail {flex-wrap:wrap;line-height:1.35}
+.portName {font-size:27rpx;font-weight:600}
+.direction {font-size:22rpx;margin-left:12rpx;font-weight:500}
+.in {color:#12684b}
+.out {color:#325f96}
+.idle {color:#637471}
+.detail {font-size:22rpx;margin-top:4rpx}
+.power {margin-left:auto;font-size:31rpx;font-weight:600}
 .small {font-size:24rpx;font-weight:400;color:#53706c}
 .strong,.flag {font-weight:600;color:#16735c}
 .cells {display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:10rpx}
@@ -99,9 +101,9 @@ button::after {border:0}
   .link,.strong,.flag,.selected {color:#6fdfbb}
   .notice {color:#ffc480}
   .tabs,.peer,.port,.info .line {border-color:#2b393a}
-  .in {background:#163c32;color:#89e9bd}
-  .out {background:#1c344c;color:#a1d1ff}
-  .idle {background:#293638;color:#b6c8c6}
+  .in {color:#89e9bd}
+  .out {color:#a1d1ff}
+  .idle {color:#b6c8c6}
   .action {background:#62cdae;color:#082922}
   .pale {background:#1e3933;color:#93e4c9}
   .rail {background:#304340}

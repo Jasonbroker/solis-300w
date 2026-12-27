@@ -56,14 +56,17 @@
       </view>
       <view class="panel ports">
         <view class="line"><text class="heading">端口状态</text><text class="quiet">DC {{reading.dc}}　MPPT {{reading.mppt}}</text></view>
-        <view wx:for="{{reading.ports}}" wx:key="name" class="row port" bindtap="portTap" data-index="{{index}}">
-          <view class="portName">{{item.name}}<text wx:if="{{index<3}}" class="chevron"> ›</text></view>
-          <text class="badge {{item.tone}}">{{item.state}}</text>
-          <view class="detail">
-            <view>{{item.protocol}}</view>
-            <view class="quiet" wx:if="{{item.volts!=='—'}}">{{item.volts}} V · {{item.amps}} A</view>
+        <view class="portGrid">
+          <view wx:for="{{reading.ports}}" wx:key="name" class="port" bindtap="portTap" data-index="{{index}}">
+            <view class="line portTop">
+              <text class="portName">{{item.name}}<text wx:if="{{index<3}}" class="chevron"> ›</text></text>
+              <text class="direction {{item.tone}}">{{item.state}}</text>
+              <text wx:if="{{item.watts!=='—'}}" class="power">{{item.watts}}<text class="small"> W</text></text>
+            </view>
+            <view wx:if="{{item.volts!=='—'}}" class="line detail quiet">
+              <text>{{item.protocol}}</text><text>{{item.volts}} V · {{item.amps}} A</text>
+            </view>
           </view>
-          <view class="power">{{item.watts}}<text class="small" wx:if="{{item.watts!=='—'}}"> W</text></view>
         </view>
       </view>
       <view class="panel" wx:if="{{reading.pack}}">
