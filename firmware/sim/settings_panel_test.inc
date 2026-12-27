@@ -1,3 +1,14 @@
+#ifdef SOLIS_SERVICES
+// Match the simulated six-cell pack when exercising the public settings code.
+void acquisition_copy(unsigned dev,acq_snapshot *out){
+    assert(dev==GAUGE);
+    memset(out,0,sizeof *out);
+    out->valid=BQ_CELLS_MV|BQ_VOLTS;
+    out->last_ms[16]=out->last_ms[17]=xTaskGetTickCount();
+    out->value.gauge.mv=23640;
+    for(int i=0;i<6;i++)out->value.gauge.cells[i]=g_bq_cell_mv[i];
+}
+#endif
 static void pick_dd(lv_obj_t *o,int value){
     lv_dropdown_set_selected(o,value);lv_event_send(o,LV_EVENT_VALUE_CHANGED,NULL);
 }
@@ -82,6 +93,9 @@ void check_meter_settings(void){
     tap_at(373,77);assert(changed() && xt30_draft && !xt30_internal());snap("meter-role");
     tap_at(192,291);assert(!changed() && !xt30_internal());
     nav_tap(DEVELOPER);snap("meter-dev");
+#if defined(SOLIS_SERVICES) && !defined(SOLIS_DEV_SLOT)
+    tap_at(250,258);snap("meter-about");tap_at(244,200);
+#endif
     nav_tap(BMS_PAGE);snap("meter-bms");check_bq();
     nav_tap(LANGUAGE);snap("meter-language");
     bg_selector_close_menu();

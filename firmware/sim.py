@@ -5,8 +5,15 @@ import subprocess as sp,os,argparse
 parser=argparse.ArgumentParser()
 parser.add_argument('--next',choices=['A','B'],help='Run Next BL slot UI instead of regular and calibration modes')
 parser.add_argument('--panel-only',action='store_true',help='Iterate the service UI without running the compatibility suite')
+parser.add_argument('--public-panel', action='store_true',
+                    help='Run the dashboard scenarios with the public factory-BL settings screen')
 args=parser.parse_args()
-slot=args.next
+if args.public_panel and args.next:
+    parser.error('--public-panel and --next are mutually exclusive')
+# The service fixtures use a simulated slot. The public settings translation
+# unit below must have the same build switches as the downloadable APP.BIN.
+slot='B' if args.public_panel else args.next
+if args.public_panel:args.panel_only=True
 if args.panel_only and not slot:parser.error('--panel-only requires --next')
 v=Path(__file__).resolve().parent
 os.chdir(v)
@@ -15,7 +22,8 @@ root=Path(os.environ.get("SOLIS_SDK",Path.home()/"Downloads/LBDZ_300W_APP_OpenPt
 if not root.is_dir(): raise SystemExit("Set SOLIS_SDK to LBDZ_300W_APP_OpenPt")
 lv=root/'LVGL/GUI/lvgl'
 out=v/'build/host'
-if slot:out=out/('next-'+slot)
+if args.public_panel:out=out/'public'
+elif slot:out=out/('next-'+slot)
 out.mkdir(parents=True,exist_ok=True)
 fonts=root/'LVGL/src/generated/guider_fonts'
 files=[*lv.glob('src/**/*.c'),*fonts.glob('lv_font_OPPO_*.c'),fonts/'lv_font_CJK_10.c']
@@ -40,6 +48,13 @@ if slot:
  flags.append('-I'+str(mono))
  files.extend([v/'service/channel_limits.c',v/'service/port_settings.c',v/'service/incidents.c',v/'service/energy_log.c',v/'service/xt30_counter.c'])
  flags+=['-I'+str(v/'service'),'-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
+if args.public_panel:
+    settings = v/'src/bg_selector.c'
+    files.remove(settings)
+    obj = out/'public-settings.o'
+    public_flags = [f for f in flags if not f.startswith('-DSOLIS_DEV_SLOT=')]
+    sp.run([*public_flags,'-DSOLIS_SERVICES=1','-DSOLIS_DEV_MODE=0','-c',str(settings),'-o',str(obj)],check=True)
+    objs.append(str(obj))
 for dev in ((0,) if slot else (0,1)):
  work=v if dev else out/'release'
  (work/'preview').mkdir(parents=True,exist_ok=True)

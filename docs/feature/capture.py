@@ -7,7 +7,7 @@ import sys
 from PIL import Image
 
 here = Path(__file__).resolve().parent
-binary = here.parents[1] / 'firmware/build/host/next-B/sim-release'
+binary = here.parents[1] / 'firmware/build/host/public/sim-release'
 catalog = (here / 'index.html').read_text().split('<script>', 1)[1].split('const $=', 1)[0]
 ids = check_output(['node', '-'], input=catalog + '\nconsole.log([...pages.keys()].join(" "))',
                    text=True).split()
