@@ -2,6 +2,10 @@
 
 基于狼兵电子 DIY PD 300W 模块的非官方 LVGL 应用，适用于 480 × 320 RGB565 屏幕。
 
+[PD300W 产品介绍](https://jasonbroker.github.io/LBDZ-300w/) · **[使用指南](docs/README.md)** · [模块安装与接线](docs/bluetooth.md#wiring) · [微信小程序与升级](wechat/README.md)
+
+当前为 `v0.3.0-beta` 开发分支，包含Solis 小程序 1.4.2 体验版的双列端口和 CH582 分区升级功能。复现发布版本请使用[对应标签](https://github.com/Jasonbroker/solis-300w/tags)。
+
 **[Solis v0.3.0-beta.9+103 · 仪表盘、停充排查和用电记录](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9)**　[在线点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/) · [功能和下载](https://jasonbroker.github.io/LBDZ-300w/firmware.html) · [正式版 v0.2.2](https://github.com/Jasonbroker/solis-300w/releases/latest)
 
 > 主板 `APP.BIN` 仅适用于原厂 BL。已装 Next BL 请勿刷入。已有 CH582F 独立版 v14 或 ESP32-C3 v16 的用户只需更新主板。仪表盘、用电记录和端口诊断无需蓝牙模块。
@@ -15,7 +19,7 @@
 
 [更新说明](docs/releases/v0.3.0-beta.9.md) · [仪表盘与用电记录](docs/dashboard.md) · [SW6306 功能清单](docs/sw6306.md) · [面板设计与测试](docs/panel-review.md) · [离线演示入口](docs/feature/index.html)
 
-**微信端口设置**　Solis 1.4.0 + 主板 Beta 9 +103 + CH582F v14 或 ESP32-C3 v16。旧模块仍能监测，使用控制需升级对应模块。[绑定与设置教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control)
+**微信端口设置**　使用 Solis 1.4.0 或兼容版本，配合主板 Beta 8 +100 或 Beta 9 +103，以及 CH582F 独立版 v14 或 ESP32-C3 v16。旧模块仍能监测，使用控制需升级对应模块。[绑定与设置教程](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control)
 
 - 三路 USB 分别设置输入、输出功率，支持协议自动或手动 IBUS 限流、单路 IBAT 充放电限流、小电流模式。
 - USB1、USB2 可切换 PD、PPS、UFCS、SCP-L、SCP-H。USB3 与 DC 共用通道。首次绑定在机身核对配对码，修改时在微信确认，写入后核对回读。

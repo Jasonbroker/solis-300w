@@ -1,4 +1,4 @@
-# 产品与交互 · v0.3.0-beta.2+40
+# 经典界面与交互 · 历史版本 v0.3.0-beta.2+40
 
 > [Beta 9 仪表盘与用电记录](dashboard.md) · [更新说明](releases/v0.3.0-beta.9.md) · [在线点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/)。下文保留经典界面及历史版本示例。
 

@@ -61,7 +61,7 @@
 
 ### 2. 先更新 PD300 主板
 
-**只刷主板即可使用仪表盘、日志和诊断。** 手机设置 USB 需主板 Beta 9 +103、Solis 1.4.0 或兼容版本，以及下述任一模块。CH582F 独立版用 USB 刷 v14，已装 Solis C3 v10 或以上版本的用户可用[小程序升级至 v16](#ota)。旧模块仍可监测。已有对应版本无需重刷小板。
+**只刷主板即可使用仪表盘、日志和诊断。** 手机设置 USB 可使用主板 Beta 8 +100 或 Beta 9 +103，配合 Solis 1.4.0 或兼容版本，以及下述任一模块。CH582F 独立版用 USB 刷 v14，已装 Solis C3 v10 或以上版本的用户可用[小程序升级至 v16](#ota)。旧模块仍可监测。已有对应版本无需重刷小板。
 
 在 [Beta 9 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9) 下载 [APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.9/APP.BIN)，用 [SHA256SUMS](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.9/SHA256SUMS) 核对文件。只有 APP.BIN 可以放进主板升级盘。下方两款蓝牙固件、离线网页和校验清单都不能放入。
 
@@ -175,7 +175,7 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v16-
 ### 5. 用手机看 PD300（可选）
 
 1. 在 PD300 打开 **设置 → 高级 → 手机查看**。可在左栏上滑找到「高级」，再在右栏上滑找到「手机查看」。点「开启」并确认。看到「停止共享」表示已开启。
-2. 使用 Solis 1.4.0 或兼容体验版，或按[微信小程序说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta.9/wechat/README.md)打开开发预览，点「搜索设备」，允许蓝牙访问，选择 **Solis-xxxx**。核对小板尾号，手机无需直连保护板。收到数据后会自动同步手机时间。
+2. 使用 Solis 1.4.0 或兼容体验版，或按[微信小程序说明](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0-beta/wechat/README.md)打开开发预览，点「搜索设备」，允许蓝牙访问，选择 **Solis-xxxx**。核对小板尾号，手机无需直连保护板。收到数据后会自动同步手机时间。
 3. 共享不限时，重启后保留。一次可接入一部手机，附近其他蓝牙设备也可能读取数据。只在可信环境开启，用完可点「停止共享」。
 
 ![PD300 仿真界面，手机查看已开启](bluetooth/phone.png)
@@ -208,13 +208,25 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v16-
 
 <a id="ota"></a>
 
-### 7. ESP32-C3 后续蓝牙升级
+### 7. 蓝牙模块怎么升级
 
-1. 适用于已安装 Solis C3 v10 及以上版本的小板。打开「手机查看」后 **3 分钟内** 发起升级。若已超时，停止共享，等 5 秒再开启。平时查看不限时。
+先在小程序「设备管理」看模块型号和版本。这里的升级只更新蓝牙模块，主板版本不会改变。
+
+| 已安装的模块 | 更新方式 |
+| --- | --- |
+| ESP32-C3，Solis v10 起 | 用微信升级，步骤见下方 |
+| CH582F 独立版 v14 | 使用[小板 USB](#ch582)，没有微信升级按钮 |
+| CH582F 分区版 | 仅已开通升级服务、签名包匹配的接收端支持[Solis 1.4.2 体验版升级](../wechat/README.md#ch582-ota)。旧分区版须先用配套 USB 工具过渡，切勿刷独立版整片镜像 |
+
+**为什么看不到新版本？** 小程序使用随版本内置的签名包，不会自动下载 GitHub 上的新文件。请先确认微信打开的是对应版本，再核对模块型号和当前版本。
+
+**ESP32-C3 升级步骤**
+
+1. 打开「手机查看」后 **3 分钟内** 发起升级。若已超时，停止共享，等 5 秒再开启。平时查看不限时。
 2. 在小程序「设备管理 → 蓝牙固件」核对版本。Solis 1.4.0 内置 v16。仅在内置包较新时点「升级蓝牙固件」。保持供电，手机靠近，微信留在前台。
 3. 完成后等约 15 秒，重新连接原设备，核对版本和自检状态。若传输中断，重新连接并从头传输。未通过启动确认的固件会回退。
 
-小程序使用随版本内置的签名包，不自动从 GitHub 下载。发布页的 [Solis-C3-v16.sota](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.9/Solis-C3-v16.sota) 供配套升级工具使用，不能用作 USB 首刷，也无需在微信手动导入。[查看设备页截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#device)
+发布页的 [Solis-C3-v16.sota](https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0-beta.9/Solis-C3-v16.sota) 供配套升级工具使用，不能用作 USB 首刷，也无需在微信手动导入。[查看设备页截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#device)
 
 <a id="help"></a>
 
@@ -230,5 +242,5 @@ python -m esptool --chip esp32c3 --port COM5 write_flash 0x0 ESP32-C3-PD300-v16-
 | 正在搜索，列表为空 | 确认保护板有蓝牙、已唤醒，并断开其他手机与保护板的连接 |
 | 找不到蚂蚁或没有读数 | 核对主板版本和模块版本、广播名称及协议。仅有 FFE0 或已改成自定义名称的设备可能无法识别 |
 | 已看到电芯，手机搜不到 | 检查「高级 → 手机查看」、小程序蓝牙权限和小板固件版本 |
-| 能监测但不能设置 | 核对主板 Beta 9 +103、小程序 1.4.0 或兼容版本，及模块 v14（CH582F）或 v16（C3），再[绑定手机](#control) |
-| 想更新已装机的小板 | [CH582F 用小板 USB](#ch582)，[C3 用微信升级](#ota) |
+| 能监测但不能设置 | 核对主板 Beta 8 +100 或 Beta 9 +103、小程序 1.4.0 或兼容版本，及模块 v14（CH582F）或 v16（C3），再[绑定手机](#control) |
+| 想更新已装机的小板 | [按模块型号与是否分区选择升级方式](#ota) |
