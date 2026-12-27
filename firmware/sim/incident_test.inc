@@ -1,4 +1,5 @@
 #include "incidents.h"
+#include "language.h"
 #include <assert.h>
 static void report_hit(int x,int y){
     lv_obj_update_layout(lv_scr_act());
@@ -70,4 +71,74 @@ static void check_incident_ui(void){
     report_hit(26,20);report_hit(25,20);
     assert(!incident_head(&selected));
     restore_load();
+}
+static void check_advice_fit(lv_obj_t *o){
+    if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return;
+    if(lv_obj_check_type(o,&lv_label_class)){
+        lv_obj_t *p=lv_obj_get_parent(o);
+        if(lv_obj_get_y(o)+lv_obj_get_height(o)>lv_obj_get_content_height(p)){
+            fprintf(stderr,"Event text extends past card (%d + %d > %d) %s\n",
+                    lv_obj_get_y(o),lv_obj_get_height(o),lv_obj_get_content_height(p),lv_label_get_text(o));
+            abort();
+        }
+    }
+    for(unsigned n=0;n<lv_obj_get_child_cnt(o);n++)check_advice_fit(lv_obj_get_child(o,n));
+}
+extern void sim_report_banner(const incident *event);
+static void check_report_variants(void){
+    lv_obj_t *root=lv_scr_act();
+    incident pending;
+    assert(!incident_head(&pending));
+    unsigned count=lv_obj_get_child_cnt(root);
+    // All error bodies and the three-input heading must fit in all locales.
+    const uint32_t bits[]={1u<<23,4,1u<<25,1,256,4096,16,0};
+    unsigned cases=0;
+    solis_set_night(true);
+    for(int i=0;i<3;i++){
+        language_set(((language_t[]){LANG_ZH,LANG_EN,LANG_ZH_TW})[i]);
+        for(int kind=REPORT_SAFETY;kind<=REPORT_BT_LOST;kind++){
+            for(unsigned b=0;b<(kind==REPORT_SAFETY?sizeof bits/sizeof *bits:1);b++){
+                bool port=kind==REPORT_SW || kind==REPORT_DROP || kind==REPORT_STOP ||
+                          kind==REPORT_LOW_V || kind==REPORT_PORT_DATA || kind==REPORT_RESTORE;
+                incident event={.serial=UINT32_MAX-cases++,.kind=kind,.channel=port?1:255,
+                    .sources=kind==REPORT_SAFETY?7:0,.flags=kind==REPORT_SAFETY?bits[b]:1,
+                    .when=125000,.has_ma=kind==REPORT_SAFETY,.charging_ma=11340,
+                    .before_dw=kind==REPORT_SAFETY?2530:940,.after_dw=82,.before_cells=4,.seen_cells=3};
+                sim_report_banner(&event);
+                lv_obj_update_layout(root);
+                check_glyphs(lv_obj_get_child(root,-1),"banner");
+                check_advice_fit(lv_obj_get_child(root,-1));
+                report_hit(245,127);
+                lv_obj_update_layout(root);
+                assert(lv_obj_get_child_cnt(root)==count+2);
+                check_glyphs(lv_obj_get_child(root,-1),"event detail");
+                check_advice_fit(lv_obj_get_child(root,-1));
+                if(kind==REPORT_SAFETY && !b && i)snap(i==1?"meter-reason-en":"meter-reason-tw");
+                if(!i && kind==REPORT_DROP)snap("meter-falling");
+                report_hit(23,25);
+                assert(lv_obj_get_child_cnt(root)==count);
+            }
+        }
+    }
+    language_set(LANG_ZH);
+    // A fresh fault must wait for the keypad to close without stealing input.
+    report_hit(421,125);
+    lv_obj_t *editor=lv_obj_get_child(root,-1);
+    incident_restore(0,1,lv_tick_get());
+    lv_tick_inc(250);solis_incident_tick();
+    assert(incident_head(&pending) && lv_obj_get_child(root,-1)==editor);
+    report_hit(21,20);
+    lv_tick_inc(250);solis_incident_tick();
+    assert(incident_head(&pending) && lv_obj_get_child_cnt(root)==count+1);
+    // Simulate another fault between rendering and the click.
+    incident_restore(1,1,lv_tick_get());
+    incident newer;
+    assert(incident_head(&newer) && newer.serial!=pending.serial);
+    report_hit(245,127);
+    assert(incident_head(&pending) && pending.serial==newer.serial);
+    report_hit(21,20);
+    report_hit(245,127);
+    report_hit(21,20);
+    assert(!incident_head(&pending) && lv_obj_get_child_cnt(root)==count);
+    printf("Alert layout and acknowledgement OK (%u translated cases)\n",cases);
 }

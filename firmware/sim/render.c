@@ -80,11 +80,15 @@ static void bench_home(void){
     for(unsigned i=0;i<480*320;i++)hash=(hash^pix[i].full)*16777619u;
   }
   printf("%s pixels=%u flushes=%u frames_digest=%08x\n",cases[scenario],pixels_sent,flushes,hash);
+#ifdef SOLIS_PANEL
+  if(meter_style() && scenario<2 && (pixels_sent || flushes))abort();
+#endif
  }
 }
 static const char *modes[SOLIS_THEMES]={"day","clay","apricot","wheat","graphite","walnut","carbon","dune"};
 #ifdef SOLIS_PANEL
 static void check_incident_ui(void);static void check_energy_ui(void);
+static void check_report_variants(void);
 static void check_bus_ui(void);
 #endif
 int main(int argc,char **argv){
@@ -133,7 +137,7 @@ int main(int argc,char **argv){
 #ifdef SOLIS_PANEL
  if(argc==2 && !strcmp(argv[1],"--meter")){
    extern void run_meter(void);
-   run_meter();check_bus_ui();check_incident_ui();check_energy_ui();return 0;
+   run_meter();check_bus_ui();check_incident_ui();check_energy_ui();check_report_variants();return 0;
  }
  if(argc==2 && !strcmp(argv[1],"--meter-bench")){bench_home();return 0;}
 #endif
@@ -384,6 +388,7 @@ void check_apple_ports(void){
 }
 #ifdef SOLIS_PANEL
 #include "incident_test.inc"
+#include "home_panel_test.inc"
 #include "energy_test.inc"
 #endif
 void check_port_states(void){

@@ -1,14 +1,16 @@
 // Visible in the same position in every home style. Never create a modal,
 // write to a controller or force a sleeping display awake from a fault.
 #include "incidents.h"
+#include "language.h"
 #include "../../storage/worker.h"
 #include "fault_labels.h"
 #define MSG solis_tr
 static struct {
     lv_obj_t *bar,*sheet;
-    incident selected, list[INCIDENT_HISTORY];
-    uint32_t shown, checked;
+    incident banner, selected, list[INCIDENT_HISTORY];
+    uint32_t checked;
     uint16_t bar_color;
+    language_t language;
     bool history;
 } reports;
 
@@ -68,9 +70,9 @@ const char *incident_help(const incident *s){
         if(s->flags&0x02000000)return MSG("预充电流超出保护板允许范围。先停充，检查低压电芯和预充设置，勿提高预充电流。",
            "預充電流超出保護板允許範圍。先停充，檢查低壓電芯和預充設定，勿提高預充電流。",
            "Stop charging. Check low cells and precharge settings. Do not raise precharge current.");
-        if(s->flags&0x00800000)return MSG("先暂停充电，核对多路总输入。电池电流超过了请求值与允许差值之和，勿调高保护值。",
-           "先暫停充電，核對多路總輸入。電池電流超過了請求值與允許差值之和，勿調高保護值。",
-           "Current exceeded request plus margin. Stop charging. Check combined input. Keep protections.");
+        if(s->flags&0x00800000)return MSG("先停充，核对多路总输入和电池允许的充电电流。\n电流持续达到请求值与允许差值之和。勿调高保护值。",
+           "先停充，核對多路總輸入和電池允許的充電電流。\n電流持續達到請求值與允許差值之和。勿調高保護值。",
+           "Stop charging. Check total input and pack rating.\nCurrent reached the request plus margin.\nKeep protection limits.");
         if(s->flags&12)return MSG("先停止充电，核对电池允许的充电电流。多路输入会叠加，勿放宽保护。",
            "先停止充電，核對電池允許的充電電流。多路輸入會疊加，勿放寬保護。",
            "Stop charging. Check the pack charge rating and combined input. Keep protections.");
@@ -140,8 +142,20 @@ static void report_date(char *out,size_t n,const incident *s,bool brief){
         snprintf(out,n,"%s %s",prefix,stamp);
     }
 }
+static const char *source_names(const incident *s){
+    static const char *const ids[]={"","C1","C2","C1 + C2","C3","C1 + C3","C2 + C3","C1+C2+C3"};
+    return ids[s->sources&7];
+}
+// The gauge reports a deviation from its request separately from OCC.
+// Keep the exact code in the detail header and all bits in the snapshot.
+static const char *report_heading(const incident *s,const char **code){
+    const char *name=incident_name(s,code);
+    if(s->kind==REPORT_SAFETY && !strcmp(*code,"CHGC"))
+        return MSG("充电电流超出请求范围","充電電流超出請求範圍","Above charge request");
+    return name;
+}
 static void report_title(char *out,size_t len,const incident *s){
-    const char *code,*title=incident_name(s,&code);
+    const char *code,*title=report_heading(s,&code);
     if(s->channel<3)snprintf(out,len,"C%u   %s",s->channel+1,title);
     else if(*code)snprintf(out,len,"%s   %s",title,code);
     else snprintf(out,len,"%s",title);
@@ -175,6 +189,51 @@ static void report_live(lv_event_t *e){
     }else offline_hint();
 }
 #include "evidence.inc"
+static void report_metric(lv_obj_t *card,int x,const char *label,const char *value){
+    report_text(card,x,39,152,&meter_14,SUB,label,0);
+    report_text(card,x,59,152,&meter_20,INK,value,0);
+}
+static void report_readings(lv_obj_t *card,const incident *s,bool evidence){
+    char a[48],b[40],label[68];
+    const char *left,*right;
+    if(s->kind==REPORT_SERIES){
+        left=MSG("模块设置","模組設定","Configured");
+        right=MSG("保护板读数","保護板讀數","BMS reading");
+        snprintf(a,sizeof a,"%uS",s->before_cells);
+        snprintf(b,sizeof b,"%uS",s->seen_cells);
+    }else if(s->kind==REPORT_STOP || s->kind==REPORT_DROP || s->kind==REPORT_LOW_V ||
+             (s->kind==REPORT_LIMITED && s->flags!=OP_XCHG)){
+        left=MSG("此前本口峰值","此前本埠峰值","Previous peak");
+        right=MSG("当时输入","當時輸入","At event");
+        snprintf(a,sizeof a,"%u.%u W",s->before_dw/10,s->before_dw%10);
+        snprintf(b,sizeof b,"%u.%u W",s->after_dw/10,s->after_dw%10);
+    }else if(s->kind==REPORT_SW || (!s->has_ma && !s->sources)){
+        const char *context=MSG("当时没有同步电流读数","當時沒有同步電流讀數","No matching current sample");
+        if(s->kind==REPORT_SW && s->flags){
+            snprintf(label,sizeof label,"%s  %s%s",MSG("端口记录","連接埠記錄","Latched"),
+                event_label(__builtin_ctz(s->flags)),(s->flags&(s->flags-1))?" ...":"");
+            context=label;
+        }else if((s->kind==REPORT_SAFETY || s->kind==REPORT_PF) && !s->flags)
+            context=MSG("未读到详细保护码","未讀到詳細保護碼","Protection code unavailable");
+        report_text(card,14,49,evidence?318:435,&meter_16,INK,context,0);
+        return;
+    }else{
+        const char *ids=source_names(s);
+        snprintf(label,sizeof label,"%s %s",MSG("当时输入","當時輸入","Input"),ids);
+        left=label;
+        right=MSG("当时电池电流","當時電池電流","Pack at event");
+        if(s->sources)snprintf(a,sizeof a,"%u.%u W",s->before_dw/10,s->before_dw%10);
+        else strcpy(a,"--");
+        if(s->has_ma){
+            int32_t ma=s->charging_ma;
+            uint32_t mag=ma<0?0u-(uint32_t)ma:(uint32_t)ma;
+            snprintf(b,sizeof b,"%s%u.%03u A",ma<0?"-":"",(unsigned)(mag/1000),(unsigned)(mag%1000));
+        }else strcpy(b,"--");
+    }
+    report_metric(card,14,left,a);
+    box(card,173,43,1,39,0,LINE);
+    report_metric(card,187,right,b);
+}
 static void report_detail(const incident *s,bool history){
     reports.history=history;
     reports.selected=*s;
@@ -190,41 +249,18 @@ static void report_detail(const incident *s,bool history){
     bool evidence=s->cell_count || s->sources || s->has_ma ||
         (s->flags && (s->kind==REPORT_SW || s->kind==REPORT_SAFETY || s->kind==REPORT_PF));
     lv_obj_t *card=evidence?report_key(p,8,47,464,99,PANEL,show_evidence,NULL):box(p,8,47,464,99,12,PANEL);
-    const char *code,*name=incident_name(s,&code);
-    report_text(card,14,10,323,&meter_20,role,name,0);
+    const char *code,*name=report_heading(s,&code);
+    report_text(card,14,7,300,&meter_20,role,name,0);
     if(s->channel<3)snprintf(line,sizeof line,"USB%u",s->channel+1);
     else if(s->kind==REPORT_SERIES || s->kind==REPORT_BT_LOST)snprintf(line,sizeof line,"BMS");
-    else snprintf(line,sizeof line,"BQ  %s",code);
-    report_text(card,300,13,150,&meter_16,role,line,2);
-    if(s->kind==REPORT_SERIES)
-        snprintf(line,sizeof line,MSG("模块设置 %uS    保护板读数 %uS","模組設定 %uS    保護板讀數 %uS","Module %uS    BMS readings %uS"),s->before_cells,s->seen_cells);
-    else if(s->kind==REPORT_LIMITED && s->flags==OP_XCHG)
-        snprintf(line,sizeof line,"XCHG    IN %u.%uW    BQ %dmA",s->after_dw/10,s->after_dw%10,s->charging_ma);
-    else if(s->kind==REPORT_DROP || s->kind==REPORT_STOP || s->kind==REPORT_LOW_V || s->kind==REPORT_LIMITED)
-        snprintf(line,sizeof line,"IN   %u.%uW   →   %u.%uW",s->before_dw/10,s->before_dw%10,s->after_dw/10,s->after_dw%10);
-    else if(s->sources || s->has_ma){
-        const char *ids[]={"","C1","C2","C1 + C2","C3","C1 + C3","C2 + C3","C1 + C2 + C3"};
-        snprintf(line,sizeof line,"%s   %s",MSG("当时读数","當時讀數","Nearby sample"),ids[s->sources&7]);
-        if(s->sources)snprintf(line+strlen(line),sizeof line-strlen(line),"  %u.%uW",s->before_dw/10,s->before_dw%10);
-        if(s->has_ma)snprintf(line+strlen(line),sizeof line-strlen(line),"  BQ %dmA",s->charging_ma);
-    }else snprintf(line,sizeof line,"%s",MSG("没有同期电流数据","沒有同期電流資料","No matching current sample"));
-    report_text(card,14,43,440,&meter_16,INK,line,0);
-    const char *detail=MSG("历史快照，仅代表事发时状态","歷史快照，僅代表事發時狀態","Snapshot taken at the event");
-    if(s->kind==REPORT_SAFETY || s->kind==REPORT_PF){
-        if(s->flags)snprintf(line,sizeof line,"%s    %s   0x%08X",MSG("触发时","觸發時","At event"),
-            s->kind==REPORT_PF?"PFStatus":"SafetyStatus",(unsigned)s->flags);
-        else snprintf(line,sizeof line,"%s",MSG("状态标志已触发，未读到详细原因","狀態旗標已觸發，未讀到詳細原因","Status flag only. Cause unavailable"));
-        detail=line;
-    }else if(s->kind==REPORT_SW && s->flags){
-        unsigned first=__builtin_ctz(s->flags);
-        snprintf(line,sizeof line,"%s    %s%s",MSG("本口历史记录","本口歷史記錄","Port history"),
-                 event_label(first),(s->flags&(s->flags-1))?" ...":"");
-        detail=line;
-    }
-    report_text(card,14,72,evidence?332:440,&meter_14,SUB,detail,0);
+    else if(*code)snprintf(line,sizeof line,"BQ  %s",code);
+    else strcpy(line,"BQ");
+    report_text(card,316,9,134,&meter_16,role,line,2);
+    report_readings(card,s,evidence);
     if(evidence){
-        report_text(card,347,70,78,&meter_14,ACCENT,MSG("现场快照","現場快照","Snapshot"),2);
-        report_text(card,428,71,26,&lv_font_montserrat_16,ACCENT,LV_SYMBOL_RIGHT,1);
+        lv_obj_t *jump=box(card,342,41,110,45,9,SOFT);
+        report_text(jump,1,12,86,&meter_14,ACCENT,MSG("现场快照","現場快照","Snapshot"),1);
+        report_text(jump,82,14,23,&lv_font_montserrat_14,ACCENT,LV_SYMBOL_RIGHT,1);
     }
     lv_obj_t *advice=box(p,8,152,464,104,12,PANEL);
     report_text(advice,14,9,430,&meter_14,ACCENT,MSG("建议处理","建議處理","What to check"),0);
@@ -268,41 +304,60 @@ void solis_incident_log(lv_event_t *e){
         char line[100];
         report_date(line,sizeof line,s,true);
         report_text(row,9,15,99,&meter_14,SUB,line,0);
-        if(s->unread)box(row,106,20,8,8,4,severity(s->kind));
+        // Shape distinguishes new items from previously viewed faults.
+        int tone=severity(s->kind);
+        if(s->unread)box(row,105,19,10,10,5,tone);
+        else box(row,108,16,4,16,2,tone);
         report_title(line,sizeof line,s);
         report_text(row,124,13,294,&meter_16,INK,line,0);
-        report_text(row,418,16,30,&lv_font_montserrat_16,ACCENT,LV_SYMBOL_RIGHT,1);
+        report_text(row,418,16,30,&lv_font_montserrat_16,SUB,LV_SYMBOL_RIGHT,1);
     }
 }
 static void report_tap(lv_event_t *e){
     (void)e;
-    incident top;
-    if(incident_head(&top))report_detail(&top,false);
+    // A new, higher priority event can arrive between paint and release.
+    // Acknowledge only the record that was actually on the display.
+    if(reports.banner.serial)report_detail(&reports.banner,false);
+}
+static void report_banner(const incident *event){
+    uint32_t serial=event?event->serial:0;
+    uint16_t tint=sol(PANEL).full;
+    language_t language=language_get();
+    if(serial==reports.banner.serial && (!serial || (tint==reports.bar_color &&
+        language==reports.language && reports.banner.flags==event->flags)))return;
+    reports.bar_color=tint;
+    reports.language=language;
+    reports.banner=event?*event:(incident){0};
+    if(reports.bar){lv_obj_del(reports.bar);reports.bar=NULL;}
+    if(!event)return;
+    reports.bar=report_key(home,208,109,264,42,PANEL,report_tap,NULL);
+    int color=severity(event->kind);
+    lv_obj_set_style_bg_color(reports.bar,lv_color_mix(sol(color),sol(PANEL),44),0);
+    report_text(reports.bar,6,12,26,&lv_font_montserrat_16,color,LV_SYMBOL_WARNING,1);
+    const char *code,*title=report_heading(event,&code);
+    char action[80],channel[12];
+    const char *prefix;
+    if(event->channel<3){
+        snprintf(channel,sizeof channel,"C%u",event->channel+1);
+        prefix=channel;
+    }else if(event->sources)prefix=source_names(event);
+    else prefix=MSG("电池","電池","Battery");
+    snprintf(action,sizeof action,"%s  ·  %s",prefix,MSG("查看处理建议","查看處理建議","What to check"));
+    report_text(reports.bar,35,1,201,&meter_16,color,title,0);
+    report_text(reports.bar,35,21,201,&meter_14,INK,action,0);
+    report_text(reports.bar,235,13,23,&lv_font_montserrat_16,color,LV_SYMBOL_RIGHT,1);
 }
 static bool energy_visible(void);
 void solis_incident_tick(void){
-    // Repaint only on a new event or an acknowledgement. No home timers
-    // write the banner's text. The snapshot is taken before reading a code.
+    // Don't cover another page or mark a background alert as read.
     if(lv_scr_act()!=home || reports.sheet || energy_visible() || solis_modal_active())return;
     uint32_t now=lv_tick_get();
     if(reports.checked && now-reports.checked<200)return;
     reports.checked=now;
     incident top;
-    bool pending=incident_head(&top);
-    uint32_t serial=pending?top.serial:0;
-    uint16_t tint=sol(PANEL).full;
-    if(serial==reports.shown && (!serial || tint==reports.bar_color))return;
-    reports.bar_color=tint;
-    reports.shown=serial;
-    if(reports.bar){lv_obj_del(reports.bar);reports.bar=NULL;}
-    if(!pending)return;
-    reports.bar=report_key(home,208,109,264,42,PANEL,report_tap,NULL);
-    int color=severity(top.kind);
-    lv_obj_set_style_bg_color(reports.bar,lv_color_mix(sol(color),sol(PANEL),44),0);
-    report_text(reports.bar,6,12,26,&lv_font_montserrat_16,color,LV_SYMBOL_WARNING,1);
-    char title[96];
-    report_title(title,sizeof title,&top);
-    report_text(reports.bar,35,10,202,&meter_16,color,title,0);
-    report_text(reports.bar,235,13,23,&lv_font_montserrat_16,color,LV_SYMBOL_RIGHT,1);
+    report_banner(incident_head(&top)?&top:NULL);
 }
+#ifdef SOLIS_SIM
+void sim_report_banner(const incident *event){report_banner(event);}
+#endif
 #undef MSG

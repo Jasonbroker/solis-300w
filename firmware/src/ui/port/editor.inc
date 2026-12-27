@@ -278,21 +278,63 @@ static void port_update(void){
     if(writing)policy_update();
     if(observing && !writing)inspect_update();
 }
+#ifdef SOLIS_PANEL
+// Distinct silhouettes for protocol selection, live telemetry and a guided
+// check. These replace nested rows, without adding callbacks or subscriptions.
+static void action_mark(lv_event_t *event){
+    static const int8_t bolt[][2]={{15,1},{4,13},{11,13},{9,23},{20,10},{13,10},{15,1}};
+    static const int8_t pulse[][2]={{1,13},{6,13},{10,3},{14,21},{18,11},{23,11}};
+    static const int8_t handle[][2]={{16,16},{22,22}};
+    unsigned id=(uintptr_t)lv_event_get_user_data(event);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target(event),&a);
+    int x=a.x1+13,y=a.y1+11;
+    lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(event);
+    const int8_t (*shape)[2]=id==0?bolt:id==1?pulse:handle;
+    int n=(id==0?sizeof bolt:id==1?sizeof pulse:sizeof handle)/sizeof *shape;
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.width=2;d.color=sol(ACCENT);d.round_start=d.round_end=1;
+    for(int i=1;i<n;i++){
+        lv_point_t start={x+shape[i-1][0],y+shape[i-1][1]},end={x+shape[i][0],y+shape[i][1]};
+        lv_draw_line(ctx,&d,&start,&end);
+    }
+    if(id==2){
+        lv_point_t center={x+10,y+10};
+        lv_draw_arc_dsc_t arc;
+        lv_draw_arc_dsc_init(&arc);
+        arc.width=2;arc.color=d.color;
+        lv_draw_arc(ctx,&arc,&center,9,0,360);
+    }
+}
+#endif
 static void port_controls(unsigned ch){
     usb_actions=panel(detail,8,140,464,104);
     lv_obj_set_style_bg_opa(usb_actions,LV_OPA_TRANSP,0);
     lv_obj_set_style_radius(usb_actions,0,0);
     for(unsigned i=0;i<3;i++){
-        lv_obj_t *card=panel(usb_actions,i?235:0,i==2?55:0,229,i?49:104);
+        bool compact=meter_style();
+        lv_obj_t *card=compact?panel(usb_actions,i*157,0,150,104):
+                             panel(usb_actions,i?235:0,i==2?55:0,229,i?49:104);
         lv_obj_set_style_bg_color(card,sol(LINE),LV_STATE_PRESSED);
         lv_obj_add_event_cb(card,i==2?port_explain:port_open,LV_EVENT_CLICKED,(void*)(uintptr_t)i);
         const char *title=i==1?LT("端口诊断","連接埠診斷","Diagnostics"):i==2?
            LT("功率排查","功率排查","Power check"):LT("快充协议","快充協議","Fast charging");
-        lv_obj_t *t=limit_label(card,title,14,i?12:15,INK);
-        lv_obj_set_style_text_font(t,&meter_20,0);
+        lv_obj_t *t=limit_label(card,title,14,compact?41:i?12:15,INK);
+        lv_obj_set_style_text_font(t,compact && language_get()==LANG_EN?&meter_16:&meter_20,0);
         lv_obj_t *arrow=label(card,LV_SYMBOL_RIGHT,0,0,ACCENT);
         lv_obj_set_style_text_font(arrow,&lv_font_montserrat_16,0);
-        lv_obj_align(arrow,LV_ALIGN_TOP_RIGHT,-14,i?17:21);
+        lv_obj_align(arrow,LV_ALIGN_TOP_RIGHT,-14,compact?14:i?17:21);
+#ifdef SOLIS_PANEL
+        if(compact){
+            lv_obj_add_event_cb(card,action_mark,LV_EVENT_DRAW_MAIN,(void *)(uintptr_t)i);
+            const char *hint=i==1?LT("协商与保护","協商與保護","Link and faults"):i==2?
+                LT("为什么变慢","為什麼變慢","Find a slowdown"):"PD · PPS · UFCS";
+            lv_obj_t *s=limit_label(card,hint,14,73,SUB);
+            lv_obj_set_style_text_font(s,&meter_14,0);
+            continue;
+        }
+#endif
         if(!i){
             lv_obj_t *s=limit_label(card,"PD   /   PPS   /   UFCS",15,64,SUB);
             lv_obj_set_style_text_font(s,&meter_14,0);

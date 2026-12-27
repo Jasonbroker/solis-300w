@@ -31,7 +31,7 @@ static void bus_draw(lv_event_t *e){
         int x=a.x1+(i==4?240:65+117*i);
         int end=i==4?a.y1+2:a.y2-2;
         int tip=(y+end)/2-4*d;
-        int c=i==4?ACCENT:d>0?AMBER:GREEN;
+        int c=i==4?(d>0?GREEN:DANGER):d>0?AMBER:GREEN;
         bus_line(ctx,x,y,x,end,c,3);
         bus_line(ctx,x,tip,x-5,tip+5*d,c,3);
         bus_line(ctx,x,tip,x+5,tip+5*d,c,3);
@@ -76,6 +76,11 @@ static void bus_refresh(void){
         bool internal=s->port==E_INTERNAL;
         bool active=s->valid && s->kind;
         bool in=s->kind==FLOW_IN;
+        // Dim an idle tile, but keep its history and touch area available.
+        lv_obj_t *tile=lv_obj_get_parent(bus_ui.node[i]);
+        lv_color_t base=sol(active?PANEL:INSET);
+        if(lv_obj_get_style_bg_color(tile,LV_PART_MAIN|LV_STATE_DEFAULT).full!=base.full &&
+           !lv_obj_has_state(tile,LV_STATE_PRESSED))lv_obj_set_style_bg_color(tile,base,0);
         bq_text(bus_ui.node[i],active?INK:SUB,where(s->port));
         if(active && !internal){
             stem[i]=in?1:-1;
@@ -118,7 +123,12 @@ static void bus_refresh(void){
     else snprintf(buf,sizeof buf,"%s",ET("电池","電池","Pack"));
     bq_text(bus_ui.title,INK,desk?ET("桌充","桌充","Desk"):buf);
     bq_text(bus_ui.mode,SUB,desk?"":supply(v.source));
-    if(!ok){
+    if(desk && !v.unknown){
+        unsigned n=v.in_count+v.out_count;
+        snprintf(buf,sizeof buf,"%u / %u",n,v.lane[3].port==E_INTERNAL?3u:4u);
+        bq_text(bus_ui.value,n?INK:SUB,buf);
+        bq_text(bus_ui.detail,SUB,ET("在用端口","使用中連接埠","Ports in use"));
+    }else if(!ok){
         bq_text(bus_ui.value,SUB,"--");
         bq_text(bus_ui.detail,SUB,desk?ET("只统计端口","僅統計連接埠","Ports only"):
             ET("等待电池读数","等待電池讀數","Awaiting battery"));
@@ -127,12 +137,12 @@ static void bus_refresh(void){
         unsigned ma=(v.pack_ma>=0?v.pack_ma:-v.pack_ma)+5u;
         unsigned mv=(v.pack_mv+5u)/10u;
         stem[4]=v.pack_ma>50?1:v.pack_ma< -50?-1:0;
-        bus_watts(bus_ui.value,INK,v.pack_mw);
+        bus_watts(bus_ui.value,stem[4]>0?GREEN:stem[4]<0?INK:SUB,v.pack_mw);
         ma/=10;
         snprintf(buf,sizeof buf,"%s  %u.%02uV  %u.%02uA",
                  stem[4]>0?ET("充电","充電","In"):stem[4]<0?ET("放电","放電","Out"):ET("空闲","閒置","Idle"),
                  mv/100,mv%100,ma/100,ma%100);
-        bq_text(bus_ui.detail,SUB,buf);
+        bq_text(bus_ui.detail,stem[4]?INK:SUB,buf);
     }
     if(memcmp(stem,bus_ui.stem,sizeof stem)){
         memcpy(bus_ui.stem,stem,sizeof stem);

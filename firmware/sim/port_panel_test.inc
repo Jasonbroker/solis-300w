@@ -6,6 +6,18 @@ static void check_port_tools(unsigned i){
     limit_tap(89,180);sync_panel(NULL);
     assert(port_sheet && !observing && can_edit && !writing && !changes().mask);
     if(i==0)snap("protocols");
+    else{
+        // Capture the real per-channel tabs without touching a protocol.
+        const char *names[]={"common","input","output","pd"};
+        for(int j=0;j<4;j++){
+            char tag[36];
+            snprintf(tag,sizeof tag,"c%u-protocols-%s",i+1,names[j]);
+            limit_tap(64+117*j,64);
+            sync_panel(NULL);snap(tag);
+        }
+        limit_tap(64,64);sync_panel(NULL);
+        assert(!changes().mask);
+    }
     limit_tap(148,121); // Fast IN
     assert(changes().mask==RULE_BIT(RULE_FAST_IN));
     limit_tap(160,60);limit_tap(60,120);
@@ -50,7 +62,7 @@ static void check_port_tools(unsigned i){
         assert(!can_edit && protocols_view(i).status==PORT_SHARED);
         limit_tap(26,23);g_mppt_in_on=0;
     }
-    limit_tap(340,180);sync_panel(NULL);
+    limit_tap(240,180);sync_panel(NULL);
     assert(port_sheet && observing && !writing);
     if(i==0){
         snap("port-link");
@@ -65,17 +77,21 @@ static void check_port_tools(unsigned i){
         sim_drop=PORT_PROTOCOL;sync_panel(NULL);
         assert(!replay && !strcmp(lv_label_get_text(diag_value[1]),"--"));
         sim_drop=0;
-    }else assert(!replay);
+    }else {
+        assert(!replay);
+        snap(i==1?"c2-link":"c3-link");
+    }
     limit_tap(160,60);sync_panel(NULL);
     if(i==1)snap("port-in");
+    if(i==2)snap("c3-charge");
     if(!i)snap("port-charge");
     assert((strcmp(lv_label_get_text(diag_value[0]),"--")!=0)==(i==1));
     limit_tap(300,60);sync_panel(NULL);
     assert(lv_obj_get_child_cnt(fault_box)==2);
-    if(i==0)snap("port-events");
+    snap(((const char*[]){"port-events","c2-events","c3-events"})[i]);
     sim_drop=PORT_FAULTS;sync_panel(NULL);assert(drawn_faults==(1u<<31));sim_drop=0;
     limit_tap(420,60);sync_panel(NULL);
-    if(i==0)snap("port-gauge");
+    snap(((const char*[]){"port-gauge","c2-gauge","c3-gauge"})[i]);
     protocols_sim_result(i,POLICY_IO);
     limit_tap(387,21);sync_panel(NULL);
     assert(viewing_profiles && !profile_valid);
@@ -83,6 +99,7 @@ static void check_port_tools(unsigned i){
     assert(viewing_profiles && profile_valid && profile.manual==(i?7:0));
     if(!i)snap("chip-auto");
     else if(i==1)snap("chip-fixed");
+    else snap("c3-fixed");
     for(unsigned t=1;t<4;t++){
         limit_tap(65+t*117,62);sync_panel(NULL);
         assert(port_tab==t && protocols_view(i).action==POLICY_PROFILES);
@@ -125,8 +142,8 @@ static void check_port_tools(unsigned i){
     simulated_check=(check_input){.valid=PORT_FIELDS,.limits=PORT_DEFAULTS,
         .pack={.ma=0,.percent=72,.ma_ok=true,.soc_ok=true,.safety_ok=true,.enabled=true,.online=true,.safety=1u<<23},
         .port={.volts=19.8f,.amps=.01f,.watts=.198f,.link=0x42,.typec=0x44}};
-    limit_tap(328,214);assert(check_sheet && simulated_advice==CHECK_BMS);
-    if(!i)snap("check-chgc");
+    limit_tap(397,195);assert(check_sheet && simulated_advice==CHECK_BMS);
+    snap(((const char*[]){"check-chgc","c2-chgc","c3-chgc"})[i]);
     limit_tap(116,283);limit_tap(20,20);
     assert(check_sheet);
     simulated_check.pack.safety=0;
@@ -134,11 +151,11 @@ static void check_port_tools(unsigned i){
     simulated_check.port.amps=2.1f;
     simulated_check.port.watts=41.58f;
     limit_tap(378,284);assert(simulated_advice==CHECK_NET_OUT);
-    if(!i)snap("check-net");
+    snap(((const char*[]){"check-net","c2-net","c3-net"})[i]);
     simulated_check.pack.ma=1740;
     simulated_check.port.volts=5.1f;simulated_check.port.watts=10.71f;
     limit_tap(358,288);assert(simulated_advice==CHECK_SLOW);
-    if(!i)snap("check-5v");
+    snap(((const char*[]){"check-5v","c2-5v","c3-5v"})[i]);
     port_policy switches=protocols_view(i).chip;
     for(unsigned k=0;k<4;k++){
         bool input=k<2;

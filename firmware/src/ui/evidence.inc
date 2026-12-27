@@ -129,12 +129,12 @@ static void show_evidence(lv_event_t *event){
         report_text(p,254,13,201,&meter_14,SUB,str,2);
     }
     for(int i=0;i<3;i++){
-        lv_obj_t *o=box(p,8+i*157,49,150,62,11,PANEL);
-        snprintf(str,sizeof str,"USB%d   IN",i+1);
-        report_text(o,1,6,148,&meter_14,SUB,str,1);
+        bool valid=(s->sources&(1u<<i))!=0;
+        lv_obj_t *o=box(p,8+i*157,49,150,62,11,valid?PANEL:INSET);
+        snprintf(str,sizeof str,"C%d%s",i+1,valid?"   IN":"");
+        report_text(o,1,6,148,&meter_14,valid?AMBER:SUB,str,1);
         unsigned dw=s->port_dw[i];
         snprintf(str,sizeof str,"%u.%u W",dw/10,dw%10);
-        bool valid=(s->sources&(1u<<i))!=0;
         report_text(o,0,27,150,&meter_20,valid?INK:SUB,valid?str:"--",1);
     }
     bool request=s->kind==REPORT_SAFETY && (s->flags&0x02800000u);
@@ -166,7 +166,7 @@ static void show_evidence(lv_event_t *event){
     if(s->cell_count){
         for(unsigned i=0;i<s->cell_count;i++){
             int w=464/s->cell_count;
-            snprintf(str,sizeof str,"C%u",i+1);
+            snprintf(str,sizeof str,meter_style()?"#%u":"C%u",i+1);
             report_text(cells,i*w,6,w,&meter_14,SUB,str,1);
             snprintf(str,sizeof str,"%u.%03u",s->cell_mv[i]/1000,s->cell_mv[i]%1000);
             report_text(cells,i*w,30,w,&meter_16,INK,str,1);

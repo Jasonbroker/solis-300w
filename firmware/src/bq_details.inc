@@ -117,6 +117,20 @@ static void hint(const char *s){
     lv_obj_del_delayed(note,2200);
 }
 static void offline_hint(void){
+#ifdef SOLIS_PANEL
+    if(meter_style()){
+#if BMS_LINK
+        if(bt_mode()){
+            hint(solis_tr("蓝牙离线，请检查保护板连接","藍牙離線，請檢查保護板連線","Check the Bluetooth BMS connection"));
+            return;
+        }
+#endif
+        hint(g_sys_config.bq_connected?
+            solis_tr("BQ 离线，请检查通信线","BQ 離線，請檢查通訊線","BQ offline. Check the data cable"):
+            solis_tr("未配置，请在设置中选择保护板","未設定，請在設定中選擇保護板","Select a BMS in Settings"));
+        return;
+    }
+#endif
     hint(solis_tr("未连接保护板","未連接保護板","No BMS connected"));
 }
 #if BMS_LINK
@@ -183,7 +197,7 @@ static void build_now(void){
     int pitch=small?114/bv.count:108/bv.count;
     for(int i=0;i<bv.count;i++){
         int y=39+i*pitch+(pitch-18)/2;
-        char id[5];snprintf(id,sizeof id,"C%d",i+1);
+        char id[5];snprintf(id,sizeof id,meter_style()?"#%d":"C%d",i+1);
         caption(p,13,y,29,small?14:16,SUB,id,0);
         field(12+i,p,43,y,77,small?-14:-16,2);
         box(p,132,y+7,54,5,3,INSET);
@@ -217,7 +231,7 @@ static void build_cells(void){
     int pitch=144/bv.count,fs=bv.count>3?14:16;
     for(int i=0;i<bv.count;i++){
         int y=31+pitch*i+(pitch-fs-4)/2;
-        char id[5];snprintf(id,sizeof id,"C%d",i+1);
+        char id[5];snprintf(id,sizeof id,meter_style()?"#%d":"C%d",i+1);
         caption(p,13,y,32,fs,SUB,id,0);
         field(12+i,p,44,y,77,-fs,2);
         box(p,136,y+6,67,7,4,INSET);
@@ -721,7 +735,7 @@ static void bt_details(const bms_info *s){
     int pitch=(extended?100:120)/bv.count;
     for(int i=0;i<bv.count;i++){
         int y=(extended?29:40)+i*pitch+(pitch-18)/2;
-        snprintf(name,sizeof name,"C%d",i+1);
+        snprintf(name,sizeof name,meter_style()?"#%d":"C%d",i+1);
         caption(p,13,y,34,14,SUB,name,0);
         field(6+i,p,48,y,94,-16,2);field(12+i,p,150,y,100,-14,2);
     }

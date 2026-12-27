@@ -95,13 +95,22 @@ static void check_bus_ui(void){
     energy_pack_sample(PACK_BT,2,1,6,100,true,0,24300,t);
     lv_tick_inc(501);snap("bus-idle");
     lv_tick_inc(2100);snap("bus-stale");
-    energy_port_sample(0,E_USB1,FLOW_IN,true,20000,3250,lv_tick_get());
-    energy_port_sample(1,E_USB2,FLOW_OUT,true,9000,2000,lv_tick_get());
-    energy_port_sample(2,E_DC,FLOW_OUT,true,12000,2000,lv_tick_get());
-    energy_port_sample(3,E_XT30,FLOW_IDLE,true,0,0,lv_tick_get());
     unsigned old_mode=g_sys_config.power_type_idx;
     g_sys_config.power_type_idx=2;
+    energy_wipe_sim();
+    for(int s=0;s<11;s++){
+        if(s)lv_tick_inc(1000);
+        energy_port_sample(0,E_USB1,FLOW_IN,true,20000,3250,lv_tick_get());
+        energy_port_sample(1,E_USB2,FLOW_OUT,true,9000,2000,lv_tick_get());
+        energy_port_sample(2,E_DC,FLOW_OUT,true,12000,2000,lv_tick_get());
+        energy_port_sample(3,E_XT30,FLOW_IDLE,true,0,0,lv_tick_get());
+    }
     lv_tick_inc(501);snap("bus-desk");
+    assert(visible_word(root,"3 / 4"));
+    report_hit(225,91);
+    assert(visible_word(root,"全部"));
+    snap("bus-desk-log");report_hit(20,21);
+    assert(visible_word(root,"在用端口"));
     g_sys_config.power_type_idx=old_mode;
     report_hit(24,24);
     energy_wipe_sim();

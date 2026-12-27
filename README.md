@@ -1,8 +1,8 @@
 # Solis 300W
 
-> **开发分支 · v0.3.0-beta.8+101**　[仪表盘、用电记录和停充排查](docs/dashboard.md) · [SW6306 功能清单](docs/sw6306.md) · [面板设计复查](docs/panel-review.md) · [下载仓库后打开交互演示](docs/feature/index.html)
+> **开发分支 · v0.3.0-beta.8+102**　[仪表盘、用电记录和停充排查](docs/dashboard.md) · [SW6306 功能清单](docs/sw6306.md) · [面板设计复查](docs/panel-review.md) · [下载仓库后打开交互演示](docs/feature/index.html)
 >
-> 本分支尚未发布。下方发行版下载不包含本次改动。
+> 首页显示预计充满或可用时间，并标出参与输入、输出的端口。双口停充时可点提示查原因，端口限流支持双向恢复自动。本分支尚未发布，下方发行版下载不包含本次改动。
 
 [![480 × 320 仪表盘 · 模拟器](docs/feature/frames/meter-home.png)](docs/dashboard.md)
 

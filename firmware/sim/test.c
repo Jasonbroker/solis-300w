@@ -369,6 +369,9 @@ uint8_t bq40z80_is_online(void){return online;}
 void bq40z80_request_cells(void){}
 
 #ifdef SOLIS_PANEL
+void sim_gauge_status(bool connected){
+ online=connected;
+}
 void run_meter(void)
 {
  assert(meter_style() && solis_night());
@@ -381,6 +384,8 @@ void run_meter(void)
  solis_set_night(false);
  snap("meter-light");
  solis_set_night(true);
+ extern void check_dashboard_states(void);
+ check_dashboard_states();
  check_ports();
  check_chart();
  extern void check_meter_settings(void);

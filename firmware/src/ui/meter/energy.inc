@@ -18,7 +18,6 @@ static struct {
     bool explaining,from_bus;
     unsigned tab,page,count,round;
 } use;
-static bool energy_visible(void){return use.sheet!=NULL;}
 static void use_render(void);
 static void use_back(lv_event_t *e){
     (void)e;
@@ -44,6 +43,7 @@ static uint32_t view_ticks(void){
 #endif
 }
 #include "clock.inc"
+static bool energy_visible(void){return use.sheet!=NULL || civil_ui.sheet!=NULL;}
 static const char *where(unsigned p){
     const char *names[]={"USB1","USB2","USB3","XT30","DC","MPPT","XT30"};
     return p<7?names[p]:"--";
@@ -219,7 +219,7 @@ static void use_event(void){
         ET("按本口实际电压累计，电池消耗请看电池页","按本埠實際電壓累計，電池消耗請看電池頁","Measured at this port. See Battery for pack totals.");
     if(use_related(e)){
         const char *code;
-        const char *name=incident_name(&use.nearby,&code);
+        const char *name=report_heading(&use.nearby,&code);
         snprintf(b,sizeof b,"%s    %s    %s",ET("同期异常","同期異常","Nearby alert"),name,code?code:"");
         use_key(8,266,464,46,b,SOFT,ACCENT,&meter_16,45);
     }else et(p,8,276,464,&meter_14,SUB,note,1);
@@ -481,8 +481,9 @@ static void use_click(lv_event_t *e){
     else if(cmd==45){report_detail(&use.nearby,false);return;}
     else if(cmd>=50 && cmd<=54){
         use.from_bus=true;
-        use.tab=cmd==50?USE_BATTERY:USE_FLOW;
+        use.tab=cmd==50 && g_sys_config.power_type_idx!=2?USE_BATTERY:USE_FLOW;
         if(cmd>50)use.filter=cmd-51;
+        else if(use.tab==USE_FLOW)use.filter=-1;
         use.round=use.page=0;
     }
     else return;

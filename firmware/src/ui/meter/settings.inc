@@ -19,8 +19,10 @@ static void meter_colors_page(void){
     }
 }
 static void meter_miniature(lv_draw_ctx_t *ctx,int x,int y){
-    mini_rect(ctx,x+9,y+8,28,28,14,WATER);
-    mini_rect(ctx,x+12,y+11,22,22,11,PANEL);
+    mini_rect(ctx,x+9,y+10,5,5,1,GREEN);
+    mini_rect(ctx,x+17,y+10,16,5,1,SUB);
+    mini_rect(ctx,x+9,y+19,27,10,2,INK);
+    for(int j=0;j<10;j++)mini_rect(ctx,x+9+j*6,y+34,4,3,1,j<8?WATER:LINE);
     mini_rect(ctx,x+75,y+4,95,48,6,PANEL);
     for(int i=0;i<2;i++){
         int left=x+75+i*48;
@@ -28,6 +30,7 @@ static void meter_miniature(lv_draw_ctx_t *ctx,int x,int y){
         mini_rect(ctx,left+6,y+19,33,8,2,INK);
         for(int j=0;j<4;j++)
             mini_rect(ctx,left+6+8*j,y+40-2*j,8,2,1,i?GREEN:AMBER);
+        mini_rect(ctx,left+5,y+44,23,5,1,SOFT);
     }
     for(int i=0;i<4;i++)mini_rect(ctx,x+4+i*42,y+77,40,35,5,PANEL);
 }

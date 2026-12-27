@@ -15,6 +15,7 @@ uint16_t soc_get_full_capacity_mah(void){return 9600;}
 uint16_t soc_get_ina226_voltage_mv(void){return 23640;}
 static uint8_t command;
 static int queries, fault, malformed;
+static bool match_dashboard;
 static uint16_t charging;
 uint8_t I2C2_WriteBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
     assert(addr==0x16&&reg==0&&len==2&&v[1]==0);
@@ -58,7 +59,7 @@ uint8_t I2C2_ReadBytes(uint8_t addr,uint8_t reg,uint8_t *v,uint8_t len){
 static void advance(void){
     for(int i=0;i<35;i++){
         int before=queries;
-        bq_view_operation(fault?4|(1<<13):6|(1u<<28));
+        bq_view_operation(fault?4|(1<<13):match_dashboard?6:6|(1u<<28));
         bq_view_poll(true,i%2==1);
         assert(queries-before<=i%2);
     }
@@ -112,6 +113,30 @@ void check_battery_pages(void){
     bq_view_data d;
     int before=queries;
     bq_view_poll(true,true);assert(before==queries);
+#ifdef SOLIS_PANEL
+    if(meter_style()){
+        // Reproduce the same 20-minute charging session as the flow and
+        // battery pages in the interactive guide. Stress fixtures follow.
+        match_dashboard=true;
+        int mv[]={3940,3942,3941,3938,3940,3939};
+        for(int i=0;i<6;i++)g_bq_cell_mv[i]=mv[i];
+        lv_label_set_text(g_scui.cap_val[5],"23.64V");
+        solis_soc(76);
+        for(int i=0;i<3;i++)solis_home_cells(0);
+        for(int i=0;i<3;i++)solis_home_cells(568);
+        lv_tick_inc(20*60000);solis_soc(78);
+        solis_live(13.4f,true,true,68,98,
+            (int[]){385,371,462,440,408,437},(int[]){41,51,39},true);
+        solis_home_cells(568);
+        hit(51,68);advance();
+        assert(shown(lv_scr_act(),"0.57A") && shown(lv_scr_act(),"未均衡"));
+        snap("meter-live-pack");
+        hit(70,191);advance();snap("meter-live-cells");
+        hit(22,20);hit(22,20);
+        assert(lv_scr_act()==guider_ui.screen_C);
+        match_dashboard=false;
+    }
+#endif
     for(int n=3;n<=6;n+=3){
         int cells[]={3948,3930,3942,3937,3941,3942};
         for(int i=0;i<6;i++)g_bq_cell_mv[i]=i<n?cells[i]:-1;

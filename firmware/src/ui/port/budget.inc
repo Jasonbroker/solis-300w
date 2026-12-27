@@ -41,7 +41,7 @@ static void budget_open(lv_event_t *e){
     if(!port_limits_valid(draft_limits)){
         lv_event_send(limit_keys[draft_limits.in_bus?3:2],LV_EVENT_CLICKED,NULL);return;
     }
-    limit_header(LT("功率试算","功率試算","Power estimate"),limit_up);
+    limit_page_title(LT("功率试算","功率試算","Power estimate"),limit_up);
     test_volts=20;test_amps=3;
     lv_obj_t *note=limit_label(limits_layer,LT("仅试算，不更改输出","僅試算，不變更輸出","Preview only"),0,0,SUB);
     lv_obj_set_style_text_font(note,&meter_14,0);
