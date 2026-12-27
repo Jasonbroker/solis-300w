@@ -1,6 +1,6 @@
-# 仪表盘与用电记录 · v0.3.0-beta.9+103
+# 仪表盘与用电记录 · v0.3.0+103
 
-从 [Beta 9 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9) 下载原厂 BL 版。已装 Next BL 请勿使用该 APP.BIN。可直接[在线试用](https://jasonbroker.github.io/LBDZ-300w/feature/)，或下载仓库后用浏览器打开 [feature/index.html](feature/index.html)。首页点「对照 +101」可比较两次仪表盘设计。+101 是开发样式，上一公开版为 Beta 8 +100。点「双口停充」或「端口 → 恢复自动」可试用排查和设置流程。设计依据见[面板复查](panel-review.md)。演示取自 LVGL 模拟器，使用示例读数，不能连接或修改设备。预览和实际 LCD 的色彩可能因 RGB565 量化和面板差异而不同。
+从 [正式版 v0.3.0 发布页](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0) 下载原厂 BL 版。已装 Next BL 请勿使用该 APP.BIN。可直接[在线试用](https://jasonbroker.github.io/LBDZ-300w/feature/)，或下载仓库后用浏览器打开 [feature/index.html](feature/index.html)。首页点「对照 +101」可比较两次仪表盘设计。+101 为早期开发样式。在线演示对应正式版。离线演示随版本发布，在「设置 → 开发者选项 → 关于」查看本版标识。点「双口停充」或「端口 → 恢复自动」可试用排查和设置流程。设计依据见[面板复查](panel-review.md)。演示取自 LVGL 模拟器，使用示例读数，不能连接或修改设备。预览和实际 LCD 的色彩可能因 RGB565 量化和面板差异而不同。
 
 ![仪表盘首页，模拟器 480 × 320](feature/frames/meter-home.png)
 
@@ -133,7 +133,7 @@
 ~~~sh
 python3 build.py --power beta --services
 python3 loader/build_loader.py --services
-python3 sim.py --next B --panel-only
+python3 sim.py --public-panel
 python3 ../docs/feature/capture.py
 bash storage/test.sh
 bash ../wechat/tests/run.sh

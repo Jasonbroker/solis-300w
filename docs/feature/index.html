@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Solis Beta 9 · 480 × 320 仪表盘交互演示</title>
-<meta name="description" content="模拟操作狼兵电子 PD300W 上的 Solis Beta 9 固件。从首页看功率流向、停充原因、容量学习和三路 USB 设置。">
+<title>Solis v0.3.0 · 480 × 320 仪表盘交互演示</title>
+<meta name="description" content="模拟操作狼兵电子 PD300W 上的 Solis v0.3.0 固件。从首页看功率流向、停充原因、容量学习和三路 USB 设置。">
 <style>
 :root{color-scheme:light dark}
 body{margin:0;color:var(--foreground,CanvasText);font:14px/1.5 var(--font-sans,system-ui,sans-serif)}
@@ -53,7 +53,7 @@ body{min-height:0;background:transparent}
 <nav aria-label="场景"></nav><div id="samples" role="group" aria-label="切换模拟读数"></div><p id="tip" aria-live="polite"></p>
 <footer><span id="source">+103 · LVGL 仿真 · 480 × 320</span><button id="other">更多场景 →</button></footer>
 <div id="about">
- <div class="guide-nav"><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">← 固件功能</a><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#download">下载与安装</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9">Beta 9 更新说明 ↗</a></div>
+ <div class="guide-nav"><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">← 固件功能</a><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#download">下载与安装</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0">v0.3.0 更新说明 ↗</a></div>
  点「可点区域」查看入口。演示根据模拟器画面跳转，输入和保存只展示示例，不会操作设备。RGB565 量化和屏幕校色会影响颜色，以实机为准。
 </div>
 <noscript>请启用 JavaScript 体验页面跳转。</noscript>
@@ -277,7 +277,7 @@ const sharing=(to,pair)=>[[to,316,145,142,48],[pair,316,207,142,48]]
 const decision=(to='@')=>[['@',52,191,184,48],[to,244,191,184,48]]
 setting('meter-advanced','高级 · XT30 与手机','右上角查看 XT30 积分。手机查看和参数控制是两项权限，开启共享后仍需在机身确认绑定。',2,[totals,['meter-role',306,56,154,44],...sharing('meter-share','meter-pair-help')],'meter-dev',60)
 setting('meter-role','XT30 · 用途草稿','此时仍是草稿。取消后恢复外部端口。演示不写入设备。',2,[['meter-advanced',146,56,154,44],['meter-advanced',136,268,132,44]],'use-internal',60)
-setting('meter-counter','XT30 · 独立积分','只有 XT30 作为内置电池并已保存时，才能开启独立积分。端口流水另行统计。',2,[],'meter-advanced',60)
+setting('meter-counter','XT30 · 独立积分','设置并保存「内置电源」后才能开启。原厂 BL 版独立积分仅在本次上电有效，端口流水另行保存。',2,[],'meter-advanced',60)
 page('meter-pair-help','绑定前的准备','先开启共享，再在微信端发起绑定。这里展示本机操作。',notice(),'meter-share')
 page('meter-share','共享确认','确认后模拟附近手机可以查看数据的状态，演示不会开启蓝牙。',decision('meter-sharing'))
 setting('meter-sharing','已共享 · 未绑定','假设已在小程序申请绑定。点「管理绑定」查看机身核对界面。',2,[totals,...sharing('meter-advanced','meter-pair')],'meter-pair',60)
@@ -294,7 +294,8 @@ page('meter-revoke-retry','重新保存解绑','这里模拟重新保存成功�
 setting('meter-colors','深浅模式','选择浅色或深色，返回仪表盘预览。',1,[['meter-light',136,10,335,142],['meter-home',136,159,335,145]],'meter-styles',61)
 setting('meter-styles','界面样式','仪表盘与原来的两种风格并存。点底部仪表盘卡片返回首页。',2,[['meter-home',136,215,335,92]],'meter-language',56)
 setting('meter-language','语言','支持简体中文、繁体中文与英文。点右侧语言看对应的示例画面。',3,[['use-flows',136,7,335,58],['use-tw',136,71,335,58],['meter-home-en',136,133,335,57]],'meter-dev',61)
-setting('meter-dev','开发者选项','开发者选项集中放置版本、调试和启动入口。这里只展示界面。',4,[],'meter-language',60)
+setting('meter-dev','开发者选项','原厂 BL 版。点「关于」查看版本号，此演示不会重启设备或连接 USB。',4,[['meter-about',136,238,334,54]],'meter-about',60)
+page('meter-about','关于 Solis','原厂 BL 版升级后请核对 v0.3.0+103。点「确认」回到开发者选项。',[['meter-dev',54,180,372,46]],'meter-dev')
 for(const [id,title,flow] of [['use-tw','用電記錄','use-live-tw'],['use-en','Energy log','use-live-en']]){
  page(id,title,'点左上角的流向标签查看相同语言的实时页。',[back,[flow,52,4,70,42]],'use-flows')
  pages.get(flow).links.push([id,126,4,89,42])
@@ -422,6 +423,7 @@ function enter(id,root=false){
  if(root){
   trail.length=0
   if(id!=='meter-home')trail.push('meter-home')
+  if(id==='meter-about')trail.push('meter-dev')
  }else{
   if(id===current)return
   const prev=pages.get(current)
