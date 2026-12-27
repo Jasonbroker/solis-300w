@@ -1,4 +1,6 @@
-# Solis 300W 使用手册
+# Solis 300W 经典界面使用手册
+
+> **使用 Beta 9？** 请看[新版功能指南](https://jasonbroker.github.io/LBDZ-300w/firmware.html#features)、[点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/)或[完整更新说明](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0-beta.9)。下文保留经典版本的操作说明。
 
 Solis 是基于**狼兵电子 PD 300W 模块**开发的非官方充电监控应用。本手册含主分支的记录页预览，v0.2.2 正式版沿用 v0.2.0 的记录页并加粗了首页文字，配图来自 480 × 320 的 LVGL 模拟器。图中的读数和参数用于说明界面，请勿照抄为设备配置。
 
@@ -156,7 +158,7 @@ XT30 下方的 MCU 是主控内核温度。模块没有提供 XT30 专属 MOS �
 | --- | --- |
 | ![空组显示暂无记录](screens/chart-empty.png) | ![将要覆盖的是 G3](screens/replace.png) |
 
-> **重启后只恢复最近一次保存的组。** 四组记录在运行期间循环使用，重启不会自动续录。首次采样前停止，空组不会覆盖 Flash 中已保存的数据。
+> **经典版重启后只恢复最近一次保存的组。** 运行时可循环使用四组，重启不会自动续录。首次采样前停止，空组不会覆盖已有记录。[Beta 9](https://jasonbroker.github.io/LBDZ-300w/firmware.html#curves) 可在兼容的片外存储中分别保存四组曲线。
 
 ## 显示与主题
 
