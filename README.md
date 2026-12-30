@@ -2,6 +2,8 @@
 
 **[产品主页](https://tokenpartyhub.github.io/solis-300w/?lang=zh) · [English overview](https://tokenpartyhub.github.io/solis-300w/?lang=en) · [点按仪表盘](https://tokenpartyhub.github.io/solis-300w/feature/) · [AI 桌充原型](https://jasonbroker.github.io/tokenhubnow/?lang=zh#pd300w-desk) · [需求池](https://github.com/tokenpartyhub/solis-300w/issues/2)**
 
+**PD300W Super Charger** brings the LBDZ hardware guides, Solis firmware and interactive demos together under TokenParty. [Try the power flow screen](https://tokenpartyhub.github.io/solis-300w/feature/?view=use-live-en) to compare USB and battery readings. The [AI desk prototype](https://jasonbroker.github.io/tokenhubnow/?lang=en#pd300w-desk) uses simulated data. It runs separately from the released firmware.
+
 一边给充电器补电，一边接着笔记本和手机。屏幕显示输入 100 W，电池到底充进了多少？
 
 在[流向演示](https://tokenpartyhub.github.io/solis-300w/feature/?view=use-live)里，C2 输入 100 W，C1 和 C3 分别输出 65 W 和 18 W，电池端读到的充电功率是 13.4 W。Solis 把端口与电池的读数分开，点进每一路就能查记录。这里的数字来自 LVGL 仿真。

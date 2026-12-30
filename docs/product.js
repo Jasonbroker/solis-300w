@@ -25,7 +25,7 @@
   const next = english ? 'zh' : 'en';
   toggle.lang = toggle.hreflang = next;
   toggle.textContent = english ? '中文' : 'EN';
-  toggle.setAttribute('aria-label', english ? '切换到中文' : 'Switch to English');
+  toggle.setAttribute('aria-label', english ? '中文 · 切换到中文' : 'EN · Switch to English');
   function updateLink() {
     const target = new URL(location.href);
     target.searchParams.set('lang', next);
