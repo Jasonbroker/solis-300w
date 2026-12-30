@@ -1,0 +1,109 @@
+/* Keep the product site's navigation, palette, device frame and phone gallery. */
+.firmware .lead-copy { width:48% }
+.firmware h1 small {
+  display:inline-block; vertical-align:middle; margin:0 0 6px 14px; padding:5px 10px;
+  color:var(--rust); background:var(--tint); border:1px solid currentColor;
+  font:650 14px/1.15 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+  border-radius:7px;
+}
+.face { position:relative }
+#scene { display:block; border-radius:8px; overflow:hidden }
+#targets a { position:absolute; border-radius:7px }
+#targets a:hover, #targets a:focus-visible {
+  box-shadow:inset 0 0 0 2px #ff9456; background:#ff94561a; z-index:1;
+}
+#hint { font-weight:620; color:var(--ink); padding:9px 0 }
+#hint:hover { color:var(--rust) }
+.firmware .actions { flex-wrap:wrap; row-gap:12px }
+.versions article .actions { gap:12px 20px; margin-top:24px }
+.versions article:first-child { background:var(--tint) }
+.versions article:first-child .primary { background:#af380b; color:white }
+.versions article:nth-child(2) { background:var(--panel) }
+.versions article:nth-child(2) .primary { background:var(--ink); color:var(--page) }
+.versions article .primary:is(:hover,:focus-visible) { background:#783522; color:white }
+.versions h3 small { font-variant-numeric:tabular-nums }
+.more-files { margin-top:12px }
+.more-files summary { min-height:46px; font-size:15px; font-weight:570 }
+.more-files p { max-width:50em }
+.features .triplet { margin-top:24px }
+.story img { border-radius:12px; background:var(--panel); aspect-ratio:1.5 }
+.story h3 { font-size:clamp(18px,1.75vw,23px); margin:17px 0 0 }
+.story h3::after { content:" →"; color:var(--rust); font-weight:500 }
+.story:hover h3 { color:var(--rust) }
+.finder {
+  display:flex; align-items:center; gap:14px; padding:4px 15px;
+  border:1px solid var(--line); background:var(--panel); border-radius:12px;
+}
+.finder:focus-within { border-color:var(--rust) }
+.finder label { font-size:15px; font-weight:600 }
+.finder input {
+  min-width:0; flex:1; appearance:none; color:var(--ink); background:none; font:inherit;
+  outline:0; border:0; padding:10px 0; border-radius:0;
+}
+.finder input::placeholder { color:var(--muted); opacity:1 }
+.finder input::-webkit-search-cancel-button { display:none }
+.finder button { font-size:15px; font-weight:590; color:var(--rust); min-height:44px; padding:0 5px }
+.finder button:disabled { color:var(--muted); cursor:default }
+#matches { margin:13px 0; font-size:14px }
+#contents { margin-top:14px; --col:clamp(154px,18vw,232px) }
+#contents details { border-bottom:1px solid var(--line); scroll-margin-top:16px }
+#contents details:last-child { border:0 }
+.firmware summary {
+  cursor:pointer; list-style:none; display:flex; align-items:center;
+  padding:12px 0; gap:14px;
+}
+.firmware summary::-webkit-details-marker { display:none }
+.firmware summary::after {
+  content:"+"; margin-left:auto; font:400 24px/1 Arial,sans-serif; color:var(--rust);
+}
+.firmware details[open]>summary::after { content:"−" }
+#contents summary { min-height:67px; gap:0; padding:13px 0 }
+#contents summary span { flex:none; width:var(--col); font-size:15px; color:var(--muted) }
+#contents summary strong { font-size:clamp(16px,1.42vw,20px); font-weight:640; line-height:1.45; padding-right:14px }
+.firmware summary:hover, .firmware details[open] summary { color:var(--rust) }
+.answer { padding:0 36px 24px var(--col); max-width:calc(47em + var(--col)) }
+.block .answer p { margin:0; line-height:1.8 }
+.answer br { display:block; content:""; margin-top:.5em }
+.links { display:flex; flex-wrap:wrap; align-items:center; gap:0 24px; margin-top:8px }
+.links a { font-size:15px; line-height:1.5; padding-block:10px; font-weight:590; color:var(--rust) }
+.links a:hover { text-decoration:underline; text-underline-offset:4px }
+.firmware footer { flex-wrap:wrap }
+@media(max-width:890px) {
+  .firmware .actions { column-gap:17px }
+  .versions article { padding:20px; min-width:0 }
+  .styles button { padding:5px 11px }
+}
+@media(max-width:700px) {
+  .firmware .lead-copy { width:auto }
+  .firmware h1 small { font-size:13px; margin-left:10px }
+  .firmware .actions { gap:10px 18px; font-size:14px }
+  .firmware .primary { padding:11px 15px }
+  .demo figcaption { margin-top:12px }
+  .story h3 { margin-top:12px; font-size:20px }
+  #contents summary { display:grid; grid-template-columns:1fr auto; row-gap:2px }
+  #contents summary span { font-size:13px; width:auto }
+  #contents summary strong { grid-column:1 }
+  #contents summary::after { grid-column:2; grid-row:1/3 }
+  .answer { padding:0 0 14px }
+  .links { gap:0 18px }
+  .block .answer p { font-size:15px }
+  .finder { padding:3px 10px; gap:6px }
+  .finder label { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+  .finder input::placeholder { font-size:14px }
+}
+@media(max-width:385px) {
+  .firmware .actions { font-size:13px; gap:10px }
+  .firmware .primary { padding-inline:11px }
+  .versions article .actions { gap:12px }
+  .firmware .lead-copy .actions a { gap:3px }
+}
+
+.more-files .links[aria-label] { align-items:center; gap:0 16px; font-variant-numeric:tabular-nums }
+.more-files .links strong { min-width:3em }
+@media (max-width:540px) {
+  .more-files .links[aria-label] { gap:0 10px; font-size:14px }
+  .more-files .links[aria-label] a { font-size:inherit }
+}
+@media (max-width:359px) {
+  .more-files .links strong { flex-basis:100% }
+}

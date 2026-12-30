@@ -1,0 +1,30 @@
+/* Page chrome follows the OS. The simulated display has its own palette. */
+:root {
+  color-scheme: light dark;
+  --page: #fff;
+  --ink: #17191d;
+  --muted: #575e67;
+  --line: #dfe2e6;
+  --surface: #fff;
+  --panel: #f4f5f7;
+  --tint: #fff0e6;
+  --signal: #ff601c;
+  --rust: #b43d06;
+  --glow: #ff925c2b;
+  --grid: #363e4910;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --page: #101113;
+    --ink: #f6f6f7;
+    --muted: #b0b4bc;
+    --line: #31343a;
+    --surface: #191b1f;
+    --panel: #1c1f23;
+    --tint: #332119;
+    --signal: #ff722f;
+    --rust: #ff9057;
+    --glow: #fa602321;
+    --grid: #c6d4eb0c;
+  }
+}

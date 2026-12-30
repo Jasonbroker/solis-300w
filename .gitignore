@@ -16,3 +16,6 @@ firmware/preview.html
 __pycache__/
 
 .venv/
+
+_site/
+.jekyll-cache/

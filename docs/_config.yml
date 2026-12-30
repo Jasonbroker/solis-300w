@@ -1,6 +1,9 @@
-title: Solis 300W 使用手册
+title: 狼兵电子 PD300W 与 Solis 固件
 lang: zh-CN
 markdown: kramdown
+exclude:
+  - pinout.md
+  - at32f435-pinout.png
 kramdown:
   input: GFM
   auto_ids: true

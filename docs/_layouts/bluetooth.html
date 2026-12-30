@@ -2,25 +2,28 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <link rel="canonical" href="https://jasonbroker.github.io/LBDZ-300w/bluetooth.html">
-  <script>
-    if (location.hostname === 'jasonbroker.github.io' && location.pathname.startsWith('/solis-300w/')) {
-      location.replace('https://jasonbroker.github.io/LBDZ-300w/bluetooth.html' + location.search + location.hash);
-    }
-  </script>
-  <noscript><meta http-equiv="refresh" content="0;url=https://jasonbroker.github.io/LBDZ-300w/bluetooth.html"></noscript>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{{ page.title }} · Solis 300W</title>
-  <meta name="description" content="Solis 主板安装、蓝牙扩展接线、保护板连接与微信控制指南。">
+  <meta name="description" content="PD300 v0.3.0 主板安装与可选蓝牙扩展指南。选购 CH582F Super Mini 或 ESP32-C3、接四根线、连接蚂蚁 BLE 或锂安 LABMS 和用微信查看电池、设置 USB 功率。">
   <link rel="icon" href="sun.svg">
-  <link rel="stylesheet" href="manual.css?v=4">
+  <link rel="stylesheet" href="palette.css?v=1">
+  <link rel="stylesheet" href="manual.css?v=7">
   <style>
     .bar{grid-template-columns:1fr auto auto}
     .bar a:last-child{color:var(--rust)}
     .intro .wrap{padding:34px 0}
     .intro p{margin:0;color:var(--muted)}
     .manual{max-width:1000px}
-    article{max-width:740px}
+    article{max-width:740px;overflow-wrap:anywhere}
+    article pre{background:#302d2a;color:#fff6ea;border-radius:10px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 ui-monospace,monospace}
+    article pre code{font:inherit}
+    #wiring + p + table{table-layout:fixed}
+    #wiring + p + table td:not(:first-child){font-weight:650;color:var(--rust)}
+    #wiring + p + table th{white-space:nowrap}
+    #wiring + p + table td,#wiring + p + table th{min-width:0;padding:11px 6px}
+    .jump{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+    .jump a{padding:8px 13px;border:1px solid var(--line);border-radius:9px;background:var(--surface);text-decoration:none;color:var(--rust);font-size:15px;font-weight:600}
     article img{cursor:auto}
     article a img{cursor:zoom-in}
     .styles{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -38,10 +41,38 @@
   </style>
 </head>
 <body id="top">
-<main class="wrap"><article>
-  <h1>{{ page.title }}</h1>
-  {{ content }}
-</article></main>
-<footer class="wrap"><a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">固件介绍与下载 →</a></footer>
+<header><div class="wrap bar">
+  <a class="brand" href="./"><img src="sun.svg" width="30" height="30" alt="">Solis <span>300W</span></a>
+  <a href="firmware.html">固件介绍</a>
+  <a href="#wiring">四线接法 ↓</a>
+</div></header>
+<main>
+  <div class="intro"><div class="wrap">
+    <div class="tag">PD300 <span>/</span> SOLIS BETA 9</div>
+    <h1>{{ page.title }}</h1>
+    <p>先装主板固件。需要微信控制或连接蓝牙保护板时，再选一款小板。</p>
+    <div class="jump"><a href="#install">下载主板 APP.BIN</a><a href="#ch582">CH582F 首刷</a><a href="#c3">ESP32-C3 首刷</a><a href="#wiring">接线对照 ↓</a></div>
+  </div></div>
+  <div class="wrap manual">
+    <nav aria-label="章节目录">
+      <a href="#features">功能介绍</a>
+      <a href="#parts">选购</a>
+      <a href="#install">主板升级</a>
+      <a href="#ch582">CH582F 首刷</a>
+      <a href="#c3">ESP32-C3 首刷</a>
+      <a href="#wiring">接线</a>
+      <a href="#pair">切换保护板</a>
+      <a href="#ant">蚂蚁详情</a>
+      <a href="#lian">锂安设置</a>
+      <a href="#phone">手机查看</a>
+      <a href="#control">手机设置 USB</a>
+      <a href="#ota">蓝牙模块升级</a>
+      <a href="#help">常见问题</a>
+      <a href="#top">回到顶部 ↑</a>
+    </nav>
+    <article>{{ content }}</article>
+  </div>
+</main>
+<footer class="wrap"><a href="firmware.html#features">← 功能指南</a><a href="https://github.com/Jasonbroker/solis-300w/tree/v0.3.0">v0.3.0 源码 ↗</a></footer>
 </body>
 </html>

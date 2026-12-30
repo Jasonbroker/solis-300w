@@ -2,19 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <link rel="canonical" href="https://jasonbroker.github.io/LBDZ-300w/firmware.html">
-  <script>
-    if (location.hostname === 'jasonbroker.github.io' && location.pathname.startsWith('/solis-300w/')) {
-      location.replace('https://jasonbroker.github.io/LBDZ-300w/firmware.html' + location.search + location.hash);
-    }
-  </script>
-  <noscript><meta http-equiv="refresh" content="0;url=https://jasonbroker.github.io/LBDZ-300w/firmware.html"></noscript>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Solis 固件下载与功能指南 · 狼兵电子 PD300W</title>
-  <meta name="description" content="v0.3.0 正式版与 v0.3.1 Beta 1 主板下载、交互演示、端口功率和保护板说明。">
+  <meta name="color-scheme" content="light dark">
+  <title>Solis 固件 · PD300W v0.3.0 正式版与 v0.3.1 Beta 1 下载、功能和演示</title>
+  <meta name="description" content="狼兵电子 DIY PD300W 的非官方触屏固件。下载 Solis v0.3.0 正式版和 v0.3.1 Beta 1，点按仪表盘，查看实时功率、停充原因、放电容量和端口设置。">
   <link rel="icon" href="sun.svg">
-  <link rel="stylesheet" href="showcase.css">
-  <script defer src="showcase.js"></script>
+  <link rel="stylesheet" href="palette.css?v=1">
+  <link rel="stylesheet" href="showcase.css?v=8">
+  <link rel="stylesheet" href="firmware.css?v=10">
+  <script defer src="showcase.js?v=6"></script>
+  <script defer src="firmware.js?v=9"></script>
 </head>
 <body>
 <div class="showcase firmware" id="top">
@@ -24,25 +21,44 @@
       <nav aria-label="主导航">
         <a href="index.html">产品介绍</a>
         <a href="firmware.html" aria-current="page">固件介绍</a>
-        <a href="https://jasonbroker.github.io/LBDZ-300w/feature/">点按演示</a>
+        <a href="feature/">点按演示</a>
+        <a class="github" href="https://github.com/Jasonbroker/solis-300w" aria-label="GitHub 源码"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21v-3.4c-4 .8-4.6-1.6-4.6-1.6-.5-1.4-1.4-1.6-1.4-1.6M15 21v-3.7c0-1-.2-1.6-.8-2 3.1-.4 6.3-1.5 6.3-6.4 0-1.4-.5-2.5-1.4-3.5.1-.6.5-1.9-.2-3.5 0 0-1.1-.4-3.8 1.3a13 13 0 0 0-6.2 0C6.2 1.5 5.1 1.9 5.1 1.9c-.7 1.6-.3 2.9-.2 3.5A5.1 5.1 0 0 0 3.5 9c0 4.8 3.2 6 6.3 6.4-.5.4-.8 1-.8 2.1"/></svg><span>GitHub</span></a>
       </nav>
     </div>
   </header>
   <main>
     <section class="hero">
       <div class="frame lead">
-        <div>
+        <div class="lead-copy">
           <div class="eyebrow">狼兵电子 PD300W · 非官方固件</div>
-          <h1>Solis<span>.</span></h1>
-          <p>产品站已迁移。新版仪表盘、用电记录与停充排查均可在线体验。</p>
-          <div class="actions"><a class="primary" href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#download">选择版本与下载 →</a><a href="https://jasonbroker.github.io/LBDZ-300w/feature/">点按体验 →</a></div>
+          <h1>Solis<span>.</span><small>v0.3.0</small></h1>
+          <p>谁在供电，电池还要充多久？<br>点开仪表盘，看实时流向，查停充原因。</p>
+          <div class="actions"><a class="primary" href="#download">下载固件 <span>↓</span></a><a href="feature/">点按体验 →</a><a href="#features">查找功能 ↓</a></div>
         </div>
-        <a class="demo display" href="https://jasonbroker.github.io/LBDZ-300w/feature/"><img width="480" height="320" src="https://jasonbroker.github.io/LBDZ-300w/feature/frames/meter-home.png" alt="Solis v0.3.0 仪表盘模拟画面"></a>
+        <figure class="demo">
+          <div class="display">
+            <div class="face">
+              <a id="scene" href="feature/">
+                <img width="480" height="320" src="feature/frames/meter-home.png" alt="深色仪表盘，电池 78%，预计 1 小时 8 分钟充满。进入交互演示" fetchpriority="high">
+                <img hidden width="480" height="320" src="feature/frames/meter-light.png" alt="浅色仪表盘，进入浅色首页演示">
+                <img hidden width="480" height="320" src="feature/frames/meter-trip.png" alt="双口输入同时降到零，查看停充演示">
+              </a>
+              <div id="targets"></div>
+            </div>
+          </div>
+          <figcaption><a href="feature/" id="hint">点屏幕体验 →</a>
+            <div class="styles" role="group" aria-label="切换仪表盘场景">
+              <button type="button" aria-pressed="true" data-view="meter-home">深色</button>
+              <button type="button" aria-pressed="false" data-view="meter-light">浅色</button>
+              <button type="button" aria-pressed="false" data-view="meter-trip">停充</button>
+            </div>
+          </figcaption>
+        </figure>
       </div>
     </section>
     <section class="frame block downloads" id="download">
-      <div class="heading"><h2>主板固件</h2><a href="https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#install">安装步骤 →</a></div>
-      <p class="notice">公开的 APP.BIN 仅适用于原厂 BL，已安装 Next BL 的主板请勿刷入。</p>
+      <div class="heading"><h2>下载主板固件</h2><a href="bluetooth.html#install">安装步骤 →</a></div>
+      <p class="notice">仅适用于<strong>原厂 BL</strong>。已安装 Next BL 请勿刷入。两版主板功能一致，已用 Beta 9 +103 的用户无需重复升级。</p>
       <div class="pair versions">
         <article>
           <h3>正式版 <small>v0.3.0+103</small></h3>
@@ -51,18 +67,174 @@
         </article>
         <article>
           <h3>Beta <small>v0.3.1-beta.1+104</small></h3>
-          <p>供开发测试。合入微信 1.4.2 体验版双列监测和 CH582 分区升级。主板包不含小程序，独立版 v14 仍通过 USB 升级。</p>
+          <p>供开发测试。合入微信 1.4.2 体验版双列监测和 CH582 分区升级。刷主板不会升级小程序或蓝牙模块。</p>
           <div class="actions"><a class="primary" href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/APP.BIN" aria-label="下载测试版 v0.3.1-beta.1+104 主板 APP.BIN">下载 Beta ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.1-beta.1">测试说明 ↗</a></div>
         </article>
       </div>
+      <details id="files" class="more-files">
+        <summary>离线演示、安装手册与校验文件</summary>
+        <p>主板升级盘只放 APP.BIN。选择与主板版本一致的校验清单。离线演示和手册保留在电脑上，用浏览器打开。已使用 CH582F 独立版 v14 或 ESP32-C3 v16 的用户无需重刷小板。<a href="bluetooth.html#ota">查看模块升级方式</a>。</p>
+        <div class="links" role="group" aria-label="正式版 v0.3.0 附件"><strong>正式版</strong><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0/Solis-Dashboard.html" aria-label="下载正式版 离线演示">离线演示 ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0/PD300-Bluetooth.html" aria-label="下载正式版 安装手册">安装手册 ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.0/SHA256SUMS" aria-label="下载正式版 校验清单">校验清单 ↓</a></div>
+        <div class="links" role="group" aria-label="测试版 v0.3.1 Beta 1 附件"><strong>Beta</strong><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/Solis-Dashboard.html" aria-label="下载Beta 离线演示">离线演示 ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/PD300-Bluetooth.html" aria-label="下载Beta 安装手册">安装手册 ↓</a><a href="https://github.com/Jasonbroker/solis-300w/releases/download/v0.3.1-beta.1/SHA256SUMS" aria-label="下载Beta 校验清单">校验清单 ↓</a></div>
+        <div class="links"><a href="manual.html">旧版 v0.2.2 经典手册 →</a><a href="https://github.com/Jasonbroker/solis-300w/releases">历史版本 ↗</a><a href="https://github.com/Jasonbroker/solis-300w/blob/v0.3.0/README.md#已知限制与历史模拟风险">实测范围与限制 ↗</a></div>
+      </details>
     </section>
     <section class="frame block features" id="standard">
-      <div class="heading" id="bluetooth"><h2>蓝牙与手机</h2><a href="https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#wiring">接线与配置 →</a></div>
-      <p id="wechat">可选 CH582F 或 ESP32-C3 连接锂安、蚂蚁 BLE 保护板或微信小程序。<a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#wechat">查看微信控制界面 →</a></p>
+      <div class="heading"><h2>在仪表盘上试一试</h2><a href="feature/">打开完整演示 →</a></div>
+      <p class="intro">点任一画面进入对应场景。演示来自 480 × 320 LVGL 模拟器，使用示例数据，不连接设备。RGB565 和屏幕校色可能造成色差，以实机为准。</p>
+      <div class="triplet">
+        <a class="story" href="feature/?view=use-live"><img src="feature/frames/use-live.png" width="480" height="320" loading="lazy" alt="电池净充入 13.4 W，下方列出各口流向"><h3>100 W 都去哪了？</h3><p>C2 输入 100 W，C1 和 C3 用去 83 W。点电池可看实际充入量，余下差额还包含转换损耗、整机用电和采样时差。</p></a>
+        <a class="story" href="feature/?view=meter-trip"><img src="feature/frames/meter-trip.png" width="480" height="320" loading="lazy" alt="两口仍有 20 V，输入却降到 0 W，红色提示显示保护原因"><h3>双口充电怎么停了？</h3><p>点红色提示，查看保护码、当时的输入和电池电流，再看处理建议。证据不足时只提示功率下降。</p></a>
+        <a class="story" href="feature/?view=use-learn"><img src="feature/frames/use-learn.png" width="480" height="320" loading="lazy" alt="从 96% 到 30% 净放出 7722 mAh，折算出参考容量 11700 mAh"><h3>电池还能放出多少？</h3><p>看本轮放出了多少 mAh 和 Wh，再用连续放电区间估算整包参考容量。学习结果不会写回保护板。</p></a>
+      </div>
+    </section>
+    <section class="frame block manual-index" id="features">
+      <div class="heading"><h2>v0.3.0 功能指南</h2><a href="bluetooth.html#help">连接常见问题 →</a></div>
+      <div class="finder" hidden>
+        <label for="search">查找功能</label>
+        <input type="search" id="search" placeholder="试试「停充」「限流」「换电池」" autocomplete="off" aria-controls="contents">
+        <button id="clear" type="button">清空</button>
+      </div>
+      <p role="status" id="matches" hidden></p>
+      <div id="contents">
+        <details id="power" data-keywords="仪表盘 左上角 电量 电压 电流 剩余时间 剩余容量 电芯压差 边充边放 续航 流向 总功率 输入 输出 估计">
+          <summary><span>首页与供电</span><strong>电池还有多久充满？哪一路在用电？</strong></summary>
+          <div class="answer">
+            <p>首页左上角看电量、整包电压电流、剩余容量和时间。点电池可看本轮充放电、电芯压差和历史。充电时显示预计充满时间，放电时显示预计可用时长，缺测项目以横线显示。<br>右上角的输入、输出分别合计外部端口，曲线共用刻度。「流向」把端口与电池的净功率分开。桌充模式显示在用端口数。</p>
+            <div class="links"><a href="feature/?view=meter-home">仪表盘 →</a><a href="feature/?view=meter-discharge">放电 →</a><a href="feature/?view=meter-low">低电量 →</a><a href="feature/?view=meter-full">充满 →</a><a href="feature/?view=meter-desk">桌充 →</a><a href="feature/?view=use-live">实时流向 →</a></div>
+          </div>
+        </details>
+        <details id="diagnosis" data-keywords="双枪 双口 停充 掉电 掉功率 停止充电 过流 过压 过热 异常 告警 错误 拔线 断连 断开 故障 CHGC 充电差值">
+          <summary><span>停充与保护</span><strong>两路输入突然掉到零，先查什么？</strong></summary>
+          <div class="answer">
+            <p>点首页红色提示，查看受影响的端口、建议、保护码与现场快照。提示已消失可到「用电记录 → 异常」回看。确认一条提示只会标记已读，不会清除硬件保护。<br>有线 BQ 在功率骤降等情况下按需补读。CHGC 表示实测充电电流超过请求值允许的范围且持续达到保护条件。先停充，核对各路合计输入与电池限制。瞬态故障可能漏记，事后补读和现场值会分开标明。</p>
+            <div class="links"><a href="feature/?view=meter-trip">停充提示 →</a><a href="feature/?view=meter-reason">CHGC 原因 →</a><a href="feature/?view=meter-evidence">现场快照 →</a><a href="feature/?view=meter-falling">暂未确认 →</a><a href="feature/?view=use-alerts">异常记录 →</a><a href="https://github.com/Jasonbroker/solis-300w/blob/v0.3.0/docs/dual-input.md">双口排查 ↗</a></div>
+          </div>
+        </details>
+        <details id="limits" data-keywords="USB1 USB2 USB3 充放电 功率上限 端口限流 电池限流 试算 自动 手动 功率限制 auto IBUS IBAT 协议 电流 小电流 30s">
+          <summary><span>端口功率</span><strong>怎么单独限流，或者恢复自动？</strong></summary>
+          <div class="answer">
+            <p>点底部 USB 端口看近 30 秒功率、方向、协议、电压和电流。右上角「功率上限」分别设置输入、输出功率，端口侧电流 IBUS 和本路电池侧电流 IBAT。后者只限制这一路。试算可改变假定电压和线材电流，不会改变输出。<br>耳机、手环等负载可在端口页下方开启小电流模式。要撤销手动端口限流，点「双向恢复自动 → 保存更改」。只重置两格端口电流，保留功率和电池侧上限。</p>
+            <div class="links"><a href="feature/?view=port1">USB1 →</a><a href="feature/?view=port2">USB2 →</a><a href="feature/?view=port3">USB3 →</a><a href="feature/?view=budget">试算 →</a><a href="feature/?view=meter-limits-manual">恢复自动 →</a><a href="feature/?view=limit-keypad">数字键盘 →</a></div>
+          </div>
+        </details>
+        <details id="protocol" data-keywords="PD PPS SPR AVS QC AFC UFCS SCP PE FCP 诱骗 5V 断续 小电流 重识别 无功率 SW6306 寄存器 协商 调压">
+          <summary><span>快充与诊断</span><strong>为什么只有 5 V？怎样核对协议？</strong></summary>
+          <div class="answer">
+            <p>从端口页进「功率排查」，先看只有 5 V、无功率或供电断续的可能原因。可在允许时请求重新识别。端口诊断可查链路、限额、计量、事件，以及按需读取的 19 组共 131 项只读寄存器。<br>端口空闲时再改协议。常用、输入、输出、档位共 31 个受控字段，按端口与芯片模式开放 PD、PPS、UFCS、QC、SCP、AFC 等设置。保存后回读核对。PPS 自动模式不手编档位，本版未提供 SPR AVS 诱骗或设压。</p>
+            <div class="links"><a href="feature/?view=check-5v">只有 5 V →</a><a href="feature/?view=protocols-pd">电压档位 →</a><a href="feature/?view=protocols">协议设置 →</a><a href="feature/?view=port-link">端口诊断 →</a><a href="feature/?view=chip-groups">只读寄存器 →</a><a href="https://github.com/Jasonbroker/solis-300w/blob/v0.3.0/docs/sw6306.md">完整字段表 ↗</a></div>
+          </div>
+        </details>
+        <details id="dc" data-keywords="直流 太阳能 MPPT 充电 DC IN DC OUT DC5.5 USB3 第三路 快选 数字键盘 10mV">
+          <summary><span>USB3 与 DC</span><strong>圆口怎样调压？可以同时用 USB3 吗？</strong></summary>
+          <div class="answer">
+            <p>点 USB3 → DC 5.5，选择 DC OUT、DC IN 或 MPPT。输出可快选 5、9、12、19、20、24 V，也能点数值用键盘输入电压和限流。电压设定步进为 0.01 V，实际精度受硬件及负载影响。<br>USB3 和圆口共用第三路及上限，不能当两路独立电源。工作或切换中会限制冲突操作。接负载前先核实接线、极性和额定范围。</p>
+            <div class="links"><a href="feature/?view=dc">DC 输出 →</a><a href="feature/?view=dc-keypad">设定电压 →</a><a href="feature/?view=dc-current">限流 →</a><a href="feature/?view=dc-mode-in">DC 输入 →</a><a href="feature/?view=dc-mode-mppt">MPPT →</a></div>
+          </div>
+        </details>
+        <details id="pack" data-keywords="换电池 换包 3S 4S 5S 6S 串数 组数 化学体系 磷酸铁锂 三元 模式 强启 储能 桌充 欠压 满充 容量">
+          <summary><span>电池与电源</span><strong>换电池包后，哪些设置要复核？</strong></summary>
+          <div class="answer">
+            <p>进入「设置 → 电池与电源」，选储能、强启或桌充，再核对电池类型、串数、容量、欠压设置和模块满充参考。可靠的保护板串数与设置不符时会提醒，不会仅凭总电压改串数。<br>桌充保留原电池设置，不保证与电池隔离。换电池后先核对电池参数和接线再充电。同型号、同串数也可能是另一块电池，请在「用电记录 → 电池」主动开始新一轮。</p>
+            <div class="links"><a href="feature/?view=meter-pack">模式与串数 →</a><a href="feature/?view=meter-chemistry">电池类型 →</a><a href="feature/?view=meter-mismatch">串数不符 →</a><a href="feature/?view=meter-cap">设置容量 →</a><a href="feature/?view=use-reset">开始新一轮 →</a></div>
+          </div>
+        </details>
+        <details id="bq" data-keywords="BQ40Z80 BMS 有线 保护板连接 电池详情 缺测 通信 离线 均衡 平衡 健康度 SOH 校准 增益 满充容量 预充 充电电流 过流 保护设置">
+          <summary><span>保护板与电芯</span><strong>能看到哪些 BQ 数据？断联怎么办？</strong></summary>
+          <div class="answer">
+            <p>有线 BQ40Z80 在「设置 → 保护板」开启自动连接。点首页电池看单节电压、压差、均衡、循环、健康度及保护信息。断联先核对连接模式和开关，读数不完整时先重读。<br>机身分开管理电池参数、分档充电请求、预充、保护、电芯均衡、校准与增益、维护。写入受解锁状态限制，提交前核对修改，提交后等待读回。切勿照抄演示参数。</p>
+            <div class="links"><a href="feature/?view=meter-live-cells">电芯详情 →</a><a href="feature/?view=meter-bms">保护板设置 →</a><a href="feature/?view=bq-charge">充电请求 →</a><a href="feature/?view=meter-codes">保护码 →</a><a href="feature/?view=meter-bq-lost">断联提示 →</a><a href="#bluetooth">蓝牙连接 →</a></div>
+          </div>
+        </details>
+        <details id="xt30" data-keywords="XT30 XT60 INA226 前置 后置 电源模式 外部端口 内置电源 电量积分 毫安时">
+          <summary><span>XT30</span><strong>电池接在前面板，如何避免重复计入？</strong></summary>
+          <div class="answer">
+            <p>电池只接 XT30 时，在「设置 → 高级 → XT30 用途」选内置电源。此时不再计入外部输入，可另外开启和清零独立容量积分。公开原厂 BL 版的这项独立计数只在本次上电有效。<br>作为外部端口时，XT30 计入外部输入或输出。没有保护板时，内置 XT30 用 INA226 读数，后置电池则按支路估算，可能漏掉板上自耗。</p>
+            <div class="links"><a href="feature/?view=meter-role">用途切换 →</a><a href="feature/?view=meter-counter">容量积分 →</a><a href="feature/?view=use-xt30">XT30 流水 →</a><a href="feature/?view=meter-estimate">估算示例 →</a></div>
+          </div>
+        </details>
+        <details id="journal" data-keywords="自动日志 端口记录 电量 时间 端口流水 历史 充电 放电 持续 峰值 日期 RTC 校时 mAh Wh SPI Flash">
+          <summary><span>用电记录</span><strong>昨天哪个口充过电？用了多少 Wh？</strong></summary>
+          <div class="answer">
+            <p>点首页「日志」或端口里的「本口日志」。按 USB1、USB2、USB3/DC、XT30 分开看每段输入和输出的开始时间、时长、峰值、mAh、Wh 及结束原因。邻近的同通道异常可从详情跳转。<br>在首页点时钟或进「设置 → 通用 → 日期与时间」校时。未校时的记录用开机时长，之后校时不改写旧记录。</p>
+            <div class="links"><a href="feature/?view=use-flows">端口流水 →</a><a href="feature/?view=use-filter">按口筛选 →</a><a href="feature/?view=use-linked">关联异常 →</a><a href="feature/?view=meter-set-clock">校时 →</a></div>
+          </div>
+        </details>
+        <details id="capacity" data-keywords="学习 总容量 电池统计 充入 放出 健康度 总电量 安时 换包 参考容量 mAh Wh BQ 电量估算">
+          <summary><span>整包与学习</span><strong>怎么知道一块电池实际放了多少？</strong></summary>
+          <div class="answer">
+            <p>「用电记录 → 电池」按整包净电流分方向累计充入、放出与净值。优先使用所选保护板，断联暂停对应统计。无保护板时按接法采样或估算。桌充模式只记端口。<br>保护板电量和电流有效时，可利用正常使用中从至少 90% 放到 30% 或以下、覆盖至少 60 个百分点的连续区间折算参考容量。中途补电、长时间缺测等会中止学习。不必刻意深放电，也不会改写 BQ。</p>
+            <div class="links"><a href="feature/?view=use-battery">电池统计 →</a><a href="feature/?view=use-prior">上轮记录 →</a><a href="feature/?view=use-learn">容量学习 →</a><a href="feature/?view=use-method">计算方法 →</a><a href="feature/?view=use-gaps">缺测说明 →</a></div>
+          </div>
+        </details>
+        <details id="curves" data-keywords="记录 历史 采样 录制 手动 间隔 组 G1 G2 512 日志 SPI Flash 存储 保存 掉电 断电">
+          <summary><span>手动曲线与存储</span><strong>怎么录电压曲线？关机后还在吗？</strong></summary>
+          <div class="answer">
+            <p>点首页功率图，选记录组和 1–10 分钟的采样间隔，点「开始」。每组最多 512 点，支持按用时读单体均压和电量、查看明细。覆盖前确认。旧记录缺少时间时显示采样编号。<br>兼容的 8 或 16 MiB 片外 SPI Flash 可独立保存四组曲线。自动记录另存，界面可查最近 32 笔已结束的端口流水、8 轮历史电池统计和 8 条异常。存储异常时留意未保存提示，突然断电可能丢失最近一段。</p>
+            <div class="links"><a href="feature/?view=chart-ready">开始录制 →</a><a href="feature/?view=chart-timed">查看曲线 →</a><a href="feature/?view=chart-pick">逐点查看 →</a><a href="feature/?view=samples-timed">采样明细 →</a><a href="https://github.com/Jasonbroker/solis-300w/blob/v0.3.0/docs/dashboard.md#片外存储">存储说明 ↗</a></div>
+          </div>
+        </details>
+        <details id="display" data-keywords="散热 传感器 MOS IC MCU 通用 休眠 待机 灯光 主题 配色 风格 中英文 English 繁体 日期">
+          <summary><span>通用与外观</span><strong>哪里调风扇、亮度和界面样式？</strong></summary>
+          <div class="answer">
+            <p>点首页风扇区域查看温度详情。在「设置 → 通用」调亮度、风扇启动温度、LED 指示灯、息屏和休眠时间，风扇温度每档 5 °C。<br>新配置默认使用仪表盘，升级会保留已选样式。可切换仪表盘、经典、苹果风格，设置深浅模式和主题，选择简体中文、繁体中文或英文。</p>
+            <div class="links"><a href="feature/?view=temperature">温度详情 →</a><a href="feature/?view=meter-settings">通用 →</a><a href="feature/?view=meter-styles">界面样式 →</a><a href="feature/?view=meter-sleep">息屏与休眠 →</a><a href="feature/?view=meter-colors">深浅模式 →</a><a href="feature/?view=meter-language">语言 →</a></div>
+          </div>
+        </details>
+        <details id="mobile" data-keywords="BLE 蓝牙模块 保护板 锂安 LABMS 蚂蚁 微信 小程序 远程 OTA 手机查看 配对 管理绑定 解绑 配对码 小电流">
+          <summary><span>蓝牙与手机</span><strong>看数据、控制 USB，需要哪些配件？</strong></summary>
+          <div class="answer">
+            <p>要连蓝牙保护板或微信，选装 CH582F 独立版 v14 或 ESP32-C3 v16，二选一。可同时连接保护板与手机。锂安支持部分机身参数和保护记录，蚂蚁 BLE 只读。有线 BQ 不依赖蓝牙。<br>到「设置 → 高级」单独开启手机查看，首次控制时在主板核对配对码。可调三路功率、限流与小电流模式，协议简化开关限 USB1、USB2。停止共享保留绑定，解绑后如需停止广播还要关闭共享。</p>
+            <div class="links"><a href="feature/?view=bms-scan">选保护板 →</a><a href="feature/?view=meter-share">手机查看 →</a><a href="feature/?view=meter-bound">管理绑定 →</a><a href="#bluetooth">扩展选型 →</a><a href="#wechat">微信界面 →</a><a href="bluetooth.html#wiring">接线与绑定 →</a></div>
+          </div>
+        </details>
+        <details id="upgrade" data-keywords="重启 原厂 BL Next BL 固件 下载 IAP 版本号 开发者 USB 调试 更新 兼容 刷机 升级盘 关于">
+          <summary><span>系统与升级</span><strong>如何确认版本？从哪进入升级？</strong></summary>
+          <div class="answer">
+            <p>在「设置 → 开发者选项 → 关于」核对版本。USB 调试只在连接可信电脑时开启。升级前记录原设置，断开负载、关闭 DC 和 MPPT，保持供电稳定。<br>公开下载的 APP.BIN 只用于原厂 BL。在线演示展示正式版。两版的离线演示都按各自的原厂 BL 菜单生成，含「关于」和本次上电的 XT30 计数。若设备已装 Next BL，不要使用这里的通用下载。</p>
+            <div class="links"><a href="feature/?view=meter-dev">开发者选项 →</a><a href="feature/?view=meter-about">核对版本 →</a><a href="bluetooth.html#install">安装步骤 →</a><a href="#download">主板下载 →</a><a href="https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0">正式版更新 ↗</a></div>
+          </div>
+        </details>
+      </div>
+    </section>
+    <section class="frame block expansion" id="bluetooth">
+      <div class="heading"><h2>蓝牙模块 <small>可选插件</small></h2><a href="bluetooth.html#features">兼容型号与功能 →</a></div>
+      <p class="intro">一块模块可同时连接蓝牙保护板和手机。使用有线 BQ40Z80 时，也可加装模块用微信查看数据、设置 USB 限额。</p>
+      <div class="radio-features">
+        <div>
+          <h3>开放生态 · 蓝牙保护板</h3>
+          <p>在「设置 → 保护板 → 蓝牙连接」按编号选板，下次自动重连。同步电量、整包电压、电流和每节电压。</p>
+          <p><strong>蚂蚁 BLE 2–6S</strong>，可查看健康度、充放电回路和均衡模式，暂不支持写入。<a href="bluetooth.html#ant">查看兼容范围与界面 →</a></p>
+          <p><a href="bluetooth.html#lian">锂安 LA-103 / B103-30A</a> 支持在机身读取 37 项参数、逐项修改并回读，还能查看最近 24 个保护记录槽位。两种品牌共用同一套模块固件。</p>
+        </div>
+        <a class="photo" href="bluetooth/multi-scan.png"><img src="bluetooth/multi-scan.png" width="480" height="320" loading="lazy" alt="PD300 设置页按编号选择蓝牙保护板的模拟界面"></a>
+      </div>
+      <div class="modules">
+        <div><h3>CH582F <small>v14 · USB 更新</small></h3><p>Super Mini 通过 USB 安装和更新。独立版 C 接 B13，D 接 B12。</p><a href="bluetooth.html#ch582">CH582F 刷写与接线 →</a></div>
+        <div><h3>ESP32-C3 <small>v16 · 微信升级</small></h3><p>4 MB 版通过 USB 首刷，后续可用微信升级。C 接 GPIO7，D 接 GPIO6。</p><a href="bluetooth.html#c3">ESP32-C3 刷写与接线 →</a></div>
+      </div>
+    </section>
+    <section class="frame block wechat" id="wechat">
+      <div class="heading"><h2>微信小程序</h2><a href="bluetooth.html#phone">如何连接手机 →</a></div>
+      <p class="intro">选装蓝牙模块后，可分别设置三路 USB 的输入、输出功率与限流。首次控制需在机身<a href="bluetooth.html#control">核对配对码</a>。蚂蚁只读，锂安参数在机身设置。</p>
+      <div class="phone-switch" role="group" aria-label="选择小程序截图" hidden>
+        <button type="button" aria-pressed="true" aria-controls="monitor">实时监测</button>
+        <button type="button" aria-pressed="false" aria-controls="settings">参数设置</button>
+        <button type="button" aria-pressed="false" aria-controls="cells">电芯详情</button>
+        <button type="button" aria-pressed="false" aria-controls="device">设备管理</button>
+      </div>
+      <div class="phones triplet">
+        <figure id="monitor" class="selected"><a class="photo" href="wechat/monitor.png"><picture><source media="(prefers-color-scheme: dark)" srcset="wechat/monitor-dark.png"><img src="wechat/monitor.png" width="390" height="844" loading="lazy" alt="小程序实时监测，电量 84%，USB1 和 USB2 合计输出 55 W"></picture></a><figcaption><h3>实时监测</h3><p>两列看三路 USB 和 XT30 的功率、方向与协议。点 USB 口可调参数。</p></figcaption></figure>
+        <figure id="settings"><a class="photo" href="wechat/settings.png"><picture><source media="(prefers-color-scheme: dark)" srcset="wechat/settings-dark.png"><img src="wechat/settings.png" width="390" height="844" loading="lazy" alt="USB1 输入、输出功率限额与电池限流"></picture></a><figcaption><h3>参数设置</h3><p>设功率、IBUS 和 IBAT，写入后核对回读。USB1、USB2 还可切换协议。</p></figcaption></figure>
+        <figure id="cells"><a class="photo" href="wechat/cells.png"><picture><source media="(prefers-color-scheme: dark)" srcset="wechat/cells-dark.png"><img src="wechat/cells.png" width="390" height="844" loading="lazy" alt="下滑查看四节电压、11 mV 压差、回路状态和温度"></picture></a><figcaption><h3>电芯详情</h3><p>下滑看每节电压、最大压差、回路状态和温度。显示项目随保护板和固件而异。</p></figcaption></figure>
+        <figure id="device"><a class="photo" href="wechat/device.png"><picture><source media="(prefers-color-scheme: dark)" srcset="wechat/device-dark.png"><img src="wechat/device.png" width="390" height="844" loading="lazy" alt="小程序设备页展示主板、保护板和 ESP32-C3 蓝牙固件升级入口"></picture></a><figcaption><h3>设备管理</h3><p>核对主板和模块版本。找不到升级按钮时，先查<a href="bluetooth.html#ota">模块升级方式</a>。</p></figcaption></figure>
+      </div>
+      <p class="shot-note">实时监测和电芯详情为 1.4.2 体验版，设置和 C3 升级为 1.4.0。均为编译模拟截图，点图放大。1.4.2 仅为匹配的 CH582 分区接收端提供微信升级，<a href="bluetooth.html#ota">按模块选择更新方式</a>。</p>
     </section>
   </main>
   <footer class="frame">
     <span>Solis · 非官方固件</span>
+    <a href="#download">下载固件 ↑</a>
     <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
     <a href="#top">回顶部 ↑</a>
   </footer>

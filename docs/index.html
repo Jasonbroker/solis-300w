@@ -2,84 +2,119 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <link rel="canonical" href="https://jasonbroker.github.io/LBDZ-300w/">
-  <script>
-    if (location.hostname === 'jasonbroker.github.io' && location.pathname.startsWith('/solis-300w/')) {
-      location.replace('https://jasonbroker.github.io/LBDZ-300w/' + location.search + location.hash);
-    }
-  </script>
-  <noscript><meta http-equiv="refresh" content="0;url=https://jasonbroker.github.io/LBDZ-300w/"></noscript>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>狼兵电子 PD300W 与 BQ40Z80 保护板</title>
-  <meta name="description" content="狼兵电子 PD300W 快充模块和 2–6S 有线保护板，橙白外壳实拍、闲鱼搜索词和 QQ 交流群。">
-  <link rel="icon" href="sun.svg">
-  <link rel="stylesheet" href="showcase.css">
-  <script defer src="showcase.js"></script>
+  <meta name="description" content="狼兵电子 PD300W 推荐搭配 BQ40Z80 2–6S 有线保护板。开放生态支持第三方蓝牙保护板，手机微信小程序可查看充放电数据、设置 USB 功率与限流、升级 C3。查看闲鱼购买方式、3D 外壳打印指南和 Solis 固件。">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="palette.css?v=1">
+  <link rel="stylesheet" href="showcase.css?v=7">
+  <script defer src="showcase.js?v=5"></script>
 </head>
 <body>
 <div class="showcase product" id="top">
   <header>
     <div class="frame mast">
-      <a class="logo" href="index.html">狼兵电子 <span>PD300W</span></a>
+      <a class="logo" href="index.html"><img src="mark.svg" alt="" width="34" height="34"><b>狼兵电子 <span>PD300W</span></b></a>
       <nav aria-label="主导航">
         <a href="index.html" aria-current="page">产品介绍</a>
         <a href="firmware.html">固件介绍</a>
-        <a href="https://jasonbroker.github.io/LBDZ-300w/firmware.html#features">使用手册</a>
+        <a href="firmware.html#features">使用手册</a>
+        <a class="github" href="https://github.com/Jasonbroker/solis-300w" aria-label="GitHub 源码"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21v-3.4c-4 .8-4.6-1.6-4.6-1.6-.5-1.4-1.4-1.6-1.4-1.6M15 21v-3.7c0-1-.2-1.6-.8-2 3.1-.4 6.3-1.5 6.3-6.4 0-1.4-.5-2.5-1.4-3.5.1-.6.5-1.9-.2-3.5 0 0-1.1-.4-3.8 1.3a13 13 0 0 0-6.2 0C6.2 1.5 5.1 1.9 5.1 1.9c-.7 1.6-.3 2.9-.2 3.5A5.1 5.1 0 0 0 3.5 9c0 4.8 3.2 6 6.3 6.4-.5.4-.8 1-.8 2.1"/></svg><span>GitHub</span></a>
       </nav>
     </div>
   </header>
   <main>
-    <section class="hero">
-      <img class="cover" src="photos/pd300-desk.webp" alt="暖光桌架上的橙白 PD300W，左侧是快充模块，右侧连接电池包" width="2000" height="923" fetchpriority="high">
+    <section class="hero" aria-labelledby="model-name">
       <div class="frame lead">
-        <div>
-          <div class="eyebrow">狼兵电子 · DIY 快充模块</div>
-          <h1>PD300<span>W</span></h1>
-          <p>三路升降压快充，分路显示功率。</p>
-          <div class="actions"><a class="primary" href="#module">购买与交流 <span>↓</span></a><a href="firmware.html">了解固件 →</a></div>
+        <div class="identity">
+          <div class="eyebrow">三路升降压快充模块</div>
+          <h1 id="model-name">PD300<span>W</span></h1>
+        </div>
+        <div class="gallery" role="region" aria-label="PD300W 实拍图集">
+          <a class="photo studio" href="photos/pd300-studio.webp" data-title="桌面实拍"><img src="photos/pd300-studio.webp" alt="橙白 PD300W 竖放在工作台上，侧面接电池" width="2000" height="1500" fetchpriority="high"></a>
+          <a class="photo dusk" href="photos/pd300-dusk.webp" data-title="暖光充电"><img src="photos/pd300-dusk.webp" alt="暖光下 PD300W 通过前面板 USB 接口为设备供电" width="2000" height="1500"></a>
+          <a class="photo ports" href="photos/pd300-ports.webp" data-title="接口特写" hidden><img src="photos/pd300-ports.webp" loading="lazy" alt="俯看 PD300W 的 USB、DC 和 XT30 接口" width="2000" height="1500"></a>
+          <div class="controls" hidden>
+            <div class="slide-info" aria-live="polite" aria-atomic="true"><b></b><i></i><span></span></div>
+            <button type="button" aria-label="上一张实拍"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+            <button type="button" aria-label="下一张实拍"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+          </div>
+        </div>
+        <div class="summary">
+          <ul class="highlights">
+            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M6 9h4m4 0h4M6 14h12"/></svg><span>三路 USB + XT30，支持 DC 输入和输出</span></li>
+            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2.5"/><path d="M22 10v4M6 12h3m3 0h3M7.5 10.5v3"/></svg><a href="#bq40z80">推荐 <strong>BQ40Z80</strong> 有线保护板，兼容性更好</a></li>
+            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l13 10-6 5V2l6 5L5 17"/></svg><a href="firmware.html#bluetooth"><strong>开放生态</strong> · 锂安与蚂蚁蓝牙保护板</a></li>
+            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></svg><a href="firmware.html#wechat"><strong>微信小程序</strong> · 实时监测、USB 功率设置与 C3 升级</a></li>
+          </ul>
+          <p class="option">选装 CH582F 或 ESP32-C3，蚂蚁只读。</p>
+          <div class="actions">
+            <a class="primary" href="#module">购买指南 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+            <a class="case-link" href="#case"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg> 打印外壳</a>
+            <a href="firmware.html#download">固件下载 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+          </div>
         </div>
       </div>
     </section>
-    <section class="frame block">
-      <div class="heading">
-        <h2>主板与保护板</h2>
-        <span>狼兵电子 / LBDZ</span>
+    <section class="frame block" id="module">
+      <div class="heading"><h2>购买指南</h2><span>闲鱼搜索店名，或在 QQ 群联系群主「风筝」</span></div>
+      <div class="buy">
+        <dl>
+          <div><dt>闲鱼店铺</dt><dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" hidden>复制</button></dd></div>
+          <div><dt>QQ 1 群</dt><dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 1 群群号" hidden>复制</button></dd></div>
+          <div><dt>QQ 2 群</dt><dd><strong id="qq2">856727394</strong><button type="button" data-copy="qq2" aria-label="复制 QQ 2 群群号" hidden>复制</button></dd></div>
+        </dl>
       </div>
       <div class="pair">
         <figure>
           <a class="photo" href="pd300w.webp"><img src="pd300w.webp" width="1226" height="819" alt="PD300W 裸板与原厂界面"></a>
           <figcaption>
             <h3>PD300W <span>快充主板</span></h3>
-            <p>三组 USB 和一个 XT30 接口。触屏查看各路电压、电流和快充协议。</p>
+            <p>三路 USB、一路 XT30，DC 圆口支持输入和输出。触屏查看各路功率、电压、电流和快充协议。</p>
           </figcaption>
         </figure>
-        <figure>
+        <figure id="bq40z80">
           <a class="photo board" href="photos/bq40z80.webp"><img src="photos/bq40z80.webp" width="1500" height="2000" alt="狼兵电子 BQ40Z80 保护板实拍，带四颗电量灯和采样线座"></a>
           <figcaption>
-            <h3>BQ40Z80 <span>2–6S 保护板</span></h3>
-            <p>通过 C/D/G 有线连接主板。点首页电量，查看剩余容量、每节电压和最大压差。</p>
+            <h3>BQ40Z80 <span>2–6S 保护板</span> <small class="pick">推荐搭配</small></h3>
+            <p>狼兵电子 BQ40Z80 通过 C/D/G 直连 PD300W，无需蓝牙模块。Solis 正式版和 Beta 版均支持，点电量即可查看容量、每节电压和最大压差。</p>
           </figcaption>
         </figure>
       </div>
-      <aside><strong>蓝牙保护板</strong> 选装 CH582F 或 ESP32-C3 后，Solis v0.3.0 可连接锂安 LABMS 或蚂蚁 BLE。<a href="bluetooth.html#wiring">查看接线 →</a></aside>
     </section>
-    <section class="frame block album">
+    <section class="frame block album" id="case">
       <div class="heading">
-        <h2>橙白外壳实拍</h2>
-        <a href="https://makerworld.com.cn/zh/models/3476833-pd300w-san-lu-sheng-jiang-ya-kuai-chong-hong-ping" target="_blank" rel="noopener">MakerWorld 3D 模型 ↗</a>
+        <h2>3D 打印外壳</h2>
+        <span>橙白版 · 装机实拍</span>
       </div>
+      <p>从 MakerWorld 下载 3MF，按风扇尺寸和侧板样式选择打印盘。</p>
       <div class="mosaic">
         <a class="photo" href="photos/pd300-stand.webp"><img src="photos/pd300-stand.webp" loading="lazy" width="2000" height="1500" alt="竖放的 PD300W，白色面盖、橙色底壳，侧边接线"></a>
         <a class="photo" href="photos/pd300-front.webp"><img src="photos/pd300-front.webp" loading="lazy" width="2000" height="1500" alt="正面三组 USB、直流圆口、XT30 和橙色按键"></a>
         <a class="photo" href="photos/pd300-settings.webp"><img src="photos/pd300-settings.webp" loading="lazy" width="2000" height="1500" alt="平放时的触屏设置界面和侧面接口"></a>
       </div>
+      <div class="model">
+        <div>
+          <h3>PD300W 外壳 · R5.9</h3>
+          <p>第 1 盘打印上盖和可选键帽，再选一盘打印底壳。</p>
+        </div>
+        <a class="primary" href="https://makerworld.com.cn/zh/models/3476833-pd300w-san-lu-sheng-jiang-ya-kuai-chong-hong-ping" target="_blank" rel="noopener">去 MakerWorld 下载 3MF ↗</a>
+      </div>
+      <details>
+        <summary>4010 和 6010 风扇分别选哪一盘？</summary>
+        <p>4010 涡轮选第 2 盘（一体）或第 3 盘（分体），6010 轴流选第 4 盘（一体）或第 5 盘（分体）。</p>
+        <p>这版需拆下原板直立插座，短线连接侧装 XT60E-M。打印前请核对接口位置，装配时断电试装。</p>
+      </details>
     </section>
-    <section class="frame block buy" id="module">
-      <div><h2>购买与交流</h2><p>闲鱼搜店名，或进群找群主「风筝」。</p></div>
-      <dl>
-        <div><dt>闲鱼搜索</dt><dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" hidden>复制</button></dd></div>
-        <div><dt>QQ 交流群</dt><dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 交流群" hidden>复制</button></dd></div>
-      </dl>
+    <section class="frame block firmware-link">
+      <div>
+        <div class="eyebrow">PD300W · 非官方触屏固件</div>
+        <h2>Solis 固件 · v0.3.0</h2>
+        <p>仪表盘分开显示端口功率和电池功率。双口停充可查异常，换包可单独统计放电量。选装蓝牙模块后，微信可调三路 USB 的功率和限流。</p>
+        <div class="actions"><a class="primary" href="firmware.html#download">下载固件 ↓</a><a href="firmware.html#features">功能指南 →</a><a href="feature/">点按体验 →</a></div>
+      </div>
+      <a class="display" href="feature/"><img src="feature/frames/meter-home.png" width="480" height="320" alt="Solis v0.3.0 仪表盘模拟界面，点按进入演示" loading="lazy"></a>
     </section>
   </main>
   <footer class="frame">
