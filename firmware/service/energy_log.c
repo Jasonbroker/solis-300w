@@ -9,6 +9,32 @@
 #define LOCK() ((void)0)
 #define UNLOCK() ((void)0)
 #endif
+#ifdef SOLIS_PORT_ALLOWANCE
+#include "allowance_session.h"
+static port_allowance reminder;
+bool energy_allowance_begin(unsigned port,unsigned unit,uint32_t target,uint32_t now){
+    LOCK();
+    bool ok=allowance_start(&reminder,port,unit,target,now);
+    UNLOCK();
+    return ok;
+}
+void energy_allowance_read(port_allowance *out,uint32_t now){
+    LOCK();
+    allowance_tick(&reminder,now);
+    *out=reminder;
+    UNLOCK();
+}
+void energy_allowance_cancel(void){
+    LOCK();
+    allowance_cancel(&reminder);
+    UNLOCK();
+}
+void energy_allowance_dismiss(void){
+    LOCK();
+    if(reminder.state!=ALLOW_RUNNING)reminder=(port_allowance){0};
+    UNLOCK();
+}
+#endif
 enum { HOLD_MS=2000, BUS_MS=900, MIN_START=90, MIN_DROP=60, MAX_END=30 };
 typedef struct {
     energy_event row;
@@ -102,6 +128,10 @@ static void stale(path *p,uint32_t now){
 // current instead creates a connected/idle period, never an assumed unplug.
 void energy_port_sample(unsigned channel,unsigned port,unsigned kind,bool valid,
                         uint32_t mv,uint32_t ma,uint32_t now){
+#ifdef SOLIS_PORT_ALLOWANCE
+    // The publisher already holds the lock. Include idle and failed reads.
+    allowance_sample(&reminder,channel,port,kind,valid,mv,ma,now);
+#endif
     if(channel>=4 || port>E_INTERNAL || lane(port)!=channel || kind>FLOW_OUT)return;
     path *p=&book.inputs[channel];
     stale(p,now);
@@ -309,6 +339,9 @@ void energy_wireless(uint32_t session,bool selected,bool valid,uint8_t sequence,
 
 void energy_clock(uint32_t now,uint32_t stamp){
     LOCK();
+#ifdef SOLIS_PORT_ALLOWANCE
+    allowance_tick(&reminder,now);
+#endif
     uint32_t delta=now-book.tick;
     if(!book.clock_set){book.seconds=now/1000;book.rem=now%1000;book.clock_set=true;}
     else{book.seconds+=(delta+book.rem)/1000;book.rem=(delta+book.rem)%1000;}
@@ -406,5 +439,10 @@ void energy_restore(const energy_frame *f,bool newest,bool another_round){
     UNLOCK();
 }
 #if defined(SOLIS_SIM) || defined(ENERGY_TEST)
-void energy_wipe_sim(void){memset(&book,0,sizeof book);}
+void energy_wipe_sim(void){
+    memset(&book,0,sizeof book);
+#ifdef SOLIS_PORT_ALLOWANCE
+    reminder=(port_allowance){0};
+#endif
+}
 #endif

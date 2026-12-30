@@ -7,7 +7,11 @@ parser.add_argument('--next',choices=['A','B'],help='Run Next BL slot UI instead
 parser.add_argument('--panel-only',action='store_true',help='Iterate the service UI without running the compatibility suite')
 parser.add_argument('--public-panel', action='store_true',
                     help='Run the dashboard scenarios with the public factory-BL settings screen')
+parser.add_argument('--port-allowance',action='store_true',
+                    help='Enable one-time USB output reminders in the simulator (no power control)')
 args=parser.parse_args()
+if args.port_allowance and not (args.next or args.public_panel):
+    parser.error('--port-allowance requires --next or --public-panel')
 if args.public_panel and args.next:
     parser.error('--public-panel and --next are mutually exclusive')
 # The service fixtures use a simulated slot. The public settings translation
@@ -24,6 +28,7 @@ lv=root/'LVGL/GUI/lvgl'
 out=v/'build/host'
 if args.public_panel:out=out/'public'
 elif slot:out=out/('next-'+slot)
+if args.port_allowance:out=out/'allowance'
 out.mkdir(parents=True,exist_ok=True)
 fonts=root/'LVGL/src/generated/guider_fonts'
 files=[*lv.glob('src/**/*.c'),*fonts.glob('lv_font_OPPO_*.c'),fonts/'lv_font_CJK_10.c']
@@ -50,6 +55,9 @@ if slot:
  flags.append('-I'+str(mono))
  files.extend([v/'service/channel_limits.c',v/'service/port_settings.c',v/'service/incidents.c',v/'service/energy_log.c',v/'service/xt30_counter.c'])
  flags+=['-I'+str(v/'service'),'-DSOLIS_BETA','-DSOLIS_DEV_SLOT='+str(int(slot=='B')),'-I'+str(v/'loader')]
+if args.port_allowance:
+    files.append(v/'service/port_allowance.c')
+    flags.append('-DSOLIS_PORT_ALLOWANCE')
 if args.public_panel:
     settings = v/'src/bg_selector.c'
     files.remove(settings)

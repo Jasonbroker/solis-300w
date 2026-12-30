@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Solis PD300 · 定量补电</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2300695b'/%3E%3Cpath d='M19 4 8 18h7l-2 10 11-15h-7z' fill='white'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme:light;
+  --page:#f5f7f5;--surface:#fff;--ink:#172b29;--sub:#556a68;--line:#dbe3df;
+  --accent:#00675a;--highlight:#087c6b;--soft:#e3f2ed;--muted:#eff3f1;--key:#fff;
+  --bay:#dee6e1;--dots:#92a99b58;--alert:#974815;--attention:#ffeccf;
+  --shade:0 2px 5px #0c342809,0 16px 48px #143e2a08;--focus:#2375e5;
+  --numbers:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --page:#0e1619;--surface:#172226;--ink:#f0f8f6;--sub:#aec1bf;--line:#314248;
+  --accent:#63e4c3;--highlight:#84f1d5;--soft:#17433b;--muted:#0f1b1f;--key:#29413f;
+  --bay:#202f33;--dots:#9bafa429;--alert:#ffc689;--attention:#412f20;
+  --shade:0 2px 6px #0002,0 16px 44px #0001;--focus:#80bdff;
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--page);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,p,fieldset,legend{margin:0;padding:0;border:0}
+button,select{margin:0;font:inherit;color:inherit;line-height:1.3;border:0;background:transparent;padding:0;cursor:pointer;touch-action:manipulation}
+button:disabled,select:disabled{cursor:default;opacity:.46}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+button,select,summary{-webkit-tap-highlight-color:transparent}
+button,.icon,.brand,.tag,.pick,.top,.tools,.row,.mark,.meter-head,.bezel-foot,.sample,.sample-top,.sample-head,.answer summary,footer{display:flex;align-items:center}
+button{justify-content:center;gap:8px}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+.wrap{max-width:1120px;width:calc(100% - 88px);margin:0 auto}
+.top{justify-content:space-between;min-height:76px;border-bottom:1px solid var(--line)}
+.brand{gap:10px;letter-spacing:-.8px;font-weight:690;font-size:25px}
+.brand svg{color:var(--accent);width:31px;height:31px;stroke-width:2.5}
+.brand small{border-left:1px solid var(--line);padding-left:15px;margin-left:5px;color:var(--sub);font:600 15px/1.25 var(--numbers);letter-spacing:.6px}
+.tools{gap:10px}
+.icon,.pick{height:38px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.icon{width:38px}
+.pick{position:relative;gap:8px;justify-content:center;padding:0 11px;font-size:13px;font-weight:540}
+.pick svg{width:16px;height:16px}
+.pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.pick:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.headline{padding:32px 0 24px}
+.row{gap:14px;flex-wrap:wrap}
+h1{font-size:clamp(30px,3.4vw,40px);line-height:1.22;letter-spacing:-.8px;font-weight:700}
+.tag{border-radius:20px;padding:5px 11px;color:var(--accent);background:var(--soft);gap:7px;font-size:12px;font-weight:600}
+.tag:before,.led{content:"";display:block;width:7px;height:7px;border-radius:100%;background:currentColor}
+.headline p{color:var(--sub);margin-top:10px;line-height:1.6}
+.bench{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(345px,1fr);border-radius:23px;border:1px solid var(--line);overflow:hidden;background:var(--surface);box-shadow:var(--shade)}
+.bay{display:grid;align-content:center;justify-items:center;position:relative;min-width:0;padding:42px 36px 35px;background-color:var(--bay);background-image:radial-gradient(var(--dots) .9px,transparent 1px),radial-gradient(ellipse at top left,#ffffff20,transparent 65%);background-size:14px 14px,100% 100%;background-position:center}
+.bevel{width:min(100%,526px);padding:4px;border-radius:27px;background:linear-gradient(150deg,#9baba9 0,#52615f 16%,#313b3b 44%,#74807e 70%,#505b59 95%);box-shadow:0 1px 0 #111,0 5px 0 #263130,0 7px 3px #0004,0 23px 34px -12px #101d1a60,0 40px 45px -37px #0f2b26b5}
+.bezel{border-radius:23px;padding:19px 19px 0;background:linear-gradient(147deg,#303a3b,#1e2527 45%,#151b1c);box-shadow:inset 0 1px 0 #a2adab66,inset 0 0 0 1px #0d1112}
+.glass{position:relative;aspect-ratio:3/2;background:#131a1a;border-radius:6px;box-shadow:0 0 0 3px #0a0e10,0 2px 0 2px #627271;overflow:hidden;isolation:isolate}
+canvas{display:block;width:100%;height:100%}
+#buttons{position:absolute;inset:0}
+#buttons button{position:absolute;border-radius:8px}
+#buttons button:focus-visible{outline:3px solid #478ff5;outline-offset:-3px;box-shadow:inset 0 0 0 5px #fff9}
+#buttons button:active{background:#0003}
+.bezel-foot{height:47px;justify-content:space-between;color:#c1ceca;user-select:none}
+.engrave{font:700 12px/1.2 var(--numbers);letter-spacing:2.1px;opacity:.88}
+.indicators{display:flex;gap:18px;align-items:center}
+.mark{gap:7px;font:500 10px/1 var(--numbers);letter-spacing:.45px;color:#a8b5b5}
+.mark .led{width:6px;height:6px;background:#505b5b;box-shadow:0 1px 1px #fff2,inset 0 1px 1px #000a}
+.mark.active{color:#effffa}
+.mark.active .led{background:#61e9c1;box-shadow:0 0 7px #35f4afaa,inset 0 0 1px #fff}
+.console{min-width:0;padding:28px 30px 29px;display:flex;flex-direction:column;justify-content:center}
+.meter-head{justify-content:space-between;gap:10px}
+h2{font-size:19px;letter-spacing:-.4px;line-height:1.4;font-weight:650}
+.ghost{color:var(--sub);font-size:13px;font-weight:500;gap:6px;padding:7px 0}
+.ghost svg{width:15px;height:15px}
+.statusbar{display:grid;grid-template-columns:1.42fr 1fr;gap:17px;margin:21px 0 23px;border-bottom:1px solid var(--line);padding:0 0 21px}
+.statusbar div+div{padding-left:22px;border-left:1px solid var(--line)}
+.statusbar span{display:block;color:var(--sub);font-weight:500;font-size:13px}
+.statusbar output{display:block;margin-top:2px;font:550 clamp(25px,2.3vw,31px)/1.22 var(--numbers);font-variant-numeric:tabular-nums;letter-spacing:-1.2px;white-space:nowrap}
+#watts{color:var(--accent)}
+.fields{display:grid;gap:14px;align-items:center}
+.field{display:grid;grid-template-columns:minmax(47px,21%) 1fr;align-items:center;gap:6px}
+.field>span{font-size:14px;color:var(--sub);font-weight:550}
+.segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;border-radius:11px;background:var(--muted);padding:4px}
+.segments button{height:34px;border-radius:8px;font-size:14px;font-weight:540;white-space:nowrap;font-variant-numeric:tabular-nums}
+.segments [aria-pressed=true]:disabled{opacity:.95}
+.segments [aria-pressed=true]{background:var(--key);color:var(--accent);font-weight:670;box-shadow:0 1px 2px #16433326,0 0 0 1px #3565520b}
+.transport{display:grid;grid-template-columns:1fr 1.44fr;gap:10px;margin-top:24px}
+.transport button{min-height:46px;padding:8px 12px;border-radius:11px;font-weight:600;font-size:14px}
+#pause{border:1px solid var(--line);background:var(--surface)}
+#seek{background:var(--accent);color:var(--surface)}
+#seek svg{width:18px;height:18px}
+#fault{display:flex;justify-content:center;gap:7px;padding:12px 0 0;font-size:13px;color:var(--sub);position:relative}
+#fault select{max-width:100%;padding:5px 24px 5px 26px;appearance:none;font-weight:520;opacity:1;color:inherit;text-align:center}
+#fault svg{position:absolute;top:18px;width:16px;height:16px;pointer-events:none}
+#fault .trigger{position:relative;display:flex;align-items:center;justify-content:center}
+#fault .trigger svg{top:auto}
+#fault .trigger svg:first-child{left:1px}
+#fault .trigger svg:last-child{right:3px}
+#fault.inactive{opacity:.57}
+#summary{display:flex;align-items:center;gap:10px;max-width:100%;min-height:39px;margin:8px 0 -7px;font-size:13px;line-height:1.45;color:var(--sub)}
+#summary svg{width:16px;height:16px;color:var(--accent)}
+#summary.attention,#summary.attention svg{color:var(--alert)}
+.samples{padding:28px 0 24px}
+.sample-head{gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sample-head p{color:var(--sub);font-size:13px}
+.examples{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.sample{flex-direction:column;align-items:stretch;text-align:left;padding:17px 19px;gap:13px;background:var(--surface);border:1px solid var(--line);border-radius:15px}
+.sample-top{gap:8px;font-size:14px;font-weight:540;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sample-top b{font-size:17px;color:var(--ink);margin-left:auto;font-weight:620}
+.sample-top svg{width:17px;height:17px;color:var(--accent)}
+.rail{height:5px;border-radius:6px;background:var(--muted);overflow:hidden}
+.rail>span{display:block;height:100%;border-radius:inherit;background:#22ad88}
+.sample:nth-child(2) .rail>span{background:#0d927b}
+.sample:nth-child(3) .rail>span{background:#007969}
+.answer{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.answer summary{cursor:pointer;padding:18px 0;font-weight:570;font-size:15px;gap:9px;list-style:none}
+summary::-webkit-details-marker{display:none}
+.answer summary svg:first-child{color:var(--accent)}
+.answer summary svg:last-child{margin-left:auto;color:var(--sub)}
+.answer[open] summary svg:last-child{transform:rotate(180deg)}
+.answer p{margin:0 18px 20px 28px;font-size:14px;line-height:1.75;max-width:860px;color:var(--sub)}
+footer{justify-content:space-between;color:var(--sub);font-size:12px;gap:12px;padding:18px 0 29px}
+footer button{white-space:nowrap;color:var(--sub);padding:6px 0}
+dialog{border:1px solid var(--line);color:var(--ink);background:var(--surface);padding:0 24px 20px;border-radius:16px;width:min(640px,92vw);max-height:76vh}
+dialog::backdrop{background:#09151988;backdrop-filter:blur(3px)}
+dialog .meter-head{position:sticky;top:0;padding:20px 0;background:var(--surface);border-bottom:1px solid var(--line)}
+pre{font:12px/1.6 var(--numbers);white-space:pre-wrap;overflow-wrap:anywhere}
+#error{padding:18px;background:var(--attention);color:var(--alert);border-radius:12px;margin-bottom:15px}
+@media(hover:hover){
+  .icon:hover,.pick:hover,#pause:hover:not(:disabled),.sample:hover:not(:disabled){border-color:var(--accent)}
+  .sample:hover:not(:disabled),.segments button:hover:not(:disabled){background:var(--soft)}
+  .ghost:hover,footer button:hover,#fault:not(.inactive):hover{color:var(--accent)}
+  #buttons button:hover{box-shadow:inset 0 0 0 2px #5dbfa577}
+  #seek:hover:not(:disabled){background:var(--highlight)}
+}
+@media(max-width:1020px){
+ .wrap{width:calc(100% - 48px)}
+ .bench{grid-template-columns:minmax(0,1.5fr) minmax(316px,1fr)}
+ .bay{padding:30px 24px}
+ .console{padding:23px 21px}
+ .sample{padding:15px 14px}
+ .sample-top{font-size:13px;gap:6px}
+ .sample-top b{font-size:15px}
+}
+@media(max-width:840px){
+ .wrap{max-width:630px;width:calc(100% - 36px)}
+ .top{min-height:64px}
+ .headline{padding:24px 0 20px}
+ .headline p{font-size:14px}
+ .bench{grid-template-columns:1fr;border-radius:19px}
+ .bay{padding:30px 22px 36px}
+ .console{padding:22px 25px}
+ .statusbar{grid-template-columns:1fr 1fr;margin:15px 0;padding-bottom:15px}
+ .statusbar output{font-size:27px}
+ .fields{gap:11px}
+ .transport{margin-top:18px}
+ .examples{grid-template-columns:1fr;gap:9px}
+ .sample{gap:10px}
+ .sample-top,.sample-top b{font-size:15px}
+ .sample-head{row-gap:3px}
+ .samples{padding:23px 0}
+}
+@media(max-width:540px){
+ .wrap{width:calc(100% - 28px)}
+ .brand{font-size:21px;gap:7px}
+ .brand svg{width:25px;height:25px}
+ .brand small{font-size:12px;padding-left:9px;margin-left:3px}
+ .tools{gap:7px}
+ .pick{font-size:12px;gap:6px;padding:0 9px}
+ .headline{padding:20px 2px 15px}
+ .headline p{margin-top:7px;font-size:13px}
+ .row{gap:10px}
+ .bay{padding:17px 10px 23px}
+ .bevel{border-radius:19px;padding:3px}
+ .bezel{border-radius:16px;padding:11px 11px 0}
+ .bezel-foot{height:32px}
+ .indicators{gap:12px}
+ .mark{font-size:9px;gap:5px}
+ .engrave{font-size:10px}
+ .console{padding:16px}
+ .statusbar{margin:11px 0 14px;padding-bottom:13px;gap:10px;grid-template-columns:1.28fr 1fr}
+ .statusbar output{font-size:25px}
+ .statusbar div+div{padding-left:17px}
+ .segments button{height:35px;font-size:13px}
+ .transport button{padding:8px;gap:6px}
+ .field>span{font-size:13px}
+ .sample-head{display:grid}
+ .answer summary{font-size:14px}
+ footer{font-size:11px}
+}
+@media(max-width:365px){
+ .brand small,.pick>svg:first-child{display:none}
+ .console{padding:14px 12px}
+ .transport button{font-size:13px}
+ .statusbar output{font-size:23px}
+ .field{grid-template-columns:55px 1fr;gap:4px}
+ .field>span,.segments button{font-size:12px}
+ .headline p{font-size:12px}
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true">
+<defs>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14.4a9.2 9.2 0 0 1-11.2-11.2 9.1 9.1 0 1 0 11.2 11.2Z"/></symbol>
+ <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.5-6.1L3 8.5M3 3v5.5h5.5"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z" fill="currentColor" stroke-width="1.2"/></symbol>
+ <symbol id="pause-icon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.4"/></symbol>
+ <symbol id="seek-icon" viewBox="0 0 24 24"><path d="m3 5 9 7-9 7Zm9 0 9 7-9 7Z" fill="currentColor" stroke-width="1"/></symbol>
+ <symbol id="demo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8.4 5.5 3.6-5.5 3.6Z" fill="currentColor" stroke-width="1"/></symbol>
+ <symbol id="plug" viewBox="0 0 24 24"><path d="m3 21 4-4m-1-5 6 6-1 1c-3 3-9-3-6-6Zm6-6 6 6 1-1c3-3-3-9-6-6Zm5 1 4-4m-10 8-2 2m5 1-2 2"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-5m0-3.5v.1" stroke-width="2"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</defs>
+</svg>
+<div class="wrap">
+ <header class="top">
+  <div class="brand">
+   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h26M7 22h18m-13 5h8M8 17a8 8 0 1 1 16 0M16 2v2M5 6l2 2m20-2-2 2M2 12l2 .6m26-.6-2 .6"/></svg>
+   Solis<small>PD300</small>
+  </div>
+  <div class="tools">
+   <label class="pick"><svg aria-hidden="true"><use href="#globe"/></svg><span id="locale">简体中文</span><svg aria-hidden="true"><use href="#down"/></svg>
+    <select id="language" aria-label="语言 / Language"><option value="0">简体中文</option><option value="1">繁體中文</option><option value="2">English</option></select>
+   </label>
+   <button class="icon" id="theme" aria-label="深色模式"><svg aria-hidden="true"><use href="#moon"/></svg></button>
+  </div>
+ </header>
+ <main>
+  <div class="headline">
+   <div class="row"><h1 data-i="title">定量补电</h1><span class="tag" data-i="badge">离线模拟</span></div>
+   <p data-i="intro">在机身屏幕上选择 USB 口和目标，点「开始计量」。到量仅提醒，请手动断开。</p>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <div class="bench" id="bench">
+   <section class="bay" aria-labelledby="panel-title">
+    <h2 id="panel-title" class="visually-hidden" data-i="panel">机身触控屏</h2>
+    <div class="bevel">
+     <div class="bezel">
+      <div class="glass">
+       <canvas id="panel" width="480" height="320" aria-hidden="true"></canvas>
+       <div id="buttons" role="group" aria-labelledby="panel-title" aria-describedby="screen-text"></div>
+       <p class="visually-hidden" id="screen-text"></p>
+      </div>
+      <div class="bezel-foot" aria-hidden="true">
+       <span class="engrave">PD300</span>
+       <div class="indicators">
+        <span class="mark active"><i class="led"></i>USB1</span>
+        <span class="mark"><i class="led"></i>USB2</span>
+        <span class="mark"><i class="led"></i>USB3</span>
+       </div>
+      </div>
+     </div>
+    </div>
+   </section>
+   <section class="console" aria-labelledby="lab-title">
+    <div class="meter-head"><h2 id="lab-title" data-i="conditions">模拟条件</h2>
+     <button id="reset" class="ghost"><svg aria-hidden="true"><use href="#reset-icon"/></svg><span data-i="reset">重启模拟</span></button>
+    </div>
+    <div class="statusbar">
+     <div><span id="clock-label" data-i="time">模拟用时</span><output id="clock" aria-live="off" aria-labelledby="clock-label">00:00:00</output></div>
+     <div><span id="watt-label" data-i="power">设定功率</span><output id="watts" aria-live="off" aria-labelledby="watt-label">5.0 W</output></div>
+    </div>
+    <div class="fields">
+     <div class="field" role="group" aria-labelledby="v-label">
+      <span id="v-label" data-i="voltage">电压</span>
+      <div class="segments" id="voltage"><button data-value="5000">5 V</button><button data-value="9000">9 V</button><button data-value="12000">12 V</button></div>
+     </div>
+     <div class="field" role="group" aria-labelledby="a-label">
+      <span id="a-label" data-i="current">电流</span>
+      <div class="segments" id="current"><button data-value="500">0.5 A</button><button data-value="1000">1 A</button><button data-value="2000">2 A</button></div>
+     </div>
+     <div class="field" role="group" aria-labelledby="s-label">
+      <span id="s-label" data-i="speed">倍速</span>
+      <div class="segments" id="speed"><button data-value="1">1×</button><button data-value="60">60×</button><button data-value="300">300×</button></div>
+     </div>
+    </div>
+    <div class="transport">
+     <button id="pause"><svg aria-hidden="true"><use href="#play"/></svg><span>开始</span></button>
+     <button id="seek"><svg aria-hidden="true"><use href="#seek-icon"/></svg><span data-i="seek">快进到量</span></button>
+    </div>
+    <div id="fault">
+     <div class="trigger">
+      <svg aria-hidden="true"><use href="#plug"/></svg>
+      <select id="interrupt" aria-label="模拟中断">
+       <option value="" data-i="inject" selected disabled>模拟中断</option>
+       <option value="2" data-i="unplug">拔线</option>
+       <option value="3" data-i="reverse">反向输入</option>
+       <option value="5" data-i="timeout">采样超时</option>
+       <option value="6" data-i="idle">无输出</option>
+       <option value="1" data-i="invalid">无效读数</option>
+       <option value="4" data-shared>USB3 → DC</option>
+       <option value="mppt" data-shared>USB3 → MPPT</option>
+      </select>
+      <svg aria-hidden="true"><use href="#down"/></svg>
+     </div>
+    </div>
+    <div id="summary" role="status" aria-live="polite" aria-atomic="true">
+     <svg aria-hidden="true"><use href="#info"/></svg><span></span>
+    </div>
+   </section>
+  </div>
+  <section class="samples" aria-labelledby="sample-title">
+   <div class="sample-head">
+    <h2 id="sample-title" data-i="compare">一键对照</h2>
+    <p id="sample-help" data-i="compareNote">USB1 · 1 A，点击回放到量结果。</p>
+   </div>
+   <div class="examples">
+    <button class="sample" data-amount="300" data-mv="5000">
+     <span class="sample-top">300 mAh · 5 V<b>1.5 Wh</b><svg aria-hidden="true"><use href="#demo"/></svg></span>
+     <span class="rail" aria-hidden="true"><span style="width:33.333%"></span></span>
+    </button>
+    <button class="sample" data-amount="500" data-mv="5000">
+     <span class="sample-top">500 mAh · 5 V<b>2.5 Wh</b><svg aria-hidden="true"><use href="#demo"/></svg></span>
+     <span class="rail" aria-hidden="true"><span style="width:55.556%"></span></span>
+    </button>
+    <button class="sample" data-amount="500" data-mv="9000">
+     <span class="sample-top">500 mAh · 9 V<b>4.5 Wh</b><svg aria-hidden="true"><use href="#demo"/></svg></span>
+     <span class="rail" aria-hidden="true"><span style="width:100%"></span></span>
+    </button>
+   </div>
+  </section>
+  <details class="answer">
+   <summary><svg aria-hidden="true"><use href="#info"/></svg><span data-i="question">能让手机正好充到 80% 吗？</span><svg aria-hidden="true"><use href="#down"/></svg></summary>
+   <p data-i="answer">仅靠端口测量无法判断。PD300 记录 USB 口输出的电量和能量，手机使用中的耗电和转换损耗都会影响电池实际增量。这里没有手机的电池百分比。如果手机支持充电上限，可以在手机里设置 80%。</p>
+  </details>
+ </main>
+ <footer>
+  <span data-i="foot">Solis PD300 · LVGL 离线预览 · 未连接设备，未经真机验证</span>
+  <button id="licenses" data-i="licenses">开源许可</button>
+ </footer>
+</div>
+<dialog id="notices" aria-labelledby="copyright">
+ <div class="meter-head"><h2 id="copyright" data-i="licenses">开源许可</h2><button class="icon" id="dismiss" aria-label="关闭"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+ <pre>@@LICENSES@@</pre>
+</dialog>
+<noscript>请使用支持 JavaScript 和 WebAssembly 的浏览器。This preview needs JavaScript and WebAssembly.</noscript>
+<script id="engine" type="application/wasm">@@WASM@@</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const all = selector => [...document.querySelectorAll(selector)];
+const strings = {
+ title:['定量补电','定量補電','USB top-up'],
+ badge:['离线模拟','離線模擬','Offline simulation'],
+ intro:['在机身屏幕上选择 USB 口和目标，点「开始计量」。到量仅提醒，请手动断开。',
+        '在機身螢幕上選擇 USB 埠和目標，點「開始計量」。到量僅提示，請手動斷開。',
+        'Choose a USB port and a target on the screen. Start measuring, then unplug manually when alerted.'],
+ panel:['机身触控屏','機身觸控螢幕','Device touchscreen'],
+ conditions:['模拟条件','模擬條件','Simulation settings'],
+ reset:['重启模拟','重新啟動模擬','Reset'],
+ time:['模拟用时','模擬用時','Simulated time'],
+ power:['设定功率','設定功率','Set power'],
+ voltage:['电压','電壓','Voltage'],current:['电流','電流','Current'],speed:['倍速','倍速','Speed'],
+ start:['开始','開始','Start'],pause:['暂停','暫停','Pause'],resume:['继续','繼續','Resume'],
+ again:['重新设置','重新設定','Set up'],seek:['快进到量','快轉到量','Skip to target'],
+ inject:['模拟中断','模擬中斷','Simulate interruption'],
+ unplug:['拔线','拔線','Unplug'],reverse:['反向输入','反向輸入','Reverse flow'],
+ timeout:['采样超时','取樣逾時','Sample timeout'],idle:['电流降至 0 mA','電流降至 0 mA','Current drops to 0 mA'],
+ invalid:['无效读数','無效讀數','Invalid reading'],
+ compare:['一键对照','一鍵對照','Compare outputs'],
+ compareNote:['USB1 · 1 A，点击回放到量结果。','USB1 · 1 A，點選回放到量結果。','USB1 at 1 A. Select an example to replay it to the target.'],
+ compareLocked:['请先结束当前计量或退出编辑。','請先結束目前的計量或退出編輯。','Finish measuring or exit the editor to replay an example.'],
+ question:['能让手机正好充到 80% 吗？','能讓手機正好充到 80% 嗎？','Can I stop charging my phone at 80%?'],
+ answer:['仅靠端口测量无法判断。PD300 记录 USB 口输出的电量和能量，手机使用中的耗电和转换损耗都会影响电池实际增量。这里没有手机的电池百分比。如果手机支持充电上限，可以在手机里设置 80%。',
+         '僅靠連接埠測量無法判斷。PD300 記錄 USB 埠輸出的電量和能量，手機使用中的耗電和轉換損耗都會影響電池實際增量。這裡沒有手機電池的百分比。如果手機支援充電上限，可以在手機裡設定 80%。',
+         'The port cannot tell you when the phone reaches 80%. The phone uses some of the energy while charging, and conversion also consumes energy. PD300 only measures what leaves the USB port. If your phone supports a charge limit, set it to 80% on the phone.'],
+ foot:['Solis PD300 · LVGL 离线预览 · 未连接设备，未经真机验证','Solis PD300 · LVGL 離線預覽 · 未連接裝置，未經真機驗證','Solis PD300 · Offline LVGL preview · No device connected or hardware tested'],
+ licenses:['开源许可','開源授權','Licenses'],close:['关闭','關閉','Close'],
+ light:['切换浅色','切換淺色','Switch to light mode'],dark:['切换深色','切換深色','Switch to dark mode'],
+ ready:['快进可直接查看本次目标的输出结果。','快轉可直接查看本次目標的輸出結果。','Skip to see the result for the selected target.'],
+ running:['计量中，可切换电压或模拟中断。','計量中，可切換電壓或模擬中斷。','Measuring. Change voltage or simulate an interruption.'],
+ paused:['已暂停回放，端口读数暂时不变。','已暫停回放，連接埠讀數暫時不變。','Playback paused. Meter readings are held.'],
+ editing:['请在机身屏幕上输入并确认目标。','請在機身螢幕上輸入並確認目標。','Enter and confirm a target on the device screen.'],
+ reached:['已到量，仍可能供电，请手动断开。','已到量，仍可能供電，請手動斷開。','Target reached. Power may continue. Unplug manually.'],
+ interrupted:['计量中断，已保留本次读数。','計量中斷，已保留本次讀數。','Measurement interrupted. The last reading is retained.'],
+ cancelled:['本次计量已取消，供电可能继续。','本次計量已取消，供電可能繼續。','Measurement cancelled. Power may continue.'],
+ rebooted:['已模拟重启，本次计量已清空。','已模擬重新啟動，本次計量已清空。','Simulated reboot. Session cleared.'],
+ unsupported:['无法加载离线模拟。请用支持 WebAssembly 的浏览器打开完整 HTML 文件。','無法載入離線模擬。請用支援 WebAssembly 的瀏覽器開啟完整 HTML 檔案。','Open the complete HTML file in a browser that supports WebAssembly.']
+};
+const KEY={USB1:10,SMALL:13,LARGE:14,BACK:16,CLEAR:17,ERASE:18,SAVE:21,START:22,AGAIN:24};
+const IDLE=0, RUNNING=1, REACHED=2, INTERRUPTED=3;
+let lang=0, night=matchMedia('(prefers-color-scheme: dark)').matches;
+let api, model, rate=60, paused=false, pending=0, anchor=0, signature='', typing=false;
+const tr=key=>strings[key][lang];
+const canvas=$('panel'),ctx=canvas.getContext('2d',{alpha:false});
+const decoder=new TextDecoder();
+function read(pointer){
+  const mem=new Uint8Array(api.memory.buffer);
+  return decoder.decode(mem.subarray(pointer,mem.indexOf(0,pointer)));
+}
+function setIcon(button,id){button.querySelector('use').setAttribute('href','#'+id)}
+function localize(){
+  document.documentElement.lang=['zh-Hans','zh-Hant','en'][lang];
+  document.documentElement.dataset.theme=night?'dark':'light';
+  document.title='Solis PD300 · '+tr('title');
+  $('language').value=String(lang);
+  $('locale').textContent=$('language').selectedOptions[0].text;
+  for (const el of all('[data-i]')) el.textContent=tr(el.dataset.i);
+  $('theme').setAttribute('aria-label',tr(night?'light':'dark'));
+  $('dismiss').setAttribute('aria-label',tr('close'));
+  $('interrupt').setAttribute('aria-label',tr('inject'));
+  setIcon($('theme'),night?'sun':'moon');
+}
+function keyPress(id){
+  if(!api.press(id))return;
+  paused=false;pending=0;anchor=performance.now();
+  render();
+}
+function mapKeys(){
+  const keys=[];
+  for(let i=0,p;(p=api.button(i));i++){
+    const [id,x,y,w,h,label,option]=new Uint32Array(api.memory.buffer,p,7);
+    keys.push({id,x,y,w,h,text:read(label),option});
+  }
+  const next=JSON.stringify(keys);
+  if(next===signature)return;
+  signature=next;
+  const holder=$('buttons'),focused=holder.contains(document.activeElement);
+  const previous=document.activeElement.dataset?.cmd;
+  holder.replaceChildren();
+  for(const k of keys){
+    const button=document.createElement('button');
+    button.dataset.cmd=k.id;button.setAttribute('aria-label',k.text);
+    if(k.option)button.setAttribute('aria-pressed',k.option===2);
+    Object.assign(button.style,{left:k.x/4.8+'%',top:k.y/3.2+'%',width:k.w/4.8+'%',height:k.h/3.2+'%'});
+    button.addEventListener('click',()=>keyPress(k.id));
+    holder.append(button);
+  }
+  if(focused){
+    const same=all('#buttons button').find(b=>b.dataset.cmd===previous);
+    (same || holder.firstElementChild)?.focus({preventScroll:true});
+  }
+}
+function setText(el,text){if(el.textContent!==text)el.textContent=text}
+function render(rebooted=false){
+  const pixels=api.pixels();
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(api.memory.buffer,pixels,480*320*4),480,320),0,0);
+  model=JSON.parse(read(api.snapshot()));
+  const s=model,active=s.state===RUNNING,done=s.state>RUNNING,locked=active||s.editing;
+  mapKeys();
+  setText($('screen-text'),read(api.text()));
+  all('.mark').forEach((led,i)=>led.classList.toggle('active',s.port===i));
+  const seconds=Math.floor(s.ms/1000);
+  setText($('clock'),s.ms>0&&!seconds?(s.ms/1000).toFixed(1)+' s':
+    [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(n=>String(n).padStart(2,'0')).join(':'));
+  setText($('watts'),(s.mv*s.ma/1e6).toFixed(1)+' W');
+  for(const [group,value] of [['voltage',s.mv],['current',s.ma],['speed',rate]]){
+    for(const button of $(group).children){
+      button.setAttribute('aria-pressed',Number(button.dataset.value)===value);
+      button.disabled=done;
+    }
+  }
+  $('pause').disabled=!!s.editing;
+  setIcon($('pause'),done?'reset-icon':active&&!paused?'pause-icon':'play');
+  setText($('pause').querySelector('span'),tr(done?'again':active?(paused?'resume':'pause'):'start'));
+  $('seek').disabled=!!s.editing||done;
+  $('interrupt').disabled=!active;
+  for(const option of all('#interrupt [data-shared]'))option.disabled=s.port!==2;
+  $('fault').classList.toggle('inactive',!active);
+  for(const button of all('.sample'))button.disabled=!!locked;
+  setText($('sample-help'),tr(locked?'compareLocked':'compareNote'));
+  const message=rebooted?'rebooted':s.editing?'editing':active?(paused?'paused':'running'):
+    s.state===IDLE?'ready':s.state===REACHED?'reached':s.state===INTERRUPTED?'interrupted':'cancelled';
+  $('summary').classList.toggle('attention',done);
+  setText($('summary').querySelector('span'),tr(message));
+}
+// Playback merely schedules 200 ms samples. The C service integrates both
+// quantities and decides exactly which frame, if any, reaches the target.
+function tick(){
+  const t=performance.now();
+  if(model.state===RUNNING&&!paused&&!document.hidden){
+    pending+=(t-anchor)*rate;
+    const frames=Math.floor(pending/200);
+    if(frames>0){pending-=frames*200;api.advance(frames);render()}
+  }
+  anchor=t;
+}
+function showPanel(){
+  const area=$('panel').getBoundingClientRect();
+  if(area.top<0||area.bottom>innerHeight)$('bench').scrollIntoView({block:'start'});
+}
+function bind(){
+  $('language').onchange=e=>{
+    lang=Number(e.target.value);localize();api.look(lang,night);render();
+  };
+  $('theme').onclick=()=>{night=!night;localize();api.look(lang,night);render()};
+  $('reset').onclick=()=>{
+    api.reboot();rate=60;paused=false;pending=0;render(true);showPanel();
+  };
+  for(const group of ['voltage','current','speed']){
+    for(const button of $(group).children)button.onclick=()=>{
+      tick();
+      if(model.state>RUNNING)return;
+      const n=Number(button.dataset.value);
+      if(group==='speed')rate=n;
+      else api.load(group==='voltage'?n:model.mv,group==='current'?n:model.ma);
+      render();
+    };
+  }
+  $('pause').onclick=()=>{
+    if(model.state===IDLE){keyPress(KEY.START);return}
+    if(model.state!==RUNNING){keyPress(KEY.AGAIN);return}
+    tick();paused=!paused;render();
+  };
+  $('seek').onclick=()=>{
+    if(model.editing||model.state>RUNNING)return;
+    if(model.state===IDLE)api.press(KEY.START);
+    api.advance(720000);paused=false;render();showPanel();
+  };
+  $('interrupt').onchange=e=>{
+    const mppt=e.target.value==='mppt';
+    api.interrupt(mppt?4:Number(e.target.value),mppt);e.target.value='';paused=false;render();showPanel();
+  };
+  for(const button of all('.sample'))button.onclick=()=>{
+    if(model.state===RUNNING||model.editing)return;
+    if(model.state!==IDLE)api.press(KEY.AGAIN);
+    api.press(KEY.USB1);
+    api.press(button.dataset.amount==='300'?KEY.SMALL:KEY.LARGE);
+    api.load(Number(button.dataset.mv),1000);
+    api.press(KEY.START);api.advance(720000);
+    paused=false;render();showPanel();
+  };
+  document.addEventListener('pointerdown',()=>{typing=false});
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Tab')typing=false;
+    if(!model.editing||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
+       $('notices').open||e.target.tagName==='SELECT')return;
+    let id=/^[0-9]$/.test(e.key)?Number(e.key):
+      ({Backspace:KEY.ERASE,Delete:KEY.CLEAR,Escape:KEY.BACK})[e.key];
+    if(e.key==='Enter' && (typing||e.target.tagName!=='BUTTON'))id=KEY.SAVE;
+    if(typeof id==='number'){
+      e.preventDefault();
+      keyPress(id);
+      typing=!!model.editing;
+    }
+  });
+  document.addEventListener('visibilitychange',()=>{anchor=performance.now()});
+  setInterval(tick,100);
+}
+$('licenses').onclick=()=>$('notices').showModal();
+$('dismiss').onclick=()=>$('notices').close();
+localize();
+try{
+  const bytes=Uint8Array.from(atob($('engine').textContent),c=>c.charCodeAt(0));
+  const mod=new WebAssembly.Module(bytes);
+  api=new WebAssembly.Instance(mod).exports;
+  api._initialize();
+  api.init(lang,night);
+  render();bind();
+}catch(error){
+  $('error').hidden=false;
+  $('error').textContent=tr('unsupported');
+  for(const el of all('main button, main select'))el.disabled=true;
+  console.error(error);
+}
+</script>
+</body>
+</html>

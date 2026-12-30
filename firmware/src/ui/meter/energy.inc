@@ -5,7 +5,7 @@
 #include "../../../storage/worker.h"
 #define ET solis_tr
 #define et report_text
-enum { USE_FLOW, USE_BATTERY, USE_LEARNING, USE_ALERT, USE_EVENT, USE_NOW };
+enum { USE_FLOW, USE_BATTERY, USE_LEARNING, USE_ALERT, USE_EVENT, USE_NOW, USE_ALLOWANCE };
 static struct {
     lv_obj_t *sheet,*amount[2],*work[2],*note,*balance,*notice,*summary,*alert;
     lv_timer_t *timer;
@@ -17,10 +17,16 @@ static struct {
     int filter;
     bool explaining,from_bus;
     unsigned tab,page,count,round;
+#ifdef SOLIS_PORT_ALLOWANCE
+    unsigned before_allowance;
+#endif
 } use;
 static void use_render(void);
 static void use_back(lv_event_t *e){
     (void)e;
+#ifdef SOLIS_PORT_ALLOWANCE
+    if(use.tab==USE_ALLOWANCE){use.tab=use.before_allowance;use_render();return;}
+#endif
     if(use.tab==USE_EVENT){use.tab=USE_FLOW;use_render();return;}
     if(use.from_bus){
         use.from_bus=false;use.tab=USE_NOW;use.round=use.page=0;
@@ -42,6 +48,9 @@ static uint32_t view_ticks(void){
     return xTaskGetTickCount();
 #endif
 }
+#ifdef SOLIS_PORT_ALLOWANCE
+#include "allowance.inc"
+#endif
 #include "clock.inc"
 static bool energy_visible(void){return use.sheet!=NULL || civil_ui.sheet!=NULL;}
 static const char *where(unsigned p){
@@ -100,9 +109,15 @@ static bool use_related(const energy_event *e);
 static void use_list(void){
     lv_obj_t *p=use.sheet;
     const char *filters[]={ET("全部","全部","All"),"USB1","USB2","USB3 / DC","XT30"};
+#ifdef SOLIS_PORT_ALLOWANCE
+    const int step=78,width=74;
+    use_key(398,53,74,40,ET("定量补电","定量補電","Top-up"),ACTION,WHITE,&meter_14,46);
+#else
+    const int step=94,width=88;
+#endif
     for(int i=0;i<5;i++){
         bool chosen=use.filter==i-1;
-        use_key(8+i*94,53,88,40,filters[i],chosen?SOFT:PANEL,chosen?ACCENT:SUB,&meter_14,10+i);
+        use_key(8+i*step,53,width,40,filters[i],chosen?SOFT:PANEL,chosen?ACCENT:SUB,&meter_14,10+i);
     }
     if(!use.page)use.count=energy_events(use.filter,use.row,ENERGY_HISTORY+4);
     unsigned pages=use.count?(use.count+3)/4:1;
@@ -222,7 +237,12 @@ static void use_event(void){
         const char *name=report_heading(&use.nearby,&code);
         snprintf(b,sizeof b,"%s    %s    %s",ET("同期异常","同期異常","Nearby alert"),name,code?code:"");
         use_key(8,266,464,46,b,SOFT,ACCENT,&meter_16,45);
-    }else et(p,8,276,464,&meter_14,SUB,note,1);
+    }
+#ifdef SOLIS_PORT_ALLOWANCE
+    else if(e->port<=E_USB3 && e->kind==FLOW_OUT && e->end==END_LIVE && !(e->flags&E_GAP))
+        use_key(8,266,464,46,ET("定量补电","定量補電","USB top-up"),SOFT,ACCENT,&meter_16,46);
+#endif
+    else et(p,8,276,464,&meter_14,SUB,note,1);
 }
 
 static void use_set(lv_obj_t *o,const char *s){
@@ -407,6 +427,14 @@ static void use_render(void){
     lv_obj_t *p=use.sheet;
     if(use.timer)lv_timer_set_period(use.timer,use.tab==USE_NOW?500:1000);
     lv_obj_clean(p);
+#ifdef SOLIS_PORT_ALLOWANCE
+    if(use.tab==USE_ALLOWANCE){
+        if(use.timer)lv_timer_set_period(use.timer,250);
+        unsigned port=use.before_allowance==USE_EVENT?use.picked.port:(unsigned)use.filter;
+        qa_open(p,port,use_back);
+        return;
+    }
+#endif
     solis_back(p,use_back,0,0,49,48);
     if(use.tab==USE_EVENT){use_event();return;}
     const char *names[]={ET("流向","流向","Flow"),ET("端口流水","連接埠記錄","Ports"),
@@ -479,6 +507,12 @@ static void use_click(lv_event_t *e){
         return;
     }else if(cmd==44){learning_explain();return;}
     else if(cmd==45){report_detail(&use.nearby,false);return;}
+#ifdef SOLIS_PORT_ALLOWANCE
+    else if(cmd==46){
+        use.before_allowance=use.tab;
+        use.tab=USE_ALLOWANCE;
+    }
+#endif
     else if(cmd>=50 && cmd<=54){
         use.from_bus=true;
         use.tab=cmd==50 && g_sys_config.power_type_idx!=2?USE_BATTERY:USE_FLOW;
@@ -493,6 +527,9 @@ static void use_poll(lv_timer_t *t){
     (void)t;
     if(!use.sheet || reports.sheet || use.explaining || civil_ui.sheet ||
        solis_modal_active() || use.tab==USE_EVENT || lv_scr_act()!=lv_obj_get_screen(use.sheet))return;
+#ifdef SOLIS_PORT_ALLOWANCE
+    if(use.tab==USE_ALLOWANCE){qa_poll();return;}
+#endif
     use_alert();
     if(use.tab==USE_NOW){bus_refresh();return;}
     if(use.round || (use.tab!=USE_BATTERY && use.tab!=USE_LEARNING))return;
