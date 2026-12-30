@@ -2,9 +2,9 @@
 
 ## v0.2.2 · 修复功率显示跳变
 
-[正式版源码](https://github.com/Jasonbroker/solis-300w/tree/v0.2.2) 基于 v0.2.0，保留原厂电源库和原有采样逻辑，仅加粗首页文字并更新版本号。V7 样机回归测试中未再出现 v0.2.1 的功率跳变。记录页横轴恢复为采样序号。此版本未包含 v0.2.1 的第三路方向改动。
+[正式版源码](https://github.com/tokenpartyhub/solis-300w/tree/v0.2.2) 基于 v0.2.0，保留原厂电源库和原有采样逻辑，仅加粗首页文字并更新版本号。V7 样机回归测试中未再出现 v0.2.1 的功率跳变。记录页横轴恢复为采样序号。此版本未包含 v0.2.1 的第三路方向改动。
 
-[APP.BIN](https://github.com/Jasonbroker/solis-300w/releases/download/v0.2.2/APP.BIN) 共 924172 字节，SHA-256 为 `302aa416c656d61c24622c169891bcbc62541f579d765da08c02d18a55ae43fe`。
+[APP.BIN](https://github.com/tokenpartyhub/solis-300w/releases/download/v0.2.2/APP.BIN) 共 924172 字节，SHA-256 为 `302aa416c656d61c24622c169891bcbc62541f579d765da08c02d18a55ae43fe`。
 
 发布正式版时保留附件名 `APP.BIN`，并在 GitHub 标为 Latest。测试版标为 Pre-release。发布后核对网站版本号和下载文件的 SHA-256，同步更新手册中的功能差异。
 

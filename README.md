@@ -1,38 +1,61 @@
-# Solis 300W
+# PD300W 超级充电器 · TokenParty AI 硬件
 
-Solis 是基于**狼兵电子 PD 300W 模块**（LBDZ 300W）开发的非官方 LVGL 应用。面向 480 × 320 RGB565 屏幕，专注于充电、电池与散热监控。
+**[产品主页](https://tokenpartyhub.github.io/solis-300w/?lang=zh) · [English overview](https://tokenpartyhub.github.io/solis-300w/?lang=en) · [点按仪表盘](https://tokenpartyhub.github.io/solis-300w/feature/) · [AI 桌充原型](https://jasonbroker.github.io/tokenhubnow/?lang=zh#pd300w-desk) · [需求池](https://github.com/tokenpartyhub/solis-300w/issues/2)**
 
-[PD300W 外壳 3D 模型 · MakerWorld](https://makerworld.com.cn/zh/models/3476833-pd300w-san-lu-sheng-jiang-ya-kuai-chong-hong-ping)
+一边给充电器补电，一边接着笔记本和手机。屏幕显示输入 100 W，电池到底充进了多少？
 
-[产品介绍](https://jasonbroker.github.io/LBDZ-300w/) · [固件介绍](https://jasonbroker.github.io/LBDZ-300w/firmware.html) · **[仪表盘演示](https://jasonbroker.github.io/LBDZ-300w/feature/)** · [功能指南](https://jasonbroker.github.io/LBDZ-300w/firmware.html#features) · [主板安装与蓝牙接线](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html) · [下载正式版固件](https://github.com/Jasonbroker/solis-300w/releases/latest)
+在[流向演示](https://tokenpartyhub.github.io/solis-300w/feature/?view=use-live)里，C2 输入 100 W，C1 和 C3 分别输出 65 W 和 18 W，电池端读到的充电功率是 13.4 W。Solis 把端口与电池的读数分开，点进每一路就能查记录。这里的数字来自 LVGL 仿真。
 
-## [Solis v0.3.0+103 正式版 · 仪表盘、停充排查与用电记录](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0)
+[<img src="docs/photos/pd300-studio.webp" alt="橙白 PD300W 在工作台上，正面可以看到触屏和三个 USB 端口" width="640">](https://tokenpartyhub.github.io/solis-300w/)
 
-[![点击体验仪表盘，480 × 320 LVGL 模拟画面](https://raw.githubusercontent.com/Jasonbroker/solis-300w/v0.3.0/docs/feature/frames/meter-home.png)](https://jasonbroker.github.io/LBDZ-300w/feature/)
+- **硬件**由狼兵电子（LBDZ）提供。PD300W 快充模块有三路 USB、XT30 和 DC 输入输出。[购买与联系](https://tokenpartyhub.github.io/solis-300w/#module) · [BQ40Z80 有线保护板](https://tokenpartyhub.github.io/solis-300w/#bq40z80) · [外壳打印](https://tokenpartyhub.github.io/solis-300w/#case)
+- **Solis** 是 TokenParty 为这块模块开发的非官方开源触屏固件。480 × 320 RGB565 界面展示电量、端口流向、散热和停充记录。[固件与下载](https://tokenpartyhub.github.io/solis-300w/firmware.html) · [安装与接线](https://tokenpartyhub.github.io/solis-300w/bluetooth.html)
+- **AI 桌充**还在试验交互。能否把「刚才怎么充慢了」还原成一组有时间、有端口的线索？网页用预设数据演示，不连接设备。当前选配的 ESP32-C3 用于蓝牙通信，已发布固件未接入联网 AI 分析。[参与讨论](https://github.com/tokenpartyhub/solis-300w/issues/4)
 
-- 点[流向](https://jasonbroker.github.io/LBDZ-300w/feature/?view=use-live)，看三路 USB、XT30 与电池谁在供电。点[停充提示](https://jasonbroker.github.io/LBDZ-300w/feature/?view=meter-trip)，核对保护原因、现场读数和建议。
-- [用电记录](https://jasonbroker.github.io/LBDZ-300w/feature/?view=use-flows)按端口记起止时间、方向、峰值和能量。整包单独累计充入与放出，符合条件时可估算参考容量。历史与手动曲线使用兼容的片外 SPI Flash。
+### 这些数从哪儿来？
+
+```mermaid
+flowchart LR
+    A["PD300W 端口读数"] --> C["Solis · 分开记录功率与方向"]
+    B["电池端读数 / 可选保护板"] --> C
+    C --> D["LVGL 触屏 · 实时流向"]
+    C --> E["端口记录与停充现场"]
+    E --> F["回看每次用电"]
+```
+
+[组件图与消息时序](https://jasonbroker.github.io/tokenhubnow/?lang=zh#solis-architecture) · [Trace the readings in English](https://jasonbroker.github.io/tokenhubnow/?lang=en#solis-trace-flow) · [桌充模式说明](https://tokenpartyhub.github.io/solis-300w/firmware.html#pack)
+
+### 找源码与版本
+
+本仓库合并了 LBDZ-300w 产品站和 Solis 固件的提交历史。`main` 维护[产品站和使用手册](docs/)、经典工程与模拟器。当前开发在 [v0.3.0-beta 分支](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.0-beta)，复现发布版请使用对应标签。
+
+## [Solis v0.3.0+103 正式版 · 仪表盘、停充排查与用电记录](https://github.com/tokenpartyhub/solis-300w/releases/tag/v0.3.0)
+
+[![点击体验仪表盘，480 × 320 LVGL 模拟画面](docs/feature/frames/meter-home.png)](https://tokenpartyhub.github.io/solis-300w/feature/)
+
+- 点[流向](https://tokenpartyhub.github.io/solis-300w/feature/?view=use-live)，看三路 USB、XT30 与电池谁在供电。点[停充提示](https://tokenpartyhub.github.io/solis-300w/feature/?view=meter-trip)，核对保护原因、现场读数和建议。
+- [用电记录](https://tokenpartyhub.github.io/solis-300w/feature/?view=use-flows)按端口记起止时间、方向、峰值和能量。整包单独累计充入与放出，符合条件时可估算参考容量。历史与手动曲线使用兼容的片外 SPI Flash。
 - 从端口页设功率和限流、恢复自动、试算或检查快充协议。USB3 和 DC、MPPT 共用第三路。选装 CH582F 独立版 v14 或 ESP32-C3 v16 后，还可以使用微信和蓝牙保护板。
 
-**公开 APP.BIN 仅适用于原厂 BL，已安装 Next BL 的主板请勿刷入。** 正式版沿用 Beta 9 +103 的主板功能，已使用该版无需重复升级。两版均做了离线回归，本次未做上板及满载验证。请查看[已知限制](https://github.com/Jasonbroker/solis-300w/blob/v0.3.0/README.md#已知限制与历史模拟风险)。
+**公开 APP.BIN 仅适用于原厂 BL，已安装 Next BL 的主板请勿刷入。** 正式版沿用 Beta 9 +103 的主板功能，已使用该版无需重复升级。两版均做了离线回归，本次未做上板及满载验证。请查看[已知限制](https://github.com/tokenpartyhub/solis-300w/blob/v0.3.0/README.md#已知限制与历史模拟风险)。
 
-[下载与选型](https://jasonbroker.github.io/LBDZ-300w/firmware.html#download) · [功能指南](https://jasonbroker.github.io/LBDZ-300w/firmware.html#features) · [点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/) · [安装与接线](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#install) · [正式版源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0)
+[下载与选型](https://tokenpartyhub.github.io/solis-300w/firmware.html#download) · [功能指南](https://tokenpartyhub.github.io/solis-300w/firmware.html#features) · [点按演示](https://tokenpartyhub.github.io/solis-300w/feature/) · [安装与接线](https://tokenpartyhub.github.io/solis-300w/bluetooth.html#install) · [正式版源码](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.0)
 
-**[测试版 v0.3.1-beta.1+104](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.1-beta.1)**　主板功能与正式版一致。开发分支已合入微信 1.4.2 体验版双列监测和 CH582 分区升级。小程序和模块独立更新。[测试版源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.1-beta.1)
+**[测试版 v0.3.1-beta.1+104](https://github.com/tokenpartyhub/solis-300w/releases/tag/v0.3.1-beta.1)**　主板功能与正式版一致。开发分支已合入微信 1.4.2 体验版双列监测和 CH582 分区升级。小程序和模块独立更新。[测试版源码](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.1-beta.1)
 
 ### 微信小程序与蓝牙模块
 
-[小程序截图](https://jasonbroker.github.io/LBDZ-300w/firmware.html#wechat) · [绑定与设置 USB](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#control) · [按模块选择升级方式](https://jasonbroker.github.io/LBDZ-300w/bluetooth.html#ota)
+[小程序截图](https://tokenpartyhub.github.io/solis-300w/firmware.html#wechat) · [绑定与设置 USB](https://tokenpartyhub.github.io/solis-300w/bluetooth.html#control) · [按模块选择升级方式](https://tokenpartyhub.github.io/solis-300w/bluetooth.html#ota)
 
-Solis 小程序 1.4.2 体验版将端口状态排成两列，并支持匹配的 CH582 分区接收端升级。CH582F 独立版 v14 仍使用小板 USB。查看[小程序说明与源码](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta/wechat)。
+Solis 小程序 1.4.2 体验版将端口状态排成两列，并支持匹配的 CH582 分区接收端升级。CH582F 独立版 v14 仍使用小板 USB。查看[小程序说明与源码](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.0-beta/wechat)。
 
-[开发分支](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0-beta)持续更新，[版本标签](https://github.com/Jasonbroker/solis-300w/tags)对应各次发布。产品页、购买与打印指南统一维护在 [LBDZ-300w](https://github.com/Jasonbroker/LBDZ-300w)。
+[开发分支](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.0-beta)持续更新，[版本标签](https://github.com/tokenpartyhub/solis-300w/tags)对应各次发布。[购买指南](https://tokenpartyhub.github.io/solis-300w/#module)与[打印说明](https://tokenpartyhub.github.io/solis-300w/#case)随产品页一同更新。
 
 ## 经典界面与旧版 v0.2.2
 
-[旧版操作手册](https://jasonbroker.github.io/LBDZ-300w/manual.html) · [历史图文指南](docs/product.md)。下文保留经典界面的演示与构建记录。
+[旧版操作手册](https://tokenpartyhub.github.io/solis-300w/manual.html) · [历史图文指南](docs/product.md)。下文保留经典界面的演示与构建记录。
 
-[![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://jasonbroker.github.io/LBDZ-300w/manual.html)
+[![点图进入 LVGL 在线演示，日光柔白首页](docs/home.png)](https://tokenpartyhub.github.io/solis-300w/manual.html)
 
 > 配色已针对模块的 RGB565 屏幕调校，电脑预览可能有色差，请以实机为准。
 
@@ -42,13 +65,13 @@ Solis 小程序 1.4.2 体验版将端口状态排成两列，并支持匹配的 
 - 三路 USB 和 XT30 依照面板位置排列。XT30 下方标注主控 MCU 温度。点击端口、功率或温度区域查看详情。
 - 设置采用左右分栏。左侧切换分类，右侧滚动配置，点「主题」更换配色。
 - 四套日间主题，四套夜间主题。日光的柔白预设经过实机调色。
-- [v0.1.0](https://github.com/Jasonbroker/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。
+- [v0.1.0](https://github.com/tokenpartyhub/solis-300w/tree/v0.1.0) 记录了实机验收的首页。后续版本的编译、模拟与实机状态见[工程记录](docs/engineering.md)。
 
 ## 充放电记录
 
 点首页右上角的功率卡，设置 1 至 10 分钟的采样间隔，点「开始」。返回首页后仍会记录。第一段间隔结束后出现第一个点，点「明细」可以滚动查看每次采样。
 
-[体验经典记录页](https://jasonbroker.github.io/LBDZ-300w/manual.html?view=log)。横轴显示从开始记录算起的时长。拖动曲线可查看当时的单体均压和累计电量，点明细中的行可跳回对应位置。下图为模拟器截图。在线演示和 v0.2.1 使用时长，修复功率跳变的 [旧版 v0.2.2](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.2.2) 沿用 v0.2.0 的采样序号。
+[体验经典记录页](https://tokenpartyhub.github.io/solis-300w/manual.html?view=log)。横轴显示从开始记录算起的时长。拖动曲线可查看当时的单体均压和累计电量，点明细中的行可跳回对应位置。下图为模拟器截图。在线演示和 v0.2.1 使用时长，修复功率跳变的 [旧版 v0.2.2](https://github.com/tokenpartyhub/solis-300w/releases/tag/v0.2.2) 沿用 v0.2.0 的采样序号。
 
 ![日光主题的单体均压曲线](docs/recording.png)
 ![深灰主题的采样明细](docs/samples.png)
@@ -57,7 +80,7 @@ Solis 小程序 1.4.2 体验版将端口状态排成两列，并支持匹配的 
 
 ## 复现发布版
 
-主分支保留经典工程和历史手册。编译当前正式版或 Beta 时，请检出 [`v0.3.0`](https://github.com/Jasonbroker/solis-300w/tree/v0.3.0) 或 [`v0.3.1-beta.1`](https://github.com/Jasonbroker/solis-300w/tree/v0.3.1-beta.1)，按对应 README 配好工具链，在 `firmware` 运行 `python3 build.py --power beta --services`。两个版本都选择 Power Core，产物位于 `build/beta-services-release/publish/APP.BIN`。
+主分支保留经典工程和历史手册。编译当前正式版或 Beta 时，请检出 [`v0.3.0`](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.0) 或 [`v0.3.1-beta.1`](https://github.com/tokenpartyhub/solis-300w/tree/v0.3.1-beta.1)，按对应 README 配好工具链，在 `firmware` 运行 `python3 build.py --power beta --services`。两个版本都选择 Power Core，产物位于 `build/beta-services-release/publish/APP.BIN`。
 
 ## 经典工程构建
 
@@ -97,7 +120,7 @@ node web/test.mjs build/web/solis.wasm
 cp build/web/solis.wasm ../docs/solis.wasm
 ```
 
-产品站和使用手册由 [LBDZ-300w](https://github.com/Jasonbroker/LBDZ-300w/tree/main/docs) 维护。旧站链接会跳转至新站。更新在线演示时，将生成的 solis.wasm 同步到产品站的 docs 目录。手册直接运行 LVGL 界面，浏览器模拟层位于 [firmware/web](firmware/web)，使用内存代替硬件和持久存储，不链接原厂电源库。模拟屏幕滚出视口或切换到其他标签页时，演示暂停。LVGL 的许可见 [lvgl-license.txt](docs/lvgl-license.txt)。
+GitHub Pages 从本仓库 `main` 分支的 [docs](docs/) 发布。[产品页](docs/index.html)、[固件指南](docs/firmware.html)、[仪表盘演示](docs/feature/)、[安装说明](docs/bluetooth.md)和[经典手册](docs/manual.html)共用这一份文档。手册直接运行 LVGL 界面，浏览器模拟层位于 [firmware/web](firmware/web)，使用内存代替硬件和持久存储，不链接原厂电源库。模拟屏幕滚出视口或切换到其他标签页时，演示暂停。LVGL 的许可见 [lvgl-license.txt](docs/lvgl-license.txt)。
 
 ## 文档与许可
 

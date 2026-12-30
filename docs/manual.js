@@ -3,7 +3,7 @@
 // The download and release links work even when the API is unavailable.
 async function showStableVersion() {
   try {
-    const response = await fetch('https://api.github.com/repos/Jasonbroker/solis-300w/releases/latest', {cache: 'no-cache'});
+    const response = await fetch('https://api.github.com/repos/tokenpartyhub/solis-300w/releases/latest', {cache: 'no-cache'});
     if (!response.ok) return;
     const release = await response.json();
     if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return;

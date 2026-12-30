@@ -4,23 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>狼兵电子 PD300W 与 BQ40Z80 保护板</title>
-  <meta name="description" content="狼兵电子 PD300W 推荐搭配 BQ40Z80 2–6S 有线保护板。开放生态支持第三方蓝牙保护板，手机微信小程序可查看充放电数据、设置 USB 功率与限流、升级 C3。查看闲鱼购买方式、3D 外壳打印指南和 Solis 固件。">
-  <link rel="icon" href="mark.svg">
+  <title data-en="PD300W Super Charger · TokenParty AI Hardware">PD300W 超级充电器 · TokenParty AI 硬件</title>
+  <meta name="description" content="输入 100 W，电池实际充进多少？试用 PD300W 超级充电器的 Solis 触屏仪表盘，查看端口流向、AI 桌充原型、模块、打印指南与固件。">
+  <link rel="canonical" href="https://tokenpartyhub.github.io/solis-300w/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://tokenpartyhub.github.io/solis-300w/?lang=zh">
+  <link rel="alternate" hreflang="en" href="https://tokenpartyhub.github.io/solis-300w/?lang=en">
+  <meta property="og:site_name" content="TokenParty">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://tokenpartyhub.github.io/solis-300w/">
+  <meta property="og:title" content="PD300W 超级充电器 · TokenParty AI 硬件">
+  <meta property="og:description" content="输入 100 W，电池实际充进多少？点开 Solis 仪表盘，跟着每个端口看电往哪儿走。">
+  <meta property="og:image" content="https://tokenpartyhub.github.io/solis-300w/photos/pd300-studio.webp">
+  <meta property="og:image:alt" content="橙白 PD300W 超级充电器工作台实拍">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="tokenparty.svg">
   <link rel="stylesheet" href="palette.css?v=1">
-  <link rel="stylesheet" href="showcase.css?v=7">
-  <script defer src="showcase.js?v=5"></script>
+  <link rel="stylesheet" href="showcase.css?v=9">
+  <link rel="stylesheet" href="product.css">
+  <script defer src="product.js"></script>
+  <script defer src="showcase.js?v=7"></script>
 </head>
 <body>
 <div class="showcase product" id="top">
   <header>
     <div class="frame mast">
-      <a class="logo" href="index.html"><img src="mark.svg" alt="" width="34" height="34"><b>狼兵电子 <span>PD300W</span></b></a>
-      <nav aria-label="主导航">
-        <a href="index.html" aria-current="page">产品介绍</a>
-        <a href="firmware.html">固件介绍</a>
-        <a href="firmware.html#features">使用手册</a>
-        <a class="github" href="https://github.com/Jasonbroker/solis-300w" aria-label="GitHub 源码"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21v-3.4c-4 .8-4.6-1.6-4.6-1.6-.5-1.4-1.4-1.6-1.4-1.6M15 21v-3.7c0-1-.2-1.6-.8-2 3.1-.4 6.3-1.5 6.3-6.4 0-1.4-.5-2.5-1.4-3.5.1-.6.5-1.9-.2-3.5 0 0-1.1-.4-3.8 1.3a13 13 0 0 0-6.2 0C6.2 1.5 5.1 1.9 5.1 1.9c-.7 1.6-.3 2.9-.2 3.5A5.1 5.1 0 0 0 3.5 9c0 4.8 3.2 6 6.3 6.4-.5.4-.8 1-.8 2.1"/></svg><span>GitHub</span></a>
+      <a class="logo" href="https://jasonbroker.github.io/tokenhubnow/?lang=zh" data-portal><img src="tokenparty.svg" alt="" width="40" height="36"><b>TokenParty</b></a>
+      <nav aria-label="主导航" data-aria="Main navigation">
+        <a href="#flow" data-en="Power flow">功率流向</a>
+        <a href="#desk" data-en="AI desk">AI 桌充</a>
+        <a href="#module" data-en="Hardware">硬件</a>
+        <a href="firmware.html" data-en="Firmware" hreflang="zh">固件</a>
+        <a class="locale" id="language" href="?lang=en" hreflang="en" lang="en" hidden>EN</a>
+        <a class="github" href="https://github.com/tokenpartyhub/solis-300w" aria-label="GitHub 源码" data-aria="Source on GitHub"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21v-3.4c-4 .8-4.6-1.6-4.6-1.6-.5-1.4-1.4-1.6-1.4-1.6M15 21v-3.7c0-1-.2-1.6-.8-2 3.1-.4 6.3-1.5 6.3-6.4 0-1.4-.5-2.5-1.4-3.5.1-.6.5-1.9-.2-3.5 0 0-1.1-.4-3.8 1.3a13 13 0 0 0-6.2 0C6.2 1.5 5.1 1.9 5.1 1.9c-.7 1.6-.3 2.9-.2 3.5A5.1 5.1 0 0 0 3.5 9c0 4.8 3.2 6 6.3 6.4-.5.4-.8 1-.8 2.1"/></svg><span>GitHub</span></a>
       </nav>
     </div>
   </header>
@@ -28,99 +43,136 @@
     <section class="hero" aria-labelledby="model-name">
       <div class="frame lead">
         <div class="identity">
-          <div class="eyebrow">三路升降压快充模块</div>
-          <h1 id="model-name">PD300<span>W</span></h1>
+          <div class="eyebrow" data-en="TokenParty / AI hardware">TokenParty / AI 硬件</div>
+          <h1 id="model-name">PD300<span>W</span> <small data-en="Super Charger">超级充电器</small></h1>
         </div>
-        <div class="gallery" role="region" aria-label="PD300W 实拍图集">
-          <a class="photo studio" href="photos/pd300-studio.webp" data-title="桌面实拍"><img src="photos/pd300-studio.webp" alt="橙白 PD300W 竖放在工作台上，侧面接电池" width="2000" height="1500" fetchpriority="high"></a>
-          <a class="photo dusk" href="photos/pd300-dusk.webp" data-title="暖光充电"><img src="photos/pd300-dusk.webp" alt="暖光下 PD300W 通过前面板 USB 接口为设备供电" width="2000" height="1500"></a>
-          <a class="photo ports" href="photos/pd300-ports.webp" data-title="接口特写" hidden><img src="photos/pd300-ports.webp" loading="lazy" alt="俯看 PD300W 的 USB、DC 和 XT30 接口" width="2000" height="1500"></a>
+        <div class="gallery" role="region" aria-label="PD300W 实拍图集" data-aria="PD300W photo gallery">
+          <a class="photo studio" href="photos/pd300-studio.webp" data-title="桌面实拍" data-label="On the bench"><img src="photos/pd300-studio.webp" alt="橙白 PD300W 竖放在工作台上，侧面接电池" data-alt="Orange and white PD300W on the bench with the battery connected" width="2000" height="1500" fetchpriority="high"></a>
+          <a class="photo dusk" href="photos/pd300-dusk.webp" data-title="暖光充电" data-label="Charging at dusk"><img src="photos/pd300-dusk.webp" alt="暖光下 PD300W 通过前面板 USB 接口为设备供电" data-alt="PD300W powering devices through its front USB ports at dusk" width="2000" height="1500"></a>
+          <a class="photo ports" href="photos/pd300-ports.webp" data-title="接口特写" data-label="Ports up close" hidden><img src="photos/pd300-ports.webp" loading="lazy" alt="俯看 PD300W 的 USB、DC 和 XT30 接口" data-alt="USB, DC and XT30 connectors seen from above" width="2000" height="1500"></a>
           <div class="controls" hidden>
             <div class="slide-info" aria-live="polite" aria-atomic="true"><b></b><i></i><span></span></div>
-            <button type="button" aria-label="上一张实拍"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
-            <button type="button" aria-label="下一张实拍"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+            <button type="button" aria-label="上一张实拍" data-aria="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+            <button type="button" aria-label="下一张实拍" data-aria="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
           </div>
         </div>
         <div class="summary">
-          <ul class="highlights">
-            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M6 9h4m4 0h4M6 14h12"/></svg><span>三路 USB + XT30，支持 DC 输入和输出</span></li>
-            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2.5"/><path d="M22 10v4M6 12h3m3 0h3M7.5 10.5v3"/></svg><a href="#bq40z80">推荐 <strong>BQ40Z80</strong> 有线保护板，兼容性更好</a></li>
-            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l13 10-6 5V2l6 5L5 17"/></svg><a href="firmware.html#bluetooth"><strong>开放生态</strong> · 锂安与蚂蚁蓝牙保护板</a></li>
-            <li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></svg><a href="firmware.html#wechat"><strong>微信小程序</strong> · 实时监测、USB 功率设置与 C3 升级</a></li>
-          </ul>
-          <p class="option">选装 CH582F 或 ESP32-C3，蚂蚁只读。</p>
+          <p class="pitch" data-en="Your charger draws 100&nbsp;W. How much reaches the battery? Trace each port on the touchscreen and see where the power goes.">插着笔记本和手机，充电器显示输入 100&nbsp;W。电池到底充进了多少？点开触屏，沿着每一个端口看电往哪儿走。</p>
           <div class="actions">
-            <a class="primary" href="#module">购买指南 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
-            <a class="case-link" href="#case"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg> 打印外壳</a>
-            <a href="firmware.html#download">固件下载 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a class="primary" href="feature/?view=meter-home" data-url="feature/?view=meter-home-en" data-en="Try the dashboard →">试用仪表盘 →</a>
+            <a href="#desk" data-en="AI desk prototype ↓">体验 AI 桌充原型 ↓</a>
           </div>
+          <p class="option" data-en="LBDZ hardware · Solis v0.3.0 unofficial firmware">狼兵电子硬件 · Solis v0.3.0 非官方固件</p>
+        </div>
+      </div>
+    </section>
+    <section class="frame block flow" id="flow" aria-labelledby="flow-title">
+      <div>
+        <div class="eyebrow" data-en="Solis / Simulated readings">Solis / 仿真读数</div>
+        <h2 id="flow-title" data-en="Where did the 100 W go?">这 100 W 去了哪儿？</h2>
+        <p data-en="C2 takes in 100 W. C1 and C3 deliver 65 W and 18 W. The battery reads 13.4 W. Subtracting port outputs gives 17 W, but only a separate reading tells you what reached the pack.">C2 输入 100 W，C1 和 C3 分别输出 65 W 和 18 W。相减还剩 17 W，可电池端读到的是 13.4 W。想知道实际充电功率，得单独看电池这一路。</p>
+        <div class="actions">
+          <a href="feature/?view=use-live" data-url="feature/?view=use-live-en" data-en="Explore the flow →">点开流向图 →</a>
+          <a href="https://jasonbroker.github.io/tokenhubnow/?lang=zh#solis-trace-flow" data-portal data-en="Trace the readings ↗">追踪读数来源 ↗</a>
+        </div>
+      </div>
+      <a class="display" href="feature/?view=use-live" data-url="feature/?view=use-live-en"><img src="feature/frames/use-live.png" data-src="feature/frames/use-live-en.png" width="480" height="320" alt="Solis 流向页仿真。C2 输入 100 W，C1 与 C3 输出 83 W，电池端充电 13.4 W" data-alt="Simulated Solis flow screen showing 100 W in, 83 W out and a separate 13.4 W battery reading"></a>
+    </section>
+    <section class="frame block experiment" id="desk" aria-labelledby="desk-title">
+      <div class="desk-readings">
+        <table>
+          <caption data-en="Desk prototype / Simulated readings">桌充原型 / 模拟读数</caption>
+          <thead><tr><th scope="col" data-en="Port">端口</th><th scope="col">14:08</th><th scope="col">14:09</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><b>C1</b> <span data-en="Laptop">笔记本</span></th><td>65 W</td><td><strong>42 W</strong></td></tr>
+            <tr><th scope="row"><b>C2</b> <span data-en="Phone">手机</span></th><td>12 W</td><td>12 W</td></tr>
+            <tr><th scope="row"><b>C3</b> <span data-en="Camera">相机</span></th><td>0 W</td><td><strong>18 W</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div class="eyebrow" data-en="AI desk / Concept">AI 桌充 / 概念验证</div>
+        <h2 id="desk-title" data-en="When did charging slow down?">刚才，哪一路变慢了？</h2>
+        <p data-en="The laptop dropped from 65 W to 42 W just as the camera connected. The timing gives you a lead. To check the cause, look at C1’s power negotiation.">相机接入的那一分钟，笔记本从 65 W 降到了 42 W。时间对得上，原因还要查。下一步可以核对 C1 前后的快充协商记录。</p>
+        <p data-en="Try three scenarios with simulated data. The optional ESP32-C3 currently handles Bluetooth. The released firmware has no connected AI analysis.">试试用模拟数据回看降速、估算出门前能充多少，或让桌充提醒你 AI 正在等回复。选配的 ESP32-C3 目前用于蓝牙通信，联网分析尚未接入固件。</p>
+        <div class="actions">
+          <a class="primary" href="https://jasonbroker.github.io/tokenhubnow/?lang=zh#pd300w-desk" data-portal data-en="Try three scenarios ↗">试试三个场景 ↗</a>
+          <a href="https://github.com/tokenpartyhub/solis-300w/issues/4" data-en="Join the discussion ↗">参与讨论 ↗</a>
         </div>
       </div>
     </section>
     <section class="frame block" id="module">
-      <div class="heading"><h2>购买指南</h2><span>闲鱼搜索店名，或在 QQ 群联系群主「风筝」</span></div>
+      <div class="heading"><h2 data-en="LBDZ hardware">狼兵电子硬件与购买指南</h2><span data-en="Search Xianyu for the store name or ask the QQ group owner, 风筝.">闲鱼搜索店名，或在 QQ 群联系群主「风筝」</span></div>
+      <div class="hardware-links">
+        <a href="#bq40z80" data-en="BQ40Z80 battery board ↓">BQ40Z80 保护板 ↓</a>
+        <a href="#case" data-en="Print the enclosure ↓">外壳打印 ↓</a>
+        <a href="firmware.html#bluetooth" data-en="Bluetooth modules ↗">蓝牙模块 ↗</a>
+        <a href="firmware.html#wechat" data-en="WeChat Mini Program ↗">微信小程序 ↗</a>
+      </div>
       <div class="buy">
         <dl>
-          <div><dt>闲鱼店铺</dt><dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" hidden>复制</button></dd></div>
-          <div><dt>QQ 1 群</dt><dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 1 群群号" hidden>复制</button></dd></div>
-          <div><dt>QQ 2 群</dt><dd><strong id="qq2">856727394</strong><button type="button" data-copy="qq2" aria-label="复制 QQ 2 群群号" hidden>复制</button></dd></div>
+          <div><dt data-en="Xianyu">闲鱼店铺</dt><dd><strong id="shop">狼兵电子diy开发定制</strong><button type="button" data-copy="shop" aria-label="复制闲鱼搜索词" data-aria="Copy Xianyu store name" hidden data-en="Copy">复制</button></dd></div>
+          <div><dt data-en="QQ group 1">QQ 1 群</dt><dd><strong id="qq">882690994</strong><button type="button" data-copy="qq" aria-label="复制 QQ 1 群群号" data-aria="Copy QQ group 1 number" hidden data-en="Copy">复制</button></dd></div>
+          <div><dt data-en="QQ group 2">QQ 2 群</dt><dd><strong id="qq2">856727394</strong><button type="button" data-copy="qq2" aria-label="复制 QQ 2 群群号" data-aria="Copy QQ group 2 number" hidden data-en="Copy">复制</button></dd></div>
         </dl>
       </div>
       <div class="pair">
         <figure>
-          <a class="photo" href="pd300w.webp"><img src="pd300w.webp" width="1226" height="819" alt="PD300W 裸板与原厂界面"></a>
+          <a class="photo" href="pd300w.webp"><img src="pd300w.webp" width="1226" height="819" alt="PD300W 裸板与原厂界面" data-alt="PD300W module with stock firmware"></a>
           <figcaption>
-            <h3>PD300W <span>快充主板</span></h3>
-            <p>三路 USB、一路 XT30，DC 圆口支持输入和输出。触屏查看各路功率、电压、电流和快充协议。</p>
+            <h3>PD300W <span data-en="Charger board">快充主板</span></h3>
+            <p data-en="Three USB ports, XT30 and a bidirectional DC jack. Tap a port to see power, voltage, current and the negotiated charging protocol.">三路 USB、一路 XT30，DC 圆口支持输入和输出。触屏查看各路功率、电压、电流和快充协议。</p>
           </figcaption>
         </figure>
         <figure id="bq40z80">
-          <a class="photo board" href="photos/bq40z80.webp"><img src="photos/bq40z80.webp" width="1500" height="2000" alt="狼兵电子 BQ40Z80 保护板实拍，带四颗电量灯和采样线座"></a>
+          <a class="photo board" href="photos/bq40z80.webp"><img src="photos/bq40z80.webp" width="1500" height="2000" alt="狼兵电子 BQ40Z80 保护板实拍，带四颗电量灯和采样线座" data-alt="LBDZ BQ40Z80 board with four indicator lights and a balance connector"></a>
           <figcaption>
-            <h3>BQ40Z80 <span>2–6S 保护板</span> <small class="pick">推荐搭配</small></h3>
-            <p>狼兵电子 BQ40Z80 通过 C/D/G 直连 PD300W，无需蓝牙模块。Solis 正式版和 Beta 版均支持，点电量即可查看容量、每节电压和最大压差。</p>
+            <h3>BQ40Z80 <span data-en="2–6S battery board">2–6S 保护板</span> <small class="pick" data-en="Recommended">推荐搭配</small></h3>
+            <p data-en="The wired LBDZ BQ40Z80 connects directly to the PD300W. Tap the battery to see pack capacity, individual cell voltages and the largest difference between cells. Both stable and beta firmware support this board.">狼兵电子 BQ40Z80 通过 C/D/G 直连 PD300W，无需蓝牙模块。Solis 正式版和 Beta 版均支持，点电量即可查看容量、每节电压和最大压差。</p>
           </figcaption>
         </figure>
       </div>
     </section>
     <section class="frame block album" id="case">
       <div class="heading">
-        <h2>3D 打印外壳</h2>
-        <span>橙白版 · 装机实拍</span>
+        <h2 data-en="3D-printed enclosure">3D 打印外壳</h2>
+        <span data-en="Orange and white · Build photos">橙白版 · 装机实拍</span>
       </div>
-      <p>从 MakerWorld 下载 3MF，按风扇尺寸和侧板样式选择打印盘。</p>
+      <p data-en="Download the 3MF from MakerWorld. Choose a print plate for your fan and side panels.">从 MakerWorld 下载 3MF，按风扇尺寸和侧板样式选择打印盘。</p>
       <div class="mosaic">
-        <a class="photo" href="photos/pd300-stand.webp"><img src="photos/pd300-stand.webp" loading="lazy" width="2000" height="1500" alt="竖放的 PD300W，白色面盖、橙色底壳，侧边接线"></a>
-        <a class="photo" href="photos/pd300-front.webp"><img src="photos/pd300-front.webp" loading="lazy" width="2000" height="1500" alt="正面三组 USB、直流圆口、XT30 和橙色按键"></a>
-        <a class="photo" href="photos/pd300-settings.webp"><img src="photos/pd300-settings.webp" loading="lazy" width="2000" height="1500" alt="平放时的触屏设置界面和侧面接口"></a>
+        <a class="photo" href="photos/pd300-stand.webp"><img src="photos/pd300-stand.webp" loading="lazy" width="2000" height="1500" alt="竖放的 PD300W，白色面盖、橙色底壳，侧边接线" data-alt="Upright PD300W with a white faceplate and orange base"></a>
+        <a class="photo" href="photos/pd300-front.webp"><img src="photos/pd300-front.webp" loading="lazy" width="2000" height="1500" alt="正面三组 USB、直流圆口、XT30 和橙色按键" data-alt="Three USB ports, DC jack, XT30 and orange buttons"></a>
+        <a class="photo" href="photos/pd300-settings.webp"><img src="photos/pd300-settings.webp" loading="lazy" width="2000" height="1500" alt="平放时的触屏设置界面和侧面接口" data-alt="Touchscreen settings and side connectors"></a>
       </div>
       <div class="model">
         <div>
-          <h3>PD300W 外壳 · R5.9</h3>
-          <p>第 1 盘打印上盖和可选键帽，再选一盘打印底壳。</p>
+          <h3 data-en="PD300W enclosure · R5.9">PD300W 外壳 · R5.9</h3>
+          <p data-en="Plate 1 contains the lid and optional keycaps. Choose one other plate for the base.">第 1 盘打印上盖和可选键帽，再选一盘打印底壳。</p>
         </div>
-        <a class="primary" href="https://makerworld.com.cn/zh/models/3476833-pd300w-san-lu-sheng-jiang-ya-kuai-chong-hong-ping" target="_blank" rel="noopener">去 MakerWorld 下载 3MF ↗</a>
+        <a class="primary" href="https://makerworld.com.cn/zh/models/3476833-pd300w-san-lu-sheng-jiang-ya-kuai-chong-hong-ping" target="_blank" rel="noopener" data-en="Get the 3MF on MakerWorld ↗">去 MakerWorld 下载 3MF ↗</a>
       </div>
       <details>
-        <summary>4010 和 6010 风扇分别选哪一盘？</summary>
-        <p>4010 涡轮选第 2 盘（一体）或第 3 盘（分体），6010 轴流选第 4 盘（一体）或第 5 盘（分体）。</p>
-        <p>这版需拆下原板直立插座，短线连接侧装 XT60E-M。打印前请核对接口位置，装配时断电试装。</p>
+        <summary data-en="Which plate fits a 4010 or 6010 fan?">4010 和 6010 风扇分别选哪一盘？</summary>
+        <p data-en="For a 4010 blower use plate 2 (one piece) or 3 (split). For a 6010 axial fan use plate 4 (one piece) or 5 (split).">4010 涡轮选第 2 盘（一体）或第 3 盘（分体），6010 轴流选第 4 盘（一体）或第 5 盘（分体）。</p>
+        <p data-en="This revision replaces the upright socket with a short lead to a side-mounted XT60E-M. Check connector positions before printing and disconnect power before test fitting.">这版需拆下原板直立插座，短线连接侧装 XT60E-M。打印前请核对接口位置，装配时断电试装。</p>
       </details>
     </section>
-    <section class="frame block firmware-link">
+    <section class="frame block firmware-link" id="solis">
       <div>
-        <div class="eyebrow">PD300W · 非官方触屏固件</div>
-        <h2>Solis 固件 · v0.3.0</h2>
-        <p>仪表盘分开显示端口功率和电池功率。双口停充可查异常，换包可单独统计放电量。选装蓝牙模块后，微信可调三路 USB 的功率和限流。</p>
-        <div class="actions"><a class="primary" href="firmware.html#download">下载固件 ↓</a><a href="firmware.html#features">功能指南 →</a><a href="feature/">点按体验 →</a></div>
+        <div class="eyebrow" data-en="PD300W · Unofficial firmware">PD300W · 非官方触屏固件</div>
+        <h2 data-en="Solis firmware · v0.3.0">Solis 固件 · v0.3.0</h2>
+        <p data-en="Inspect interruptions, review per-port history and track discharge separately for each pack. The optional Bluetooth module enables USB power and current settings through WeChat. The installation and firmware guides are in Chinese.">仪表盘分开显示端口功率和电池功率。双口停充可查异常，换包可单独统计放电量。选装蓝牙模块后，微信可调三路 USB 的功率和限流。</p>
+        <div class="actions"><a class="primary" href="firmware.html#download" data-en="Downloads →">下载固件 ↓</a><a href="firmware.html#features" data-en="Guide →">功能指南 →</a><a href="feature/" data-url="feature/?view=meter-home-en" data-en="Demo →">点按体验 →</a></div>
       </div>
-      <a class="display" href="feature/"><img src="feature/frames/meter-home.png" width="480" height="320" alt="Solis v0.3.0 仪表盘模拟界面，点按进入演示" loading="lazy"></a>
+      <a class="display" href="feature/" data-url="feature/?view=meter-home-en"><img src="feature/frames/meter-home.png" data-src="feature/frames/meter-home-en.png" width="480" height="320" alt="Solis v0.3.0 仪表盘模拟界面，点按进入演示" data-alt="Open the interactive Solis v0.3.0 dashboard simulation" loading="lazy"></a>
     </section>
   </main>
   <footer class="frame">
-    <span>Solis · 非官方固件</span>
-    <a href="https://github.com/Jasonbroker/solis-300w">GitHub ↗</a>
-    <a href="#top">回顶部 ↑</a>
+    <span>TokenParty / PD300W</span>
+    <a href="https://github.com/tokenpartyhub/solis-300w/issues/2" data-en="Backlog ↗">需求池 ↗</a>
+    <a href="https://jasonbroker.github.io/tokenhubnow/?lang=zh#solis-architecture" data-portal data-en="Architecture ↗">架构图 ↗</a>
+    <a href="https://github.com/tokenpartyhub/solis-300w">GitHub ↗</a>
+    <a href="#top" data-en="Top ↑">回顶部 ↑</a>
   </footer>
 </div>
 </body>

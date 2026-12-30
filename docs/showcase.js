@@ -7,6 +7,7 @@ if (document.querySelector('.product')) {
   }
 }
 
+const inEnglish = document.documentElement.lang === "en";
 const styles = document.querySelectorAll('.styles button');
 const screens = document.querySelectorAll('.demo .display img');
 styles.forEach((button, index) => {
@@ -26,16 +27,16 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     clearTimeout(timer);
     try {
       await navigator.clipboard.writeText(value.textContent);
-      button.textContent = '已复制';
+      button.textContent = inEnglish ? 'Copied' : '已复制';
     } catch {
       const range = document.createRange();
       range.selectNodeContents(value);
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      button.textContent = '请手动复制';
+      button.textContent = inEnglish ? 'Copy manually' : '请手动复制';
     }
-    timer = setTimeout(() => { button.textContent = '复制'; }, 2400);
+    timer = setTimeout(() => { button.textContent = inEnglish ? 'Copy' : '复制'; }, 2400);
   });
 }
 
@@ -43,8 +44,9 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 if (typeof HTMLDialogElement !== 'undefined') {
   const viewer = document.createElement('dialog');
   viewer.className = 'viewer';
-  viewer.setAttribute('aria-label', '图片预览');
+  viewer.setAttribute('aria-label', inEnglish ? 'Photo viewer' : '图片预览');
   viewer.innerHTML = '<img alt=""><button type="button" aria-label="关闭图片">×</button>';
+  if (inEnglish) viewer.querySelector('button').setAttribute('aria-label', 'Close photo');
   document.body.append(viewer);
   viewer.addEventListener('click', () => viewer.close());
   for (const link of document.querySelectorAll('.photo')) {

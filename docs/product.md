@@ -1,12 +1,12 @@
 # Solis 300W 经典界面使用手册
 
-> **使用 v0.3.0 或更新版本？** 请看[新版功能指南](https://jasonbroker.github.io/LBDZ-300w/firmware.html#features)、[点按演示](https://jasonbroker.github.io/LBDZ-300w/feature/)或[完整更新说明](https://github.com/Jasonbroker/solis-300w/releases/tag/v0.3.0)。下文保留经典版本的操作说明。
+> **使用 v0.3.0 或更新版本？** 请看[新版功能指南](https://tokenpartyhub.github.io/solis-300w/firmware.html#features)、[点按演示](https://tokenpartyhub.github.io/solis-300w/feature/)或[完整更新说明](https://github.com/tokenpartyhub/solis-300w/releases/tag/v0.3.0)。下文保留经典版本的操作说明。
 
 Solis 是基于**狼兵电子 PD 300W 模块**开发的非官方充电监控应用。本手册含主分支的记录页预览，经典版 v0.2.2沿用 v0.2.0 的记录页并加粗了首页文字，配图来自 480 × 320 的 LVGL 模拟器。图中的读数和参数用于说明界面，请勿照抄为设备配置。
 
-[在线交互手册](https://jasonbroker.github.io/LBDZ-300w/manual.html) · [首页](#首页速读) · [电池](#电池与电芯) · [端口](#端口与散热) · [记录](#充放电记录) · [设置](#显示与主题) · [电源](#电源与升级) · [BQ](#电池管理) · [校色](#开发版校色)
+[在线交互手册](https://tokenpartyhub.github.io/solis-300w/manual.html) · [首页](#首页速读) · [电池](#电池与电芯) · [端口](#端口与散热) · [记录](#充放电记录) · [设置](#显示与主题) · [电源](#电源与升级) · [BQ](#电池管理) · [校色](#开发版校色)
 
-**先试一遍**　打开[在线手册](https://jasonbroker.github.io/LBDZ-300w/manual.html)，直接在模拟屏幕上点按、拖动或滚动。试试点右上功率卡 → 开始 → 明细。网页里 1 分钟采样间隔约为 1 秒，实机仍按分钟采样。切到「图文导航」后点同一区域可跳到对应章节。
+**先试一遍**　打开[在线手册](https://tokenpartyhub.github.io/solis-300w/manual.html)，直接在模拟屏幕上点按、拖动或滚动。试试点右上功率卡 → 开始 → 明细。网页里 1 分钟采样间隔约为 1 秒，实机仍按分钟采样。切到「图文导航」后点同一区域可跳到对应章节。
 
 模拟数据只保存在当前页面内。演示不会连接硬件，BQ 解锁直接点 OK 即可，请勿输入真实密码。点「重置演示」清除模拟操作并回到首页。
 
@@ -119,7 +119,7 @@ XT30 下方的 MCU 是主控内核温度。模块没有提供 XT30 专属 MOS �
 
 **点首页右上功率卡**。首页小图展示最近 30 秒的功率，进入记录页后可以按分钟记录单体均压和累计电量。
 
-[直接体验新版曲线](https://jasonbroker.github.io/LBDZ-300w/manual.html?view=log) · 此处展示主分支的预览版。经典版 v0.2.2与 v0.2.0 一样，使用采样序号作为横轴。
+[直接体验新版曲线](https://tokenpartyhub.github.io/solis-300w/manual.html?view=log) · 此处展示主分支的预览版。经典版 v0.2.2与 v0.2.0 一样，使用采样序号作为横轴。
 
 ### 开始和停止
 
@@ -158,7 +158,7 @@ XT30 下方的 MCU 是主控内核温度。模块没有提供 XT30 专属 MOS �
 | --- | --- |
 | ![空组显示暂无记录](screens/chart-empty.png) | ![将要覆盖的是 G3](screens/replace.png) |
 
-> **经典版重启后只恢复最近一次保存的组。** 运行时可循环使用四组，重启不会自动续录。首次采样前停止，空组不会覆盖已有记录。[v0.3.0](https://jasonbroker.github.io/LBDZ-300w/firmware.html#curves) 可在兼容的片外存储中分别保存四组曲线。
+> **经典版重启后只恢复最近一次保存的组。** 运行时可循环使用四组，重启不会自动续录。首次采样前停止，空组不会覆盖已有记录。[v0.3.0](https://tokenpartyhub.github.io/solis-300w/firmware.html#curves) 可在兼容的片外存储中分别保存四组曲线。
 
 ## 显示与主题
 
